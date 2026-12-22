@@ -1114,6 +1114,7 @@ Deno.serve(async (req) => {
         `11h35 — 🇫🇷 Le Coq de Midi\n` +
         `12h30 — 🌞 Crypto Midday\n` +
         `13h25 — 🌍 World Roost · Midi\n` +
+        `14h20 — 📸 Photo Hot Wings (NAS)\n` +
         `15h15 — 🇪🇺 Le Cocorico Express\n` +
         `16h10 — 🌍 World Roost · Tech\n` +
         `17h05 — 🚀 Cocorico Pump\n` +
@@ -1127,7 +1128,6 @@ Deno.serve(async (req) => {
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
-        `14h20 — 📸 Photo Hot Wings (NAS)\n` +
         `20h10 — 🌶️ Hot News · Soir\n` +
         `🖼️ Feed images : chaque heure (via le NAS)\n` +
         `🔒 Vérif adhésion : rappel 08h00 · expulsion 10h00\n\n` +
