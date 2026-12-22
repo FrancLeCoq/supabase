@@ -94,7 +94,7 @@ export async function publishX(html: string, fileId = ''): Promise<{ link: strin
   if (!p.text) return out('', 'version courte impossible cette fois')
   let assets: any[] = []
   if (p.photo) {
-    const up = await call('https://uploads.buffer.com/uploads/url', acc.token, { url: await photoLink(fileId), metadata: { title: 'news', organizationId: acc.org } }, { Prefer: 'wait=30' })
+    const up = await call('https://uploads.buffer.com/uploads/url', acc.token, { url: await photoLink(fileId), metadata: { title: 'photo.jpg', organizationId: acc.org } }, { Prefer: 'wait=30' })
     const id = up.data?.id || up.data?.asset?.id || up.data?.data?.id
     if (id) assets = [{ image: { id } }]
     else console.error('buffer: photo refusee, texte seul', up.error || JSON.stringify(up.data).slice(0, 300))

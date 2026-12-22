@@ -1323,8 +1323,16 @@ Deno.serve(async (req) => {
     // /facebook (OWNER, prive) : relie la page Facebook (memes precautions).
     if (text.split(/\s+/)[0] === '/facebook') {
       if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
-      const [key, appId, secret, pageId] = rawText.split(/\s+/).slice(1, 5)
-      if (key) await deleteMessage(token, chatId, messageId)
+      // Reconnus a leur forme : l'ordre n'a pas d'importance.
+      const args = rawText.trim().split(/\s+/).slice(1)
+      const secret = args.find((a) => /^[0-9a-f]{32}$/i.test(a)), key = args.find((a) => a.length > 60)
+      const [appId, pageId] = args.filter((a) => /^\d{10,20}$/.test(a))
+      if (args.length) await deleteMessage(token, chatId, messageId)
+      const missing = [!key && 'le jeton', !appId && 'l\'identifiant de l\'application', !secret && 'la clé secrète (32 caractères)'].filter(Boolean).join(', ')
+      if (args.length && missing) {
+        await sendMessage(token, chatId, '❌ Il manque ' + missing + '.\n\nFormat : <code>/facebook JETON ID_APPLICATION CLE_SECRETE</code>')
+        return new Response('ok')
+      }
       if (!key || !appId || !secret) {
         const p = await facebookPage()
         await sendMessage(token, chatId, (p ? `📘 Page Facebook reliée : <b>${esc(p.name)}</b>\n\nPour en changer : ` : '📘 Aucune page Facebook reliée.\n\nPour la relier : ') + '<code>/facebook JETON ID_APPLICATION CLE_SECRETE</code>')
