@@ -47,7 +47,6 @@ const GROUPS: Group[] = [
       ['franc-crypto-midi', '12:30 Midday'],
       ['daily-fact-pump', '17:05 Pump'],
       ['franc-news', '18:55 Evening'],
-      ['franc-crypto-night', '20:45 Night'],
     ],
   },
   {
@@ -56,6 +55,8 @@ const GROUPS: Group[] = [
       ['hot-morning', '10:10 Hot matin'],
       ['hot-midday', '13:10 Hot midi'],
       ['hot-evening', '20:10 Hot soir'],
+      ['hot-wings-noon', '14:20 Photo Hot Wings'],
+      ['hot-wings-evening', '20:45 Photo du soir'],
     ],
   },
   {

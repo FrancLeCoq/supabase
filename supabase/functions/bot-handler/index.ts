@@ -196,6 +196,8 @@ const backRow = (enCb: string, s: number) => [{ text: `⏳ Back in English in ${
 const peekSleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // Gère le clic (lang='fr' → aperçu+décompte ; lang='en' → retour immédiat).
 // enRows/frRows = éventuels boutons de contenu à garder au-dessus de la langue.
+// Boutons-liens d'un message : gardes tels quels pendant la bascule de langue.
+const urlRows = (m: any): any[] => (m?.reply_markup?.inline_keyboard || []).filter((r: any[]) => r.every((b) => b.url))
 async function handleFrToggle(o: {
   token: string; chatId: number; messageId: number; isCaption: boolean; html: boolean;
   lang: string; enText: string; frText: string; enRows: any[]; frRows: any[]; frCb: string; enCb: string;
@@ -591,7 +593,7 @@ Deno.serve(async (req) => {
               await handleFrToggle({
                 token: cbToken, chatId: m.chat.id, messageId: m.message_id,
                 isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html,
-                lang, enText: snap.en, frText: snap.fr, enRows: [], frRows: [], frCb: 'nlang:fr', enCb: 'nlang:en',
+                lang, enText: snap.en, frText: snap.fr, enRows: urlRows(m), frRows: urlRows(m), frCb: 'nlang:fr', enCb: 'nlang:en',
               })
             }
           } catch (e) { console.error('nlang:', String(e)) }
@@ -610,7 +612,7 @@ Deno.serve(async (req) => {
               await handleFrToggle({
                 token: cbToken, chatId: m.chat.id, messageId: m.message_id,
                 isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html,
-                lang, enText: snap.en, frText: snap.fr, enRows: [], frRows: [], frCb: 'nlangf:fr', enCb: 'nlangf:en', homeLang: 'fr',
+                lang, enText: snap.en, frText: snap.fr, enRows: urlRows(m), frRows: urlRows(m), frCb: 'nlangf:fr', enCb: 'nlangf:en', homeLang: 'fr',
               })
             }
           } catch (e) { console.error('nlangf:', String(e)) }
@@ -1119,7 +1121,7 @@ Deno.serve(async (req) => {
         `18h05 — 🏁 Actu F1 ou MotoGP\n` +
         `18h55 — 🌆 Crypto Evening\n` +
         `19h50 — 🇫🇷 Le Cocorico du Soir\n` +
-        `20h45 — 🌙 Crypto Night\n` +
+        `20h45 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `21h40 — 🌍 World Roost · Nuit\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
@@ -1740,7 +1742,8 @@ Deno.serve(async (req) => {
         `👉 10:10 — Hot morning\n` +
         `👉 13:10 — Hot midday\n` +
         `👉 14:20 — Hot picture of the day\n` +
-        `👉 20:10 — Hot evening`,
+        `👉 20:10 — Hot evening\n` +
+        `👉 20:45 — Good evening picture`,
         [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Rooster Universe', url: MENU_DEEPLINK }]]
       ,
         `🌶️ <b>Hot Wings</b>\n\n` +
@@ -1749,7 +1752,8 @@ Deno.serve(async (req) => {
         `👉 10:10 — Hot du matin\n` +
         `👉 13:10 — Hot du midi\n` +
         `👉 14:20 — Photo hot du jour\n` +
-        `👉 20:10 — Hot du soir`,
+        `👉 20:10 — Hot du soir\n` +
+        `👉 20:45 — Photo de la soirée`,
         [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]]
       )
       await sendMessage(token, chatId, tr('✅ Hot Wings publié et épinglé dans les deux groupes.', '✅ Hot Wings posted and pinned in both groups.'))
@@ -1770,8 +1774,7 @@ Deno.serve(async (req) => {
         `👉 09:45 — 📉 Cocorico Dump\n` +
         `👉 12:30 — Midday\n` +
         `👉 17:05 — 🚀 Cocorico Pump\n` +
-        `👉 18:55 — Evening\n` +
-        `👉 20:45 — Night wrap`,
+        `👉 18:55 — Evening wrap`,
         [
           [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }],
           [{ text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }]
@@ -1784,8 +1787,7 @@ Deno.serve(async (req) => {
         `👉 09:45 — 📉 Cocorico Dump\n` +
         `👉 12:30 — Midi\n` +
         `👉 17:05 — 🚀 Cocorico Pump\n` +
-        `👉 18:55 — Soir\n` +
-        `👉 20:45 — Récap du soir`,
+        `👉 18:55 — Récap du soir`,
         [
           [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }],
           [{ text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }]

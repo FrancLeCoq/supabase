@@ -16,7 +16,6 @@
 //    * morning 05:00 UTC   ⏰ Crypto Morning
 //    * midday  12:00 UTC   🌞 Crypto Midday
 //    * evening 19:00 UTC   🌆 Crypto Evening
-//    * night   20:30 UTC   🌙 Crypto Night (récap du jour)
 //
 //  Diffusion : EN d'abord -> " The Chicken Coop " Crypto Coop (1490),
 //  La version FR est accessible via le bouton « Translate » du message.
@@ -44,7 +43,6 @@ const KIND_IMAGE: Record<string, string> = {
   morning: 'Crypto Morning.png',
   midday: 'Crypto Midday.png',
   evening: 'Crypto Evening.png',
-  night: 'Crypto Night.png',
 }
 function imageUrlFor(kind: string): string {
   const f = KIND_IMAGE[kind]
@@ -144,7 +142,7 @@ async function markSent(jobKey: string): Promise<void> {
     })
   } catch { /* best-effort */ }
 }
-const KIND_JOB: Record<string, string> = { morning: 'franc-gm', midday: 'franc-crypto-midi', evening: 'franc-news', night: 'franc-crypto-night' }
+const KIND_JOB: Record<string, string> = { morning: 'franc-gm', midday: 'franc-crypto-midi', evening: 'franc-news' }
 
 // Émoticône associée à l'état de l'indice (classification alternative.me).
 const FNG_EMOJI: Record<string, string> = {
@@ -184,7 +182,7 @@ function searchPromptNews(coveredToday: string[]): string {
   ].join(NL)
 }
 
-// Evening / Night : la recherche est un plus. Apres 4 relances, on publie sans.
+// Evening : la recherche est un plus. Apres 4 relances, on publie sans.
 async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string; next?: Next }> {
   const step = await searchStep(prompt, 'scheduled', carry)
   if (step.next && step.next.carry.retry <= 4) return { facts: '', next: step.next }
@@ -350,94 +348,6 @@ async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string;
   return { ok: true, en, fr, reason: '', logText: blurbEn || 'Markets & crypto mood update this evening.' }
 }
 
-// == CRYPTO NIGHT (récap du jour) ==============================
-
-function searchPromptMacro(): string {
-  return [
-    'You are a markets researcher. Use Google Search to find the SINGLE biggest market-moving MACRO or GEOPOLITICAL event of the LAST 24 HOURS (the Fed, interest rates, inflation, the US dollar, jobs, major geopolitics) that best explains today crypto/market action.',
-    'Report the key facts in 1 to 3 short factual lines (what, where, why it moves markets). Name the country if relevant.',
-    'If there is genuinely no major macro event, reply with exactly: NONE',
-  ].join(NL)
-}
-
-function nightPrompt(lang: 'English' | 'French', topics: string[], macroFacts: string): string {
-  const newsBlock = topics.length ? topics.map((n, i) => (i + 1) + '. ' + n).join(NL) : '(none)'
-  const macro = (macroFacts && macroFacts.toUpperCase().indexOf('NONE') !== 0) ? macroFacts : '(none)'
-  return [
-    'You are a clear, reliable crypto editor. Write the end-of-day crypto recap IN ' + lang.toUpperCase() + ', for an international audience.',
-    '',
-    'A) Crypto stories $FRANC published today (chronological):',
-    newsBlock,
-    '',
-    'B) Biggest macro / geopolitical event today (researched):',
-    macro,
-    '',
-    'Produce a STRUCTURED recap using EXACTLY this marker format (nothing before, no title):',
-    'SENTIMENT: <market mood in 2-4 words, e.g. "Risk-off">',
-    'MOOD: <ONE short sentence explaining the mood>',
-    'SECTION: <emoji> <short theme title> :: <bullet sentence> :: <bullet sentence> :: <bullet sentence>',
-    'SECTION: <emoji> <short theme title> :: <bullet> :: <bullet>',
-    '',
-    'RULES:',
-    '- GROUP the day stories into 2 to 4 thematic SECTION lines (e.g. a security incident, "Markets", "Macro"). Each SECTION = one emoji + a short title, then 2 to 3 short bullet sentences separated by " :: ".',
-    '- Base everything ONLY on the material above (A and B). NEVER invent. If B is (none), do NOT add a Macro section.',
-    '- Each bullet is ONE short factual sentence. No financial advice, never "moon/pump/buy/sell".',
-    '- Keep the markers EXACTLY: "SENTIMENT:", "MOOD:", "SECTION:" and the " :: " separators. One SECTION per line.',
-    '',
-    'Output ONLY these marker lines.',
-  ].join(NL)
-}
-type NightData = { sentiment: string; mood: string; sections: { emoji: string; title: string; bullets: string[] }[] }
-function parseNight(s: string): NightData {
-  const out: NightData = { sentiment: '', mood: '', sections: [] }
-  for (const raw of (s || '').split(NL)) {
-    const line = raw.trim()
-    if (/^SENTIMENT\s*:/i.test(line)) out.sentiment = line.replace(/^SENTIMENT\s*:/i, '').trim()
-    else if (/^MOOD\s*:/i.test(line)) out.mood = line.replace(/^MOOD\s*:/i, '').trim()
-    else if (/^SECTION\s*:/i.test(line)) {
-      const segs = line.replace(/^SECTION\s*:/i, '').split('::').map((x) => x.trim()).filter(Boolean)
-      if (!segs.length) continue
-      const head = segs[0]; const sp = head.indexOf(' ')
-      const emoji = sp > 0 ? head.slice(0, sp) : '•'
-      const title = sp > 0 ? head.slice(sp + 1).trim() : head
-      if (title) out.sections.push({ emoji, title, bullets: segs.slice(1) })
-    }
-  }
-  return out
-}
-const NIGHT_SEP = '—'.repeat(10)
-function buildNight(lang: 'en' | 'fr', fng: { value: number; cls: string; emoji: string } | null, p: NightData): string {
-  const fr = lang === 'fr'
-  const L = fr
-    ? { title: 'Crypto Night', sentiment: 'Sentiment du marché', fng: 'Indice Fear &amp; Greed', highlights: 'Points clés du jour', recap: "Voilà le récap crypto du jour. À demain !", cautious: 'Prudence' }
-    : { title: 'Crypto Night', sentiment: 'Market Sentiment', fng: 'Fear &amp; Greed Index', highlights: "Today's Highlights", recap: "That's today's crypto recap. See you tomorrow!", cautious: 'Cautious' }
-  const parts: string[] = ['🌙 <b>' + L.title + '</b>']
-  parts.push('', '📈 <b>' + L.sentiment + '</b>')
-  if (fng) parts.push(fng.emoji + ' ' + L.fng + ': ' + fng.value + '/100 (' + esc(fng.cls.toUpperCase()) + ')')
-  if (p.sentiment || p.mood) {
-    parts.push('', '⚠️ <b>' + esc(p.sentiment || L.cautious) + '</b>')
-    if (p.mood) parts.push(esc(p.mood))
-  }
-  parts.push('', NIGHT_SEP, '📋 <b>' + L.highlights + '</b>')
-  for (const sec of p.sections) parts.push('', esc(sec.emoji) + ' <b>' + esc(sec.title) + '</b>', ...sec.bullets.map((b) => '• ' + esc(b)))
-  parts.push('', NIGHT_SEP, '🐔 <b>' + esc(L.recap) + '</b>')
-  return parts.join(NL)
-}
-async function generateNight(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; reason: string; logText: string; next?: Next }> {
-  const step = await extraFacts(searchPromptMacro(), carry)
-  if (step.next) return { ok: false, en: '', fr: '', reason: 'night: suite en relais', logText: '', next: step.next }
-  const macroFacts = step.facts
-  const [topics, fng] = await Promise.all([fetchTodayTopics(), fetchFngPiece()])
-  const enStruct = await formatCall(nightPrompt('English', topics, macroFacts))   // séquentiel (évite les 429 en rafale)
-  const frStruct = await formatCall(nightPrompt('French', topics, macroFacts))
-  const enP = parseNight(enStruct)
-  const frP = parseNight(frStruct)
-  if (!enP.sections.length && !enP.mood) return { ok: false, en: '', fr: '', reason: 'night: structure vide (out=' + (enStruct || '').slice(0, 60) + ')', logText: '' }
-  const en = buildNight('en', fng, enP)
-  const fr = buildNight('fr', fng, frP.sections.length ? frP : enP)
-  return { ok: true, en, fr, reason: '', logText: enP.mood || 'Crypto recap of the day.' }
-}
-
 // -- Traduction FR (3.5-flash-lite, repli 3.1) -----------------
 // Vrai si `out` est une traduction PLAUSIBLE de `src` : ni vide, ni tronquée
 // (< 40 %), ni un écho, ni SOUS-TRADUITE (trop de lignes restées identiques).
@@ -527,7 +437,7 @@ Deno.serve(async (req: Request) => {
   const chatId = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104')
   if (!geminiKey || !botToken) return new Response('missing config', { status: 500 })
 
-  let kind: 'morning' | 'midday' | 'evening' | 'night' = 'morning'
+  let kind: 'morning' | 'midday' | 'evening' = 'morning'
   let dryRun = false
   let carry = readCarry(null)
   let ownerOnly = false   // n'envoie QUE la copie owner (pour X), sans poster dans les groupes
@@ -535,16 +445,13 @@ Deno.serve(async (req: Request) => {
     const body = await req.json()
     if (body && (body.kind === 'midday' || body.kind === 'midi')) kind = 'midday'
     else if (body && body.kind === 'evening') kind = 'evening'
-    else if (body && body.kind === 'night') kind = 'night'
     else if (body && (body.kind === 'morning' || body.kind === 'gm')) kind = 'morning'
     if (body && body.dryRun === true) dryRun = true
     carry = readCarry(body?.carry)
     if (body && body.ownerOnly === true) ownerOnly = true
   } catch { /* corps vide -> morning */ }
 
-  const gen = () => (kind === 'night')
-    ? generateNight(carry)
-    : (kind === 'evening') ? generateEvening(carry) : generateNews(carry, dryRun ? undefined : { fn: 'daily-crypto', body: { kind, ownerOnly } })
+  const gen = () => kind === 'evening' ? generateEvening(carry) : generateNews(carry, dryRun ? undefined : { fn: 'daily-crypto', body: { kind, ownerOnly } })
 
   if (dryRun) {
     const r: any = await gen()
@@ -557,7 +464,7 @@ Deno.serve(async (req: Request) => {
     try {
       const result: any = await gen()
       if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); if (result.next) await relay('daily-crypto', { kind, ownerOnly }, result.next); return }
-      // Toutes les rubriques (morning / midday / evening / night) = format
+      // Toutes les rubriques (morning / midday / evening) = format
       // STRUCTURÉ HTML (EN + FR déjà construits, jamais de balise traduite).
       const structured = true
       const en = result.en, frText = result.fr
@@ -571,10 +478,9 @@ Deno.serve(async (req: Request) => {
       }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
       await postI18n(botToken, chatId, CRYPTO_THREAD_EN, imgUrl, 'en', en, frText, structured)
-      // Le soir on ne journalise QUE le laius (repris par le recap Night).
-      if (kind !== 'night') await logDailyTopic(kind, result.logText || stripTags(en))
-      // Copie EN -> owner (pour X) pour le Crypto Evening (18h55) ET le Crypto Night (20h45).
-      if (kind === 'evening' || kind === 'night') await dmOwnerCopy(botToken, stripTags(en))
+      await logDailyTopic(kind, result.logText || stripTags(en))
+      // Copie EN -> owner (pour X) pour le Crypto Evening (18h55).
+      if (kind === 'evening') await dmOwnerCopy(botToken, stripTags(en))
       await markSent(KIND_JOB[kind] || ('crypto-' + kind))
       console.log('daily-crypto[' + kind + '] posté:', (result.logText || stripTags(en)).slice(0, 80))
     } catch (e) { console.error('daily-crypto[' + kind + '] bg exception:', String(e)) }
