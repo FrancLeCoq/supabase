@@ -49,6 +49,3 @@ end $$;
 revoke execute on function public.run_long_search(bigint) from public, anon, authenticated;
 revoke execute on function public.start_long_search(text, jsonb, text) from public, anon, authenticated;
 grant execute on function public.start_long_search(text, jsonb, text) to service_role;
-
--- Plus de credit photo : seules des images sans mention obligatoire sont prises.
-alter table public.daily_news_log drop column if exists image_credit;

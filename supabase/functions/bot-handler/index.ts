@@ -1135,7 +1135,7 @@ Deno.serve(async (req) => {
         `🔒 Vérif adhésion : rappel 08h00 · expulsion 10h00\n\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `22h55 — 🧹 Nettoyage (mémoire, brouillons, images)`)
+        `22h55 — 🧹 Nettoyage (mémoire, brouillons, journaux)`)
       return new Response('ok')
     }
 
