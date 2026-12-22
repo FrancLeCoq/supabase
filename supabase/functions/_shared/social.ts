@@ -1,5 +1,5 @@
 // ================================================================
-//  _shared/social.ts — socle commun Threads / Facebook : appels a Meta,
+//  _shared/social.ts — socle commun Threads / Facebook / X (Buffer) : appels a Meta,
 //  comptes (coffre Supabase), file d'attente et lien photo.
 //
 //  La photo est relue chez Telegram par un lien signe et temporaire (servi par
@@ -8,7 +8,7 @@
 import { tfetch } from './ai.ts'
 import { db } from './publish.ts'
 
-export type Network = 'threads' | 'facebook'
+export type Network = 'threads' | 'facebook' | 'buffer'
 export interface Reply { data: any; error: string; expired: boolean }
 
 export async function meta(url: string, params: Record<string, string>, method = 'GET'): Promise<Reply> {
@@ -37,9 +37,10 @@ export async function queuePost(fn: Network, text: string, fileId = '', asked = 
     ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: fn, p_body: body }) })
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
 }
-// Actu automatique : Threads dans la langue de Telegram, Facebook en francais.
+// Actu automatique : Threads et X dans la langue de Telegram, Facebook en francais.
 export async function queueNews(home: string, fr: string, fileId: string): Promise<void> {
   await queuePost('threads', home, fileId)
+  await queuePost('buffer', home, fileId)
   await queuePost('facebook', fr, fileId)
 }
 

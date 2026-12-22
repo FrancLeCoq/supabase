@@ -20,6 +20,7 @@ import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, EN_TOPIC, FR_TOPIC, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
 import { logTopic, postI18n, tg } from '../_shared/publish.ts'
 import { esc } from '../_shared/ai.ts'
+import { connectX, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
 import { queuePost } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
@@ -670,7 +671,7 @@ Deno.serve(async (req) => {
         // Reservation atomique : un double-clic ne publie jamais deux fois.
         const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
-        if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés chaque soir à 22h55).'); return new Response('ok') }
+        if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés chaque soir à 23h30).'); return new Response('ok') }
         if (action !== 'no') {
           const { id, fileId } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
             photo: action !== 'txt' && d.photo_file_id ? { url: d.photo_file_id } : null })
@@ -1136,7 +1137,7 @@ Deno.serve(async (req) => {
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
         `/buystars · /cashback — Stars & cashback\n/en · /fr — langue · /play · /skip — jeux\n\n` +
-        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
+        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
       return new Response('ok')
     }
 
@@ -1164,7 +1165,7 @@ Deno.serve(async (req) => {
         `20h45 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `21h40 — 🌍 World Roost · Nuit\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard\n\n` +
+        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères maximum\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1173,7 +1174,7 @@ Deno.serve(async (req) => {
         `🔒 Vérif adhésion : rappel 08h00 · expulsion 10h00\n\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `22h55 — 🧹 Nettoyage (mémoire, brouillons, journaux)`)
+        `23h30 — 🧹 Grand nettoyage (mémoire, brouillons, journaux)`)
       return new Response('ok')
     }
 
@@ -1330,6 +1331,22 @@ Deno.serve(async (req) => {
       await sendMessage(token, chatId, r.name
         ? `✅ Page Facebook reliée : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées en français.`
         : '❌ Facebook refuse : ' + esc(r.error) + '.')
+      return new Response('ok')
+    }
+    // /buffer (OWNER, prive) : relie le compte X par Buffer (memes precautions).
+    if (text.split(/\s+/)[0] === '/buffer') {
+      if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
+      const key = rawText.split(/\s+/)[1]
+      if (!key) {
+        const x = await xAccount()
+        await sendMessage(token, chatId, (x ? `𝕏 Compte X relié par Buffer : <b>${esc(x.name)}</b>\n\nPour en changer : ` : '𝕏 Aucun compte X relié.\n\nPour le relier : ') + '<code>/buffer CLE_API</code>')
+        return new Response('ok')
+      }
+      await deleteMessage(token, chatId, messageId)
+      const r = await connectX(key)
+      await sendMessage(token, chatId, r.name
+        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop de 280 caractères maximum y seront publiées.`
+        : '❌ Buffer refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
     if (text.split(/\s+/)[0] === '/franc') {
