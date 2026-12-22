@@ -179,6 +179,17 @@ export async function formatCall(prompt: string, temperature = 0.4): Promise<str
   return ''
 }
 
+// Traduit un court texte en francais. Rend l'original si le modele echoue deux fois.
+export async function translateFr(text: string): Promise<string> {
+  const prompt = 'Translate this short text into natural, fluent French. Keep tickers ($X), numbers, % and proper names unchanged. Output ONLY the French translation.' + NL + NL + text
+  for (let i = 0; text && i < 2; i++) {
+    const out = (await formatCall(prompt, 0.3)).trim()
+    if (out.length > text.length * 0.4 && out !== text) return out
+  }
+  if (text) console.error('translateFr: echec', text.slice(0, 80))
+  return text
+}
+
 // Question sur des images (3.5 Flash-Lite les voit). '' si les modeles echouent.
 export async function visionCall(prompt: string, images: { bytes: Uint8Array; mime: string }[]): Promise<string> {
   const b64 = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }

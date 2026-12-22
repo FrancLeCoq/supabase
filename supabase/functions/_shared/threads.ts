@@ -66,7 +66,7 @@ export async function connect(token: string, secret = ''): Promise<{ username: s
 }
 
 // -- Texte : 500 caracteres max (un emoji compte pour ses octets UTF-8) ------
-const size = (s: string) => {
+export const size = (s: string) => {
   let n = 0
   for (const c of s) n += /[\p{Extended_Pictographic}\p{Regional_Indicator}\u200d\ufe0f]/u.test(c) ? new TextEncoder().encode(c).length : c.length
   return n
@@ -80,9 +80,9 @@ export function threadsText(html: string, photo: boolean): string {
   const chars = [...body]
   while (size(chars.join('') + '…' + credit) > MAX) chars.pop()
   body = chars.join('')
-  // Coupe a la derniere phrase ou ligne complete, sinon au dernier mot.
-  const end = Math.max(body.lastIndexOf('. ') + 1, body.lastIndexOf('\n'))
-  body = end > body.length / 2 ? body.slice(0, end) : body.replace(/\s+\S*$/, '') + '…'
+  // Coupe a la derniere phrase complete si elle est proche, sinon au dernier mot.
+  const end = body.lastIndexOf('. ') + 1
+  body = end > body.length - 160 ? body.slice(0, end) : body.replace(/\s+\S*$/, '') + '…'
   return body.trim() + credit
 }
 
@@ -129,7 +129,11 @@ export async function publish(html: string, fileId = ''): Promise<{ link: string
   return { link: String(m.data?.permalink || 'https://www.threads.net/@' + a.username), error: '', connected: true }
 }
 
-// asked : demande par le owner (bouton) -> il recoit le resultat.
+// asked : demande par le owner (bouton) -> envoi immediat, il recoit le resultat.
+// Sinon : file d'attente, publication 5 a 40 min plus tard (table threads_queue).
 export async function queueThreads(fr: string, fileId = '', asked = false): Promise<boolean> {
-  return !!await db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: 'threads', p_body: { fr, fileId, asked } }) })
+  const body = { fr, fileId, asked }
+  return !!await (asked
+    ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: 'threads', p_body: body }) })
+    : db('threads_queue', { method: 'POST', body: JSON.stringify({ body }) }))
 }

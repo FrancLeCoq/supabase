@@ -17,7 +17,9 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
-import { webSearch } from '../_shared/ai.ts'
+import { stripTags, translateFr, webSearch } from '../_shared/ai.ts'
+import { dmOwnerCopy, markSent, postI18n } from '../_shared/publish.ts'
+import { queueThreads } from '../_shared/threads.ts'
 
 const NL = String.fromCharCode(10)
 // Mise en forme/traduction : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
@@ -305,57 +307,12 @@ async function generateMove(kind: 'pump' | 'dump'): Promise<{ ok: boolean; en: s
   const [projectEn, catalystEn, franc] = await Promise.all([projectClause(coin, detail), groundedCatalyst(coin, kind), francMc()])
   // On ne traduit QUE les deux textes dynamiques (projet + catalyseur) ; les
   // libellés sont des gabarits bilingues fixes → jamais de mélange EN/FR.
-  const [projectFr, catalystFr] = await Promise.all([translatePiece(projectEn), translatePiece(catalystEn)])
+  const [projectFr, catalystFr] = await Promise.all([translateFr(projectEn), translateFr(catalystEn)])
   const chainEn = detail.chain ? capWords(detail.chain) : 'its own native blockchain'
   const chainFr = detail.chain ? capWords(detail.chain) : 'blockchain native'
   const en = buildPump('en', kind, coin, chainEn, projectEn, catalystEn, franc)
   const fr = buildPump('fr', kind, coin, chainFr, projectFr, catalystFr, franc)
   return { ok: true, en, fr, logText: coin.name + ' — ' + catalystEn, reason: '' }
-}
-
-// Vrai si `out` est une traduction PLAUSIBLE de `src` : ni vide, ni tronquée
-// (< 40 %), ni un écho, ni SOUS-TRADUITE (trop de lignes restées identiques).
-function translationLooksValid(src: string, out: string): boolean {
-  if (!out) return false
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-zà-ÿ]/gi, '')
-  const ns = norm(src), no = norm(out)
-  if (no.length < ns.length * 0.4) return false
-  const lines = src.split(NL).map((l) => l.trim()).filter((l) => norm(l).length >= 12)
-  if (lines.length >= 3) {
-    const outSet = new Set(out.split(NL).map((l) => l.trim()))
-    let same = 0; for (const l of lines) if (outSet.has(l)) same++
-    if (same / lines.length > 0.5) return false   // contenu resté en anglais
-  }
-  return true
-}
-// Traduction fiable : essaie chaque modèle (3.5-lite puis 3.1-lite) et renvoie la
-// PREMIÈRE sortie réellement traduite ; à défaut, la meilleure disponible.
-async function translateReliable(prompt: string, src: string, temperature = 0.3): Promise<string> {
-  let best = ''
-  for (const model of FORMAT_MODELS) {
-    try {
-      const res = await tfetch(geminiUrl(model), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, maxOutputTokens: 2048 } }),
-      }, 25000)
-      if (!res.ok) continue
-      const out = extractText(await res.json())
-      if (out && out.length > best.length) best = out
-      if (translationLooksValid(src, out)) return out
-    } catch (e) { console.error('translateReliable', model, String(e)) }
-  }
-  return best
-}
-// Traduit un COURT texte (clause projet / catalyseur) en français fiable.
-async function translatePiece(text: string): Promise<string> {
-  if (!text) return ''
-  const prompt = 'Translate this short crypto text into natural, fluent French. Keep tickers ($X), numbers, %, and proper names unchanged. Translate EVERYTHING else. Output ONLY the French translation, nothing else.' + NL + NL + text
-  const out = await translateReliable(prompt, text, 0.3)
-  return translationLooksValid(text, out) ? out : text
-}
-// Retire d'éventuelles balises HTML (copie owner en texte brut).
-function stripTags(s: string): string {
-  return (s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
 }
 
 // -- Telegram + bandeau ----------------------------------------
@@ -365,104 +322,12 @@ function imageUrl(kind: 'pump' | 'dump'): string {
   const file = kind === 'dump' ? 'Cocorico Dump.png' : 'Cocorico Pump.png'
   return IMG_BASE + encodeURIComponent(file)
 }
-async function postToGroup(token: string, chatId: number, text: string, threadId = 0): Promise<void> {
-  const body: any = { chat_id: chatId, text, disable_web_page_preview: true }
-  if (threadId) body.message_thread_id = threadId
-  const res = await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-  if (!res.ok) console.error('postToGroup HTTP', res.status, (await res.text()).slice(0, 160))
-}
-async function postPhoto(token: string, chatId: number, photoUrl: string, caption: string, threadId = 0): Promise<boolean> {
-  try {
-    const body: any = { chat_id: chatId, photo: photoUrl, caption }
-    if (threadId) body.message_thread_id = threadId
-    const res = await tfetch('https://api.telegram.org/bot' + token + '/sendPhoto', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    })
-    const data = await res.json()
-    if (!data || !data.ok) { console.error('postPhoto:', JSON.stringify(data).slice(0, 160)); return false }
-    return true
-  } catch (e) { console.error('postPhoto exception', String(e)); return false }
-}
-async function sendWithBanner(token: string, chatId: number, text: string, threadId: number, kind: 'pump' | 'dump'): Promise<void> {
-  const ok = await postPhoto(token, chatId, imageUrl(kind), text, threadId)
-  if (!ok) await postToGroup(token, chatId, text, threadId)
-}
-
-// ── Bascule de langue PRÉ-ENREGISTRÉE (bouton 🇬🇧/🇫🇷 instantané) ──
-const NLANG_BTN = { inline_keyboard: [[{ text: 'Translate in French 🇫🇷', callback_data: 'nlang:fr' }]] }
-async function storeI18n(chatId: number, messageId: number, en: string, fr: string, html = false): Promise<void> {
-  const url = Deno.env.get('SUPABASE_URL'); const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key || !messageId) return
-  try {
-    await tfetch(url + '/rest/v1/news_i18n', {
-      method: 'POST',
-      headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ chat_id: chatId, message_id: messageId, en, fr, html }),
-    })
-  } catch (e) { console.error('storeI18n', String(e)) }
-}
-async function postI18n(token: string, chatId: number, threadId: number, imgUrl: string, defaultLang: 'en' | 'fr', en: string, fr: string, html = false): Promise<void> {
-  const text = (defaultLang === 'fr') ? fr : en
-  const base: any = { chat_id: chatId, disable_web_page_preview: true, reply_markup: NLANG_BTN }
-  if (html) base.parse_mode = 'HTML'
-  if (threadId) base.message_thread_id = threadId
-  let messageId = 0
-  if (imgUrl) {
-    try { const r = await tfetch('https://api.telegram.org/bot' + token + '/sendPhoto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...base, photo: imgUrl, caption: text }) }); const d = await r.json(); if (d && d.ok) messageId = Number(d.result?.message_id) || 0 } catch (e) { console.error('postI18n photo', String(e)) }
-  }
-  if (!messageId) {
-    try { const r = await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...base, text }) }); const d = await r.json(); if (d && d.ok) messageId = Number(d.result?.message_id) || 0 } catch (e) { console.error('postI18n text', String(e)) }
-  }
-  await storeI18n(chatId, messageId, en, fr, html)
-}
-
-// Marque l'ENVOI REEL (apres publication Telegram OK) pour le rapport 22h20.
-async function markSent(jobKey: string): Promise<void> {
-  const url = Deno.env.get('SUPABASE_URL')
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key) return
-  try {
-    const today = new Date().toISOString().slice(0, 10)
-    await tfetch(url + '/rest/v1/automation_sent', {
-      method: 'POST',
-      headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ day: today, job_key: jobKey }),
-    })
-  } catch { /* best-effort */ }
-}
-
-// -- Copie owner (pour X) : message EN SEUL (sans lien : le lien t.me dans un
-//    post X provoque un shadowban -> il se met en commentaire via /x… du bot).
-const OWNER_DM_ID = 6593812300
-// Boutons sous la copie owner : 📋 Copier (copy_text natif Telegram, limite
-// 256 car -> seulement si ca rentre) + 📤 Publier sur X (ouvre X avec le
-// texte DEJA pre-rempli, l'owner n'a plus qu'a publier).
-function xShareKeyboard(fullText: string) {
-  const xBtn = { text: '📤 Publier sur X', url: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(fullText) }
-  const row = (fullText.length <= 256)
-    ? [{ text: '📋 Copier', copy_text: { text: fullText } }, xBtn]
-    : [xBtn]
-  return { inline_keyboard: [row] }
-}
-// Copie owner en TEXTE seul + boutons (l'owner ajoute l'image depuis sa bibliothèque).
-async function dmOwnerCopy(token: string, enText: string): Promise<void> {
-  try {
-    await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: OWNER_DM_ID, text: enText, disable_web_page_preview: true, reply_markup: xShareKeyboard(enText) }),
-    })
-  } catch (e) { console.error('dmOwnerCopy:', String(e)) }
-}
-
 // -- Point d'entree --------------------------------------------
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('CRON_SECRET')
   if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
   const geminiKey = Deno.env.get('GEMINI_API_KEY')
   const botToken = Deno.env.get('BOT_TOKEN')
-  const chatId = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104')
   if (!geminiKey || !botToken) return new Response('missing config', { status: 500 })
 
   let dryRun = false
@@ -487,7 +352,9 @@ Deno.serve(async (req: Request) => {
       if (!result.ok) { console.error('daily-pump echec:', result.reason); return }
       const img = imageUrl(kind)
       // EN (défaut) -> Crypto Coop, en HTML (gras). FR pré-enregistré (bouton 🇬🇧/🇫🇷).
-      await postI18n(botToken, chatId, CRYPTO_THREAD_EN, img, 'en', result.en, result.fr, true)
+      const { id, fileId } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: img }, en: result.en, fr: result.fr })
+      if (!id) { console.error('daily-pump: envoi Telegram refuse'); return }
+      await queueThreads(result.fr, fileId)
       await dmOwnerCopy(botToken, stripTags(result.en))   // copie EN (texte brut) -> owner (pour X)
       await markSent(slot)
       console.log('daily-pump poste:', result.logText.slice(0, 80))
