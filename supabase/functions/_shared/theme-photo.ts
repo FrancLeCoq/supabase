@@ -103,7 +103,20 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   for (const p of infos) add(readImage(p, files.find((f) => norm('File:' + f.file) === norm(String(p.title)))?.topic || '', true))
   lists.forEach((list, k) => list.map((p: any) => readImage(p, titles[k], false)).filter(Boolean).slice(0, 3).forEach(add))
 
-  const loaded = await Promise.all(images.slice(0, 10).map(async (im) => ({ im, img: await fetchImage(im.small, trace) })))
+  // Tri sur les noms de fichiers : jamais une personne absente de l'actu
+  // (ancien pilote, ancien dirigeant). Plus fiable a part qu'avec les images.
+  const list = images.slice(0, 14)
+  const named = list.length ? await formatCall([
+    'NEWS STORY:', '---', story, '---', 'Image files:', ...list.map((im, i) => (i + 1) + '. ' + im.file),
+    'Which of these file names contain the name of a person (first name, surname, or a driver\'s car labelled with the driver\'s name) who is NOT named in the news story?',
+    'Places, buildings, teams, companies and photographers do not count as persons.',
+    'Answer ONLY with the numbers separated by commas, or NONE.',
+  ].join(NL), 0) : ''
+  const banned = new Set(isNone(named) ? [] : (named.match(/\d+/g) || []).map(Number))
+  if (banned.size) trace.push('theme: ecartes (autre personne) ' + [...banned].map((n) => list[n - 1]?.file).join(' | '))
+  const kept = list.filter((_, i) => !banned.has(i + 1))
+
+  const loaded = await Promise.all(kept.slice(0, 10).map(async (im) => ({ im, img: await fetchImage(im.small, trace) })))
   const usable = loaded.filter((x) => x.img)
   trace.push('theme: ' + leads.length + ' articles, ' + lists.map((l) => l.length).join('+') + ' fichiers, ' + images.length + ' retenus, ' + usable.length + ' charges')
   if (!usable.length) { trace.push('theme: aucune image'); return null }
