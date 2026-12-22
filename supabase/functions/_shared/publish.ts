@@ -42,7 +42,7 @@ export async function markSent(jobKey: string): Promise<void> {
 }
 
 // -- Telegram ---------------------------------------------------
-export async function tg(token: string, method: string, body: Record<string, any> | FormData): Promise<any> {
+export async function tg(token: string, method: string, body: Record<string, any> | FormData, attempt = 1): Promise<any> {
   try {
     const form = body instanceof FormData
     const res = await tfetch('https://api.telegram.org/bot' + token + '/' + method, form
@@ -51,7 +51,15 @@ export async function tg(token: string, method: string, body: Record<string, any
     const data = await res.json()
     if (!data?.ok) { console.error('tg', method, JSON.stringify(data).slice(0, 200)); return null }
     return data.result
-  } catch (e) { console.error('tg exception', method, String(e)); return null }
+  } catch (e) {
+    console.error('tg exception', method, String(e))
+    // Connexion jamais etablie : rien n'est parti, on peut renvoyer sans risque de doublon.
+    if (attempt < 3 && /client error \(Connect\)/.test(String(e))) {
+      await new Promise((r) => setTimeout(r, attempt * 1500))
+      return tg(token, method, body, attempt + 1)
+    }
+    return null
+  }
 }
 export interface Sent { id: number; fileId: string }
 // extra : champs Telegram en plus (message_thread_id, reply_markup, parse_mode).
