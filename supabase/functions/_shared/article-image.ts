@@ -7,7 +7,7 @@
 //    2. la PHOTO de partage (og:image) de l'article le plus proche du texte.
 //  RIEN n'est stocke : l'image reste en memoire puis part vers Telegram.
 // ================================================================
-import { type SearchResult, type Source, stripTags, tfetch, webSearch } from './ai.ts'
+import { QUICK_SEARCH, type SearchResult, type Source, stripTags, tfetch, webSearch } from './ai.ts'
 
 export interface Picture { url: string; bytes: Uint8Array; mime: string; page: string }
 
@@ -107,7 +107,7 @@ export async function checkSources(found: SearchResult, news: { en: string; fr: 
   let pages = await survey(found.sources, wanted, trace)
   if (!pages.some((c) => c.image && recent(c))) {
     // Sources insuffisantes : seconde recherche, dediee aux articles du sujet.
-    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + news.item.head + ' ' + news.item.summary, 'scheduled', 0.2)
+    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + news.item.head + ' ' + news.item.summary, 'scheduled', 0.2, QUICK_SEARCH)
     trace.push('2e recherche', ...more.trace)
     pages = pages.concat(await survey(more.sources, wanted, trace))
   }
