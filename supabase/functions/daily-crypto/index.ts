@@ -24,9 +24,8 @@
 //  Sécurité : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
-import { formatCall, webSearch } from '../_shared/ai.ts'
-import { findStory } from '../_shared/news.ts'
-import { retryLater } from '../_shared/publish.ts'
+import { formatCall } from '../_shared/ai.ts'
+import { type Carry, findStory, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
 
 const NL = String.fromCharCode(10)
 
@@ -71,9 +70,6 @@ function extractText(data: any): string {
 }
 
 // -- Recherche web : 2.5 Flash-Lite, repli Gemma (_shared/ai.ts) --
-async function groundedSearch(prompt: string): Promise<string> {
-  return (await webSearch(prompt, 'scheduled')).text
-}
 
 // -- Journal anti-doublon (daily_news_log) ---------------------
 // sinceHours: fenêtre glissante (ex. 36h) pour l'anti-doublon ; sans argument,
@@ -187,13 +183,20 @@ function searchPromptNews(coveredToday: string[]): string {
   ].join(NL)
 }
 
+// Evening / Night : la recherche est un plus. Apres 4 relances, on publie sans.
+async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string; next?: Next }> {
+  const step = await searchStep(prompt, 'scheduled', carry)
+  if (step.next && step.next.carry.retry <= 4) return { facts: '', next: step.next }
+  return { facts: step.found?.text || '' }
+}
+
 // Crypto Morning / Midday : format epure (accroche + explication). Le titre est
 // deja dans le bandeau image de la rubrique.
-async function generateNews(): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string }> {
+async function generateNews(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next }> {
   const covered = await fetchTodayTopics(36)   // anti-doublon sur 36h glissantes
-  const s = await findStory({ mode: 'scheduled', topic: 'crypto news', covered, prompt: searchPromptNews, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
+  const s = await findStory({ carry, mode: 'scheduled', topic: 'crypto news', covered, prompt: searchPromptNews, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
   if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
-  return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason }
+  return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next }
 }
 
 // == CRYPTO EVENING (laius marches + crypto, puis % en direct) ==
@@ -329,9 +332,11 @@ function buildEvening(lang: 'en' | 'fr', fng: { value: number; cls: string; emoj
   if (blurb) parts.push('', '📊 <b>' + L.snap + '</b>', esc(blurb))
   return parts.join(NL)
 }
-async function generateEvening(): Promise<{ ok: boolean; en: string; fr: string; reason: string; logText: string }> {
+async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; reason: string; logText: string; next?: Next }> {
+  const step = await extraFacts(searchPromptEveningMood(), carry)
+  if (step.next) return { ok: false, en: '', fr: '', reason: 'evening: suite en relais', logText: '', next: step.next }
+  const facts = step.facts
   const [stock, cryptoLines, fng] = await Promise.all([fetchStockLines(), fetchCryptoLines(), fetchFngPiece()])
-  const facts = await groundedSearch(searchPromptEveningMood())
   let blurbEn = ''
   if (facts && facts.toUpperCase().indexOf('NONE') !== 0) {
     const b = await formatCall(formatPromptEveningBlurb(facts))
@@ -417,9 +422,11 @@ function buildNight(lang: 'en' | 'fr', fng: { value: number; cls: string; emoji:
   parts.push('', NIGHT_SEP, '🐔 <b>' + esc(L.recap) + '</b>')
   return parts.join(NL)
 }
-async function generateNight(): Promise<{ ok: boolean; en: string; fr: string; reason: string; logText: string }> {
+async function generateNight(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; reason: string; logText: string; next?: Next }> {
+  const step = await extraFacts(searchPromptMacro(), carry)
+  if (step.next) return { ok: false, en: '', fr: '', reason: 'night: suite en relais', logText: '', next: step.next }
+  const macroFacts = step.facts
   const [topics, fng] = await Promise.all([fetchTodayTopics(), fetchFngPiece()])
-  const macroFacts = await groundedSearch(searchPromptMacro())
   const enStruct = await formatCall(nightPrompt('English', topics, macroFacts))   // séquentiel (évite les 429 en rafale)
   const frStruct = await formatCall(nightPrompt('French', topics, macroFacts))
   const enP = parseNight(enStruct)
@@ -521,7 +528,7 @@ Deno.serve(async (req: Request) => {
 
   let kind: 'morning' | 'midday' | 'evening' | 'night' = 'morning'
   let dryRun = false
-  let retry = 0
+  let carry = readCarry(null)
   let ownerOnly = false   // n'envoie QUE la copie owner (pour X), sans poster dans les groupes
   try {
     const body = await req.json()
@@ -530,13 +537,13 @@ Deno.serve(async (req: Request) => {
     else if (body && body.kind === 'night') kind = 'night'
     else if (body && (body.kind === 'morning' || body.kind === 'gm')) kind = 'morning'
     if (body && body.dryRun === true) dryRun = true
-    retry = Number(body?.retry) || 0
+    carry = readCarry(body?.carry)
     if (body && body.ownerOnly === true) ownerOnly = true
   } catch { /* corps vide -> morning */ }
 
   const gen = () => (kind === 'night')
-    ? generateNight()
-    : (kind === 'evening') ? generateEvening() : generateNews()
+    ? generateNight(carry)
+    : (kind === 'evening') ? generateEvening(carry) : generateNews(carry)
 
   if (dryRun) {
     const r: any = await gen()
@@ -548,7 +555,7 @@ Deno.serve(async (req: Request) => {
   const bg = (async () => {
     try {
       const result: any = await gen()
-      if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); await retryLater('daily-crypto', { kind, ownerOnly, retry }); return }
+      if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); if (result.next) await relay('daily-crypto', { kind, ownerOnly }, result.next); return }
       // Toutes les rubriques (morning / midday / evening / night) = format
       // STRUCTURÉ HTML (EN + FR déjà construits, jamais de balise traduite).
       const structured = true

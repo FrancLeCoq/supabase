@@ -16,8 +16,8 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { esc, formatCall, stripTags } from '../_shared/ai.ts'
-import { findStory } from '../_shared/news.ts'
-import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, retryLater, type Topic } from '../_shared/publish.ts'
+import { type Carry, findStory, type Next, readCarry, relay } from '../_shared/news.ts'
+import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, type Topic } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 const WORLD_THREAD = 1489          // World Roost
@@ -73,15 +73,15 @@ function searchPromptWorld(directive: string, covered: string[]): string {
   ].join(NL)
 }
 
-interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: string; logText: string; reason: string; trace: string[] }
+interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: string; logText: string; reason: string; trace: string[]; next?: Next }
 const fail = (reason: string, trace: string[] = []): Post => ({ ok: false, en: '', fr: '', photo: null, imageUrl: '', logText: '', reason, trace })
 
-async function generateNews(slot: string): Promise<Post> {
+async function generateNews(slot: string, carry: Carry): Promise<Post> {
   // Anti-doublon : 36 h glissantes (6 h pour l'actu de fin de journee, qui
   // peut prolonger un sujet du matin).
   const covered = await recentTopics(slot.startsWith('fr_') ? 'like.fr_*' : 'like.wr_*', slot === 'wr_evening' ? 6 : 36)
-  const s = await findStory({ mode: 'scheduled', topic: 'general news', covered: covered.map((t) => t.summary), prompt: (c) => searchPromptWorld(SLOTS[slot].directive, c) })
-  if (!s.ok) return fail(s.reason, s.trace)
+  const s = await findStory({ carry, mode: 'scheduled', topic: 'general news', covered: covered.map((t) => t.summary), prompt: (c) => searchPromptWorld(SLOTS[slot].directive, c) })
+  if (!s.ok) return { ...fail(s.reason, s.trace), next: s.next }
   return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace }
 }
 
@@ -132,11 +132,11 @@ Deno.serve(async (req: Request) => {
   const token = Deno.env.get('BOT_TOKEN')
   if (!Deno.env.get('GEMINI_API_KEY') || !token) return new Response('missing config', { status: 500 })
 
-  let kind = '', dryRun = false, retry = 0
-  try { const body = await req.json(); kind = String(body?.kind || ''); dryRun = body?.dryRun === true; retry = Number(body?.retry) || 0 } catch { /* corps invalide */ }
+  let kind = '', dryRun = false, carry = readCarry(null)
+  try { const body = await req.json(); kind = String(body?.kind || ''); dryRun = body?.dryRun === true; carry = readCarry(body?.carry) } catch { /* corps invalide */ }
   const night = kind === 'wr_night'
   if (!night && !SLOTS[kind]) return new Response('unknown kind', { status: 400 })
-  const generate = () => night ? generateNight() : generateNews(kind)
+  const generate = () => night ? generateNight() : generateNews(kind, carry)
 
   if (dryRun) {
     const { photo: _photo, ...r } = await generate()
@@ -146,7 +146,7 @@ Deno.serve(async (req: Request) => {
   const bg = (async () => {
     try {
       const r = await generate()
-      if (!r.ok) { console.error('daily-world[' + kind + '] echec:', r.reason, r.trace.join(' / ')); await retryLater('daily-world', { kind, retry }); return }
+      if (!r.ok) { console.error('daily-world[' + kind + '] echec:', r.reason, r.trace.join(' / ')); if (r.next) await relay('daily-world', { kind }, r.next); return }
       const french = kind.startsWith('fr_')
       const id = await postI18n(token, { threadId: french ? FRENCH_COOP_THREAD : WORLD_THREAD, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }

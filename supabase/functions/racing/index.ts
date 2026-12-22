@@ -14,9 +14,10 @@
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { formatCall, isNone, stripTags, webSearch } from '../_shared/ai.ts'
+import { formatCall, isNone, stripTags } from '../_shared/ai.ts'
 import { dmOwner, type Draft, sendDraft } from '../_shared/publish.ts'
 import { renderCalendar } from './calendar.ts'
+import { type Carry, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { makeRacingNews, newsSlot, publishDailyRacingNews, racingThread } from './news.ts'
 import { isStandingLine, renderStandingsPng, type StKind } from './standings-image.ts'
 
@@ -126,19 +127,19 @@ function shortenTeams(s: string): string {
 
 
 // -- Coeur : prepare le brouillon d'une commande ---------------
-interface Prepared { draft: Draft | null; error: string; trace: string[] }
-async function prepare(command: string): Promise<Prepared> {
+interface Prepared { draft: Draft | null; error: string; trace: string[]; next?: Next }
+async function prepare(command: string, carry: Carry): Promise<Prepared> {
   const isF1 = command.startsWith('f1')
   const sportShort = isF1 ? 'F1' : 'MotoGP'
   const sportEmoji = isF1 ? '🏎️' : '🏍️'
   const type = command.slice(2)
   const threadId = racingThread(isF1)
   const label = sportEmoji + ' ' + sportShort + ' · ' + type
-  const ko = (error: string, trace: string[] = []): Prepared => ({ draft: null, error, trace })
+  const ko = (error: string, trace: string[] = [], next?: Next): Prepared => ({ draft: null, error, trace, next })
 
   if (type === 'news') {
-    const n = await makeRacingNews(isF1 ? 'F1' : 'MotoGP')
-    if (!n.ok) return ko(n.reason, n.trace)
+    const n = await makeRacingNews(isF1 ? 'F1' : 'MotoGP', carry)
+    if (!n.ok) return ko(n.reason, n.trace, n.next)
     return { error: '', trace: n.trace, draft: { en: n.en, fr: n.fr, threadId, photo: n.picture, logSlot: newsSlot(isF1), logText: n.logText, label } }
   }
   if (type === 'prog') {
@@ -152,7 +153,9 @@ async function prepare(command: string): Promise<Prepared> {
   }
 
   const t = type as RType
-  const found = await webSearch(searchPrompt(isF1 ? 'Formula 1' : 'MotoGP', t), 'demand', 0.3)
+  const step = await searchStep(searchPrompt(isF1 ? 'Formula 1' : 'MotoGP', t), 'demand', carry)
+  const found = step.found
+  if (!found) return ko('recherche indisponible', step.trace, step.next)
   if (isNone(found.text)) return ko('aucune info trouvée (course pas encore courue ?)', found.trace)
   const en = shortenTeams(await formatCall(formatPrompt('English', sportShort, t, found.text), 0.3))
   if (isNone(en)) return ko('mise en forme impossible', found.trace)
@@ -169,11 +172,15 @@ async function prepare(command: string): Promise<Prepared> {
   if (!visual) { enMsg = full('en', en); frMsg = full('fr', fr) }
   return { error: '', trace: found.trace, draft: { en: enMsg, fr: frMsg, html: false, threadId, photo: visual ? { bytes: png!, mime: 'image/png' } : null, visual, pin: t === 'we', label } }
 }
-async function runCommand(token: string, command: string): Promise<void> {
-  const { draft, error, trace } = await prepare(command)
+async function runCommand(token: string, command: string, carry: Carry): Promise<void> {
+  const { draft, error, trace, next } = await prepare(command, carry)
   console.log('racing[' + command + ']', error || 'brouillon pret', trace.join(' / '))
-  if (draft) await sendDraft(token, draft)
-  else await dmOwner(token, '🏁 /' + command + ' : ' + error + '. Réessaie plus tard.')
+  if (draft) { await sendDraft(token, draft); return }
+  if (next && await relay('racing', { command }, next)) {
+    if (next.waitMs && next.carry.retry === 1) await dmOwner(token, '⏳ /' + command + ' : Gemma est très sollicité, je continue d\'essayer.')
+    return
+  }
+  await dmOwner(token, '🏁 /' + command + ' : ' + error + '. Réessaie plus tard.')
 }
 
 // -- Point d'entree --------------------------------------------
@@ -186,22 +193,17 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json() } catch { /* corps invalide */ }
   const command = String(body?.command || '').toLowerCase().replace(/[^a-z0-9]/g, '')
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o, null, 2), { status, headers: { 'Content-Type': 'application/json' } })
-  // Diagnostic : ce modele accepte-t-il la recherche web avec notre cle ?
-  if (body?.probe) {
-    const r = await webSearch('What is the top world news headline today? One line.', 'demand', 0.2, [String(body.probe)])
-    return json({ model: body.probe, trace: r.trace, sources: r.sources.length, text: r.text.slice(0, 200) })
-  }
   const daily = body?.action === 'daily_news'
   if (!daily && !(/^(f1|gp)/.test(command) && [...TYPES, 'news', 'prog'].includes(command.slice(2)))) return json({ error: 'unknown command', command }, 400)
 
   // Essai a blanc : genere tout, ne publie ni n'enregistre rien.
   if (body?.dryRun === true) {
-    if (daily) { const { picture, ...n } = await makeRacingNews('any'); return json({ ...n, image: picture?.url || '' }) }
-    const { draft, error, trace } = await prepare(command)
+    if (daily) { const { picture, ...n } = await makeRacingNews('any', readCarry(null)); return json({ ...n, image: picture?.url || '' }) }
+    const { draft, error, trace } = await prepare(command, readCarry(null))
     const photo = draft?.photo
     return json({ command, error, trace, en: stripTags(draft?.en || ''), fr: stripTags(draft?.fr || ''), visual: draft?.visual, pngBytes: photo && 'bytes' in photo ? photo.bytes.length : 0 })
   }
-  const bg = (daily ? publishDailyRacingNews(token, Number(body?.retry) || 0) : runCommand(token, command)).catch(async (e) => {
+  const bg = (daily ? publishDailyRacingNews(token, readCarry(body?.carry)) : runCommand(token, command, readCarry(body?.carry))).catch(async (e) => {
     console.error('racing bg exception', String(e))
     if (!daily) await dmOwner(token, '🏁 /' + command + ' : erreur inattendue, réessaie.')
   })

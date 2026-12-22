@@ -6,8 +6,8 @@
 //  publiee ces 72 dernieres heures n'est jamais reprise.
 // ================================================================
 import type { Picture } from '../_shared/article-image.ts'
-import { findStory } from '../_shared/news.ts'
-import { logTopic, markSent, postI18n, recentTopics, retryLater } from '../_shared/publish.ts'
+import { type Carry, findStory, type Next, readCarry, relay } from '../_shared/news.ts'
+import { logTopic, markSent, postI18n, recentTopics } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 export const newsSlot = (isF1: boolean) => isF1 ? 'racing_f1_news' : 'racing_gp_news'
@@ -25,20 +25,20 @@ function prompt(sport: 'F1' | 'MotoGP' | 'any', covered: string[]): string {
     'If you find nothing real, reply exactly: NONE',
   ].join(NL)
 }
-export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[] }
-export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any'): Promise<RacingNews> {
+export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next }
+export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null)): Promise<RacingNews> {
   const slots = sport === 'any' ? 'in.(racing_f1_news,racing_gp_news)' : 'eq.' + newsSlot(sport === 'F1')
   const covered = (await recentTopics(slots, DEDUP_HOURS)).map((t) => t.summary)
-  const s = await findStory({ mode: sport === 'any' ? 'scheduled' : 'demand', covered, prompt: (c) => prompt(sport, c),
+  const s = await findStory({ carry, mode: sport === 'any' ? 'scheduled' : 'demand', covered, prompt: (c) => prompt(sport, c),
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
   // 18h05 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')
-  const { ok, reason, en, fr, logText, picture, trace } = s
-  return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace }
+  const { ok, reason, en, fr, logText, picture, trace, next } = s
+  return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace, next }
 }
-export async function publishDailyRacingNews(token: string, retry = 0): Promise<void> {
-  const n = await makeRacingNews('any')
-  if (!n.ok) { console.error('racing-news 18h05:', n.reason, n.trace.join(' / ')); await retryLater('racing', { action: 'daily_news', retry }); return }
+export async function publishDailyRacingNews(token: string, carry: Carry): Promise<void> {
+  const n = await makeRacingNews('any', carry)
+  if (!n.ok) { console.error('racing-news 18h05:', n.reason, n.trace.join(' / ')); await relay('racing', { action: 'daily_news' }, n.next); return }
   const id = await postI18n(token, { threadId: racingThread(n.isF1), photo: n.picture, en: n.en, fr: n.fr })
   if (!id) { console.error('racing-news 18h05: envoi Telegram refuse'); return }
   await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '')
