@@ -26,8 +26,8 @@ export async function chooseShot(story: string, shots: Shot[]): Promise<number |
     'Candidate pictures, in the order of the attached images:',
     ...shots.map((s, i) => (i + 1) + '. ' + s.note),
     'Pick the ONE picture that best illustrates this story: the event itself if possible, otherwise its place, institution, team or main person.',
-    'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; shows a person who is not central to the story; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a very old or poor quality photo.',
-    'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. If two are equally good, prefer the one marked "no credit needed".',
+    'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; has as its subject (seen in the image or named in the file name) a person who is NOT named in the story, for example a former driver or a former leader; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a very old or poor quality photo.',
+    'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. For a team, car or company, prefer the most recent date. If two are equally good, prefer the one marked "no credit needed".',
     'Answer with the number only, or NONE if no picture is suitable.',
   ].join(NL), shots)
   if (!out) return null
