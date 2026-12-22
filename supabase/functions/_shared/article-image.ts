@@ -48,21 +48,24 @@ export function keywords(s: string): Set<string> {
 export function overlap(a: Set<string>, b: Set<string>): number { let n = 0; for (const w of a) if (b.has(w)) n++; return n }
 
 interface Candidate { page: string; title: string; image: string; score: number }
-async function inspect(src: Source, wanted: Set<string>): Promise<Candidate | null> {
+async function inspect(src: Source, wanted: Set<string>, trace: string[]): Promise<Candidate | null> {
+  const no = (why: string) => { trace.push('image ' + src.title + ': ' + why); return null }
   try {
     const res = await tfetch(src.uri, { headers: { 'User-Agent': UA, Accept: 'text/html' }, redirect: 'follow' }, 9000)
-    if (!res.ok) { await res.body?.cancel(); return null }
+    if (!res.ok) { await res.body?.cancel(); return no('HTTP ' + res.status) }
     const html = await readHead(res)
     const meta = metaTags(html)
     const raw = meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || ''
-    if (!raw) return null
+    if (!raw) return no('pas de photo')
     const image = new URL(raw, res.url).href
-    if (!image.startsWith('https://') || GENERIC.test(image.split('?')[0]) || /\.svg(\?|$)/i.test(image)) return null
+    if (!image.startsWith('https://') || GENERIC.test(image.split('?')[0]) || /\.svg(\?|$)/i.test(image)) return no('logo ' + image.slice(-60))
     const w = Number(meta['og:image:width'] || 0)
-    if (w && w < 400) return null
+    if (w && w < 400) return no('trop petite')
     const title = meta['og:title'] || decode((html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '')
-    return { page: res.url, title, image, score: overlap(keywords(title + ' ' + (meta['og:description'] || '')), wanted) }
-  } catch { return null }
+    const score = overlap(keywords(title + ' ' + (meta['og:description'] || '')), wanted)
+    trace.push('image ' + src.title + ': score ' + score)
+    return { page: res.url, title, image, score }
+  } catch (e) { return no(String(e).slice(0, 60)) }
 }
 async function download(c: Candidate): Promise<Picture | null> {
   try {
@@ -76,11 +79,12 @@ async function download(c: Candidate): Promise<Picture | null> {
 }
 // text = accroche + explication (EN + FR). null si aucune photo pertinente :
 // mieux vaut un post sans image qu'une image hors sujet.
-export async function findArticleImage(sources: Source[], text: string): Promise<Picture | null> {
+export async function findArticleImage(sources: Source[], text: string, trace: string[] = []): Promise<Picture | null> {
   const wanted = keywords(text)
   const seen = new Set<string>()
   const list = sources.filter((s) => s.uri.startsWith('https://') && !seen.has(s.uri) && seen.add(s.uri)).slice(0, 8)
-  const found = (await Promise.all(list.map((s) => inspect(s, wanted)))).filter((c): c is Candidate => !!c && c.score >= 2)
+  if (!list.length) trace.push('image: aucune source renvoyee')
+  const found = (await Promise.all(list.map((s) => inspect(s, wanted, trace)))).filter((c): c is Candidate => !!c && c.score >= 2)
   found.sort((a, b) => b.score - a.score)
   for (const c of found.slice(0, 4)) { const pic = await download(c); if (pic) return pic }
   return null

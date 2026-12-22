@@ -47,7 +47,7 @@ export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any'): Promise<Ra
     if (!news) return fail('redaction impossible')
     const { theme, head, summary } = news.item
     if (covered.some((c) => sameStory(c, head))) { trace.push('doublon: ' + head); covered.push(head + ' ' + summary); continue }
-    const picture = await findArticleImage(found.sources, stripTags(news.en + ' ' + news.fr))
+    const picture = await findArticleImage(found.sources, stripTags(news.en + ' ' + news.fr), trace)
     return { ok: true, reason: '', isF1, en: news.en, fr: news.fr, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
   }
   return fail('seulement des actus deja publiees (72 h)')
