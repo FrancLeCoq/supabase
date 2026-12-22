@@ -29,6 +29,7 @@ export async function chooseShot(story: string, shots: Shot[]): Promise<number |
     'Pick the ONE picture that best illustrates this story: the event itself if possible, otherwise its place, institution, team or main person.',
     'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; is a portrait of a person who is NOT named in the story; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a poor quality photo; shows a vintage or historic vehicle, building state or scene while the story is about today.',
     'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. For a team, car or company, prefer the most recent date.',
+    'Prefer a real photo of the place, building, car or bike over a flag or emblem. A picture only loosely related (a truck, an advert, a shop, merchandise) is NOT suitable.',
     'Answer with the number only, or NONE if no picture is suitable.',
   ].join(NL), shots)
   if (!out) return null
@@ -126,7 +127,7 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   if (banned.size) trace.push('theme: ecartes ' + [...banned].map((n) => list[n - 1]?.file).join(' | '))
   const kept = list.filter((_, i) => !banned.has(i + 1))
 
-  const loaded = await Promise.all(kept.slice(0, 12).map(async (im) => ({ im, img: await fetchImage(im.small, trace) })))
+  const loaded = await Promise.all(kept.slice(0, 12).map(async (im) => ({ im, img: await fetchImage(im.small, trace) || (im.url !== im.small ? await fetchImage(im.url, trace) : null) })))
   const usable = loaded.filter((x) => x.img)
   trace.push('theme: ' + leads.length + ' articles, ' + lists.map((l) => l.length).join('+') + ' fichiers, ' + images.length + ' retenus, ' + usable.length + ' charges')
   if (!usable.length) { trace.push('theme: aucune image'); return null }
