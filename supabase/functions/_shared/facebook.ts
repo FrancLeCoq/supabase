@@ -1,0 +1,43 @@
+// ================================================================
+//  _shared/facebook.ts — publication sur la page Facebook (en francais).
+// ================================================================
+import { stripTags } from './ai.ts'
+import { loadAccount, meta, photoLink, saveAccount } from './social.ts'
+
+const API = 'https://graph.facebook.com/v26.0/'
+export interface Page { token: string; id: string; name: string }
+export const facebookPage = (): Promise<Page | null> => loadAccount('facebook')
+
+// Relie la page : jeton court + identifiants de l'application -> jeton long ->
+// jeton de la page. La cle secrete n'est pas gardee.
+export async function connectPage(token: string, appId: string, secret: string, want = ''): Promise<{ name: string; error: string }> {
+  const no = (error: string) => ({ name: '', error })
+  const long = await meta(API + 'oauth/access_token', { grant_type: 'fb_exchange_token', client_id: appId, client_secret: secret, fb_exchange_token: token })
+  if (!long.data?.access_token) return no(long.error)
+  const r = await meta(API + 'me/accounts', { fields: 'id,name,access_token', limit: '100', access_token: long.data.access_token })
+  if (!r.data) return no(r.error)
+  const pages = (r.data.data || []) as any[]
+  const page = want ? pages.find((p) => p.id === want) : pages.length === 1 ? pages[0] : null
+  if (!page) return no(pages.length ? 'plusieurs pages trouvées. Ajoute l\'identifiant de la bonne à la fin : ' + pages.map((p) => p.name + ' = ' + p.id).join(', ') : 'aucune page trouvée avec ce jeton')
+  const ok = await saveAccount('facebook', { token: page.access_token, id: String(page.id), name: page.name })
+  return ok ? { name: page.name, error: '' } : no('enregistrement impossible')
+}
+
+export const facebookText = (html: string, photo: boolean) => {
+  const text = stripTags(html).trim()
+  return photo ? text : text.replace(/\n\n📷 [^\n]*$/, '')
+}
+export async function publishPage(html: string, fileId = ''): Promise<{ link: string; error: string; connected: boolean }> {
+  const page = await facebookPage()
+  if (!page) return { link: '', error: 'page non reliée', connected: false }
+  const auth = { access_token: page.token }
+  let r = fileId ? await meta(API + page.id + '/photos', { url: await photoLink(fileId), caption: facebookText(html, true), ...auth }, 'POST') : null
+  // Texte seul uniquement si Meta a REFUSE la photo (sans reponse, elle a pu partir).
+  if (!r || (!r.data && !r.expired && r.error !== 'Meta ne répond pas')) {
+    if (r) console.error('facebook: photo refusee, texte seul', r.error)
+    r = await meta(API + page.id + '/feed', { message: facebookText(html, false), ...auth }, 'POST')
+  }
+  const id = r.data?.post_id || r.data?.id
+  if (!id) return { link: '', error: r.expired ? 'jeton expiré, refais /facebook' : r.error, connected: true }
+  return { link: 'https://www.facebook.com/' + id, error: '', connected: true }
+}

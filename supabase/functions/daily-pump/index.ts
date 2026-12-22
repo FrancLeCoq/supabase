@@ -19,7 +19,7 @@
 
 import { stripTags, translateFr, webSearch } from '../_shared/ai.ts'
 import { dmOwnerCopy, markSent, postI18n } from '../_shared/publish.ts'
-import { queueThreads } from '../_shared/threads.ts'
+import { queueNews } from '../_shared/social.ts'
 
 const NL = String.fromCharCode(10)
 // Mise en forme/traduction : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
@@ -354,7 +354,7 @@ Deno.serve(async (req: Request) => {
       // EN (défaut) -> Crypto Coop, en HTML (gras). FR pré-enregistré (bouton 🇬🇧/🇫🇷).
       const { id, fileId } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: img }, en: result.en, fr: result.fr })
       if (!id) { console.error('daily-pump: envoi Telegram refuse'); return }
-      await queueThreads(result.fr, fileId)
+      await queueNews(result.en, result.fr, fileId)
       await dmOwnerCopy(botToken, stripTags(result.en))   // copie EN (texte brut) -> owner (pour X)
       await markSent(slot)
       console.log('daily-pump poste:', result.logText.slice(0, 80))

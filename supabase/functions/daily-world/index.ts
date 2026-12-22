@@ -19,7 +19,7 @@ import { buildNews, esc, formatCall, stripTags } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Next, readCarry, relay } from '../_shared/news.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
 import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, sendDraft, type Topic, withCredit } from '../_shared/publish.ts'
-import { queueThreads } from '../_shared/threads.ts'
+import { queueNews } from '../_shared/social.ts'
 
 const NL = String.fromCharCode(10)
 const WORLD_THREAD = 1489          // World Roost
@@ -166,7 +166,7 @@ Deno.serve(async (req: Request) => {
       }
       const { id, fileId } = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }
-      await queueThreads(r.fr, fileId)   // Threads : en francais, 5 a 40 min plus tard
+      await queueNews(french ? r.fr : r.en, r.fr, fileId)   // 5 a 40 min plus tard
       if (night) await dmOwnerCopy(token, stripTags(r.en).replace(/\n\n📷[^\n]*$/, ''))   // copie pour X
       else await logTopic(kind, r.logText, r.imageUrl, r.credit)
       await markSent(night ? 'world-night' : SLOTS[kind].job)
