@@ -18,6 +18,7 @@ import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CASHBACK_DEEPLINK, CHICKEN_COOP_U
 import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, EN_TOPIC, FR_TOPIC, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
+import { logTopic, postI18n, tg } from '../_shared/publish.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
 // ══════════════════════════════════════════════════════════════
@@ -187,9 +188,7 @@ const X_CTA: Record<string, string> = {
 const TR_BUTTON = { inline_keyboard: [[{ text: '🇬🇧 EN', callback_data: 'trhot' }, { text: '🇫🇷 FR', callback_data: 'trhot' }]] }
 // Bouton des news auto PRÉ-ENREGISTRÉES : un SEUL bouton « Translate in French ».
 // Au clic → aperçu FR ~20 s avec décompte, puis retour auto à l'anglais.
-const NLANG_BTN = { inline_keyboard: [[{ text: 'Translate in French 🇫🇷', callback_data: 'nlang:fr' }]] }
 // French Coop : message FR par défaut → bouton vers l'anglais (toggle home=fr).
-const NLANG_FR_BTN = { inline_keyboard: [[{ text: 'Translate in English 🇬🇧', callback_data: 'nlangf:en' }]] }
 
 // ── Aperçu FR temporaire (20 s) + décompte, puis retour auto à l'anglais ──
 // Message partagé par tout le groupe → le FR n'est qu'un coup d'œil de 20 s.
@@ -659,56 +658,31 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── /xtrend : choix d'une tendance → post viral (OWNER) ──
-      if (cb.data.startsWith('xt:')) {
+      // ── Brouillons d'actu : publier avec / sans image, ou annuler (OWNER) ──
+      //    pd:img:<id> | pd:txt:<id> | pd:no:<id>  (table publish_drafts)
+      if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
-        const idx = Number(cb.data.split(':')[1])
-        const { data: row } = await cbSupa.from('xtrend_pending').select('trends, region').eq('owner_id', cbUser.id).maybeSingle()
-        const trends: string[] = (row && Array.isArray(row.trends)) ? row.trends : []
-        const region: string = (row && typeof row.region === 'string') ? row.region : 'world'
-        const trend = trends[idx]
-        if (!trend) { await sendMessage(cbToken, cbUser.id, '⚠️ Tendance introuvable (relance /xtrend).'); return new Response('ok') }
-        const cronSecret = Deno.env.get('CRON_SECRET') || ''
-        const trigger = fetch('https://mubqtnqulpyehkgubhnh.supabase.co/functions/v1/breaking-news', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-          body: JSON.stringify({ category: 'xtrend', subject: trend, owner: Number(cbUser.id), region }),
-        }).catch((e) => console.error('xtrend gen:', String(e)))
-        ;(globalThis as any).EdgeRuntime?.waitUntil?.(trigger)
-        try { await cbSupa.from('xtrend_pending').delete().eq('owner_id', cbUser.id) } catch (_) { /* ok */ }
-        await sendMessage(cbToken, cbUser.id, `🔥 <b>${trend.replace(/</g, '&lt;')}</b> — ⏳ je rédige un post viral prêt à publier…`)
-        return new Response('ok')
-      }
-
-      // ── Breaking news perso : ✅ Publier / ❌ Annuler (OWNER) ──
-      if (cb.data === 'bn_pub' || cb.data === 'bn_cancel') {
-        if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
-        const { data: draft } = await cbSupa.from('breaking_pending').select('*').eq('owner_id', cbUser.id).maybeSingle()
-        if (!draft) { await sendMessage(cbToken, cbUser.id, '⚠️ Brouillon introuvable (déjà publié ou expiré).'); return new Response('ok') }
-        if (cb.data === 'bn_cancel') {
-          await cbSupa.from('breaking_pending').delete().eq('owner_id', cbUser.id)
-          await sendMessage(cbToken, cbUser.id, '❌ Breaking news annulée.')
-          return new Response('ok')
+        const [, action, draftId] = cb.data.split(':')
+        // Reservation atomique : un double-clic ne publie jamais deux fois.
+        const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
+          .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
+        if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés chaque soir à 22h55).'); return new Response('ok') }
+        if (action !== 'no') {
+          const id = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
+            photo: action === 'img' && d.photo_file_id ? { url: d.photo_file_id } : null })
+          if (!id) {
+            await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', d.id)
+            await sendMessage(cbToken, cbUser.id, '❌ Telegram a refusé la publication. Tu peux réessayer avec les mêmes boutons.')
+            return new Response('ok')
+          }
+          if (d.pin) await pinMessage(cbToken, CHICKEN_COOP, id)
+          if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
         }
-        // Catégorie → emoji + topics (EN Chicken Coop / FR Poulailler).
-        const BN_PUB: Record<string, { emoji: string; en: number; fr: number }> = {
-          f1:         { emoji: '🏎️', en: 1631, fr: 147 },
-          motogp:     { emoji: '🏍️', en: 2259, fr: 147 },
-          worldroost: { emoji: '🌍', en: 1489, fr: 45 },
-          frenchcoop: { emoji: '🇫🇷', en: 2290, fr: 2290 },
-          crypto:     { emoji: '⚡', en: 1490, fr: 43 },
-        }
-        const m = BN_PUB[String(draft.category)]
-        if (!m) { await sendMessage(cbToken, cbUser.id, '⚠️ Catégorie inconnue, publication annulée.'); await cbSupa.from('breaking_pending').delete().eq('owner_id', cbUser.id); return new Response('ok') }
-        const enMsg = `🚨 <b>BREAKING</b> ${m.emoji}\n\n${draft.en}`
-        const frMsg = `🚨 <b>BREAKING</b> ${m.emoji}\n\n${draft.fr}`
-        // The Chicken Coop : bouton 🇬🇧/🇫🇷 pré-enregistré (bascule instantanée). html:true.
-        // French Coop = FR par défaut (bouton EN) ; les autres = EN par défaut (bouton FR).
-        const frDefault = String(draft.category) === 'frenchcoop'
-        const sent = await sendMessage(cbToken, CHICKEN_COOP, frDefault ? frMsg : enMsg,
-          { message_thread_id: m.en, reply_markup: frDefault ? NLANG_FR_BTN : NLANG_BTN })
-        if (sent?.message_id) await cbSupa.from('news_i18n').upsert({ chat_id: CHICKEN_COOP, message_id: sent.message_id, en: enMsg, fr: frMsg, html: true })
-        await cbSupa.from('breaking_pending').delete().eq('owner_id', cbUser.id)
-        await sendMessage(cbToken, cbUser.id, '✅ Breaking news publiée dans The Chicken Coop.')
+        // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
+        const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
+        if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: left } })
+        await cbSupa.from('publish_drafts').delete().eq('id', d.id)
+        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.')
         return new Response('ok')
       }
 
@@ -1018,11 +992,11 @@ Deno.serve(async (req) => {
     // ══════════════════════════════════════════════════════════
     //  COCORICO RACING (F1 + MotoGP) — commandes OWNER, à la demande
     //  /F1essais /GPessais /F1qualifs /GPqualifs /F1sprint /GPsprint
-    //  /F1course /GPcourse /F1we /GPwe /F1news /GPnews
+    //  /F1course /GPcourse /F1we /GPwe /F1news /GPnews /F1prog /GPprog
     //  Délègue à la fonction isolée « racing » (recherche + EN + FR).
     // ══════════════════════════════════════════════════════════
     {
-      const RACING_CMDS = ['/f1essais','/gpessais','/f1qualifs','/gpqualifs','/f1qualifssprint','/gpqualifssprint','/f1sprint','/gpsprint','/f1course','/gpcourse','/f1we','/gpwe','/f1news','/gpnews','/f1constructeurs','/gpconstructeurs']
+      const RACING_CMDS = ['/f1essais','/gpessais','/f1qualifs','/gpqualifs','/f1qualifssprint','/gpqualifssprint','/f1sprint','/gpsprint','/f1course','/gpcourse','/f1we','/gpwe','/f1news','/gpnews','/f1constructeurs','/gpconstructeurs','/f1prog','/gpprog']
       if (RACING_CMDS.includes(text)) {
         if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement
         const cronSecret = Deno.env.get('CRON_SECRET') || ''
@@ -1033,45 +1007,18 @@ Deno.serve(async (req) => {
         }).catch((e) => console.error('racing trigger:', String(e)))
         ;(globalThis as any).EdgeRuntime?.waitUntil?.(trigger)
         await sendMessage(token, chatId, tr(
-          `🏁 C'est parti — je cherche et je publie dans <b>Cocorico Racing</b>…`,
-          `🏁 On it — searching and posting to <b>Cocorico Racing</b>…`))
+          `🏁 C'est parti — je prépare l'aperçu, tu valides avant publication…`,
+          `🏁 On it — preparing a preview for you to approve…`))
         return new Response('ok')
       }
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /xtrend (OWNER) — post viral prêt pour X sur une tendance X.
-    //  Le bot cherche les 10 plus grosses tendances X, tu en choisis une, l'IA
-    //  rédige un post viral (hors $FRANC) + bouton « Publier sur X ». Clé en main.
-    //  Variantes régionales + pluriels tolérés :
-    //   monde : /xtrend /xtrends        US : /xtrendUS /xtrendsUS
-    //   France : /xtrendFR /xtrendsFR
-    // ══════════════════════════════════════════════════════════
-    const xcmd = text.toLowerCase().split(/[\s@]/)[0]
-    const xtrendRegion =
-      (xcmd === '/xtrend' || xcmd === '/xtrends') ? 'world'
-      : (xcmd === '/xtrendus' || xcmd === '/xtrendsus') ? 'us'
-      : (xcmd === '/xtrendfr' || xcmd === '/xtrendsfr') ? 'fr'
-      : null
-    if (xtrendRegion) {
-      if (userId !== OWNER_ID) return new Response('ok')
-      const rLabel = xtrendRegion === 'us' ? '🇺🇸 US' : xtrendRegion === 'fr' ? '🇫🇷 France' : '🌍 monde'
-      const cronSecret = Deno.env.get('CRON_SECRET') || ''
-      const trigger = fetch('https://mubqtnqulpyehkgubhnh.supabase.co/functions/v1/breaking-news', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-        body: JSON.stringify({ action: 'xtrend_list', owner: Number(userId), region: xtrendRegion }),
-      }).catch((e) => console.error('xtrend list:', String(e)))
-      ;(globalThis as any).EdgeRuntime?.waitUntil?.(trigger)
-      await sendMessage(token, chatId, `🔥 <b>X Trends</b> (${rLabel}) — ⏳ je cherche les plus grosses tendances…`)
-      return new Response('ok')
     }
 
     // ══════════════════════════════════════════════════════════
     //  BREAKING NEWS perso (OWNER) — /f1 /motogp /worldroost /crypto + /x
     //  Le bot demande un SUJET, l'IA rédige (grounded) et envoie un APERÇU au
     //  owner → délègue à « breaking-news ».
-    //   • /f1 /motogp /worldroost /crypto : aperçu EN+FR + ✅ Publier / ❌ Annuler
-    //     (publie dans les 2 groupes au clic).
+    //   • /f1 /motogp /worldroost /frenchcoop /crypto : aperçu EN+FR avec boutons
+    //     publier avec image / sans image / annuler (callbacks pd:*).
     //   • /x : un post prêt pour X + bouton « 📤 Publier sur X » (pas de post groupe).
     //  On peut aussi coller le sujet directement : « /f1 Toto Wolff en vacances… ».
     // ══════════════════════════════════════════════════════════
@@ -1124,19 +1071,17 @@ Deno.serve(async (req) => {
         `<b>1️⃣ Setup (messages épinglés)</b>\n` +
         `/setupwallet — Topic Wallet\n/setupgames — Topic Games\n` +
         `/setupchickencoop — The Chicken Coop (General)\n/setuphotwings — Topic Hot Wings\n` +
-        `/setupcryptocoop — Topic Crypto Coop\n/setupworldroost — Topic World Roost\n/setupfr — Topic French Coop\n/setuptrump — Topic Trump News\n\n` +
-        `<b>2️⃣ Racing</b> (The Chicken Coop, EN + bouton 🇫🇷)\n` +
+        `/setupcryptocoop — Topic Crypto Coop\n/setupworldroost — Topic World Roost\n/setupfr — Topic French Coop\n\n` +
+        `<b>2️⃣ Racing</b> <i>(aperçu à valider avant publication)</i>\n` +
         `/F1essais · /GPessais — Essais libres\n/F1qualifs · /GPqualifs — Qualifications\n` +
         `/F1qualifssprint · /GPqualifssprint — Qualifs sprint\n/F1sprint · /GPsprint — Course sprint\n` +
         `/F1course · /GPcourse — Course (GP)\n/F1we · /GPwe — Programme du week-end\n/F1news · /GPnews — Potins paddock\n` +
-        `/F1constructeurs · /GPconstructeurs — Classement constructeurs (PNG + bouton X)\n` +
-        `<i>(classements course/qualifs/we envoyés en image PNG)</i>\n\n` +
+        `/F1constructeurs · /GPconstructeurs — Classement constructeurs\n/F1prog · /GPprog — Week-ends restants (visuel, tampon SPRINT)\n` +
+        `<i>(classements et calendriers en image)</i>\n\n` +
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce prête pour X\n` +
-        `/xtrend — Post viral sur une tendance X (🌍 monde)\n` +
-        `/xtrendUS — Post viral tendance X (🇺🇸 US)\n/xtrendFR — Post viral tendance X (🇫🇷 France)\n` +
-        `<i>(pluriels aussi ok : /xtrends, /xtrendsUS, /xtrendsFR)</i>\n\n` +
+        `<i>(aperçu, puis publier avec ou sans image)</i>\n\n` +
         `<b>4️⃣ Textes pour X</b>\n` +
         `/xf1 — Post X F1\n/xmotogp — Post X MotoGP\n/xcrypto — Post X Crypto\n` +
         `/xnews — Post X actu internationale\n/xfranc — Post X $FRANC (CA + liens)\n\n` +
@@ -1161,21 +1106,19 @@ Deno.serve(async (req) => {
       await sendMessage(token, chatId,
         `🕒 <b>Programme journalier d'envoi</b>\n<i>(heure de Paris)</i>\n\n` +
         `<b>1️⃣ The Chicken Coop 🇬🇧🇫🇷</b> (bilingue)\n` +
-        `06h05 — 🇺🇸 Trump Morning Brief\n` +
         `07h00 — 🌍 World Roost · Matin\n` +
         `07h55 — ⏰ Crypto Morning\n` +
-        `08h50 — 😄 Blague du matin\n` +
+        `08h50 — 😄 Bonjour du matin\n` +
         `09h45 — ⚡ Cocorico Dump\n` +
         `10h40 — 🌍 World Roost · Éco\n` +
         `11h35 — 🇫🇷 Le Coq de Midi\n` +
         `12h30 — 🌞 Crypto Midday\n` +
         `13h25 — 🌍 World Roost · Midi\n` +
-        `14h20 — 🐓 Cocorico Fact\n` +
         `15h15 — 🇪🇺 Le Cocorico Express\n` +
         `16h10 — 🌍 World Roost · Tech\n` +
         `17h05 — 🚀 Cocorico Pump\n` +
         `18h00 — 🌍 World Roost · Soir\n` +
-        `18h05 — 🇺🇸 Trump Evening Brief\n` +
+        `18h05 — 🏁 Actu F1 ou MotoGP\n` +
         `18h55 — 🌆 Crypto Evening\n` +
         `19h50 — 🇫🇷 Le Cocorico du Soir\n` +
         `20h45 — 🌙 Crypto Night\n` +
@@ -1189,7 +1132,7 @@ Deno.serve(async (req) => {
         `🔒 Vérif adhésion : rappel 08h00 · expulsion 10h00\n\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `23h00 — 🧹 Nettoyage mémoire`)
+        `22h55 — 🧹 Nettoyage (mémoire, brouillons, images)`)
       return new Response('ok')
     }
 
@@ -1198,15 +1141,13 @@ Deno.serve(async (req) => {
       await sendMessage(token, chatId,
         `🤖 <b>Modèles Gemini par fonctionnalité</b>\n` +
         `<i>(sollicitations = passages programmés par jour)</i>\n\n` +
-        `<b>1️⃣ Gemini 2.5 Flash-Lite</b> — recherche web (primaire)\n` +
-        `Daily-crypto : 4/jour\nDaily-pump : 2/jour\n<i>(+ repli pour Daily-world & Racing)</i>\n\n` +
-        `<b>2️⃣ Gemini 2.5 Flash</b> — recherche web (primaire)\n` +
-        `Daily-world : 6/jour\nRacing : à la demande\n<i>(+ repli pour Daily-crypto & Daily-pump)</i>\n\n` +
-        `<b>3️⃣ Gemini 3.5 Flash-Lite</b> — mise en forme, traduction, génération & réponses\n` +
-        `<i>(repli automatique sur 3.1 Flash-Lite si quota atteint)</i>\n` +
-        `Daily-crypto : 4/jour\nDaily-world : 6/jour\nDaily-pump : 2/jour\nDaily-hot : 3/jour\n` +
-        `Daily-general : 2/jour\nDaily-fact-dyk : 1/jour\nTrump-news : en pause\n` +
-        `Racing : à la demande\nBreaking-news : à la demande\nRéponses du bot (Telegram) : à la demande`)
+        `<b>1️⃣ Gemini 2.5 Flash-Lite</b> — recherche web des actus programmées\n` +
+        `World Roost : 5/jour\nFrench Coop : 3/jour\nDaily-crypto : 4/jour\nDaily-pump : 2/jour\nActu F1/MotoGP de 18h05 : 1/jour\n` +
+        `<i>(repli automatique sur Gemma 26B si quota atteint)</i>\n\n` +
+        `<b>2️⃣ Gemma 4 26B</b> — recherche web des actus à la demande\n` +
+        `Racing (/F1… /GP…) et Breaking news\n<i>(repli sur 2.5 Flash-Lite si indisponible)</i>\n\n` +
+        `<b>3️⃣ Gemini 3.5 Flash-Lite</b> — toutes les rédactions & réponses du bot\n` +
+        `<i>(repli automatique sur 3.1 Flash-Lite)</i>`)
       return new Response('ok')
     }
 
@@ -1379,19 +1320,6 @@ Deno.serve(async (req) => {
       const dmShort = /(^|[^a-z])(dm|dms|mp)([^a-z]|$)/i.test(lower)
       if (isNoDmCommand || dmStrong || dmShort) {
         await sendNoDM(token, chatId, messageId)
-        // Vanne de coq occasionnelle (~1 fois sur 3), en plus du
-        // message anti-scam figé. Garde l'ambiance sans spammer.
-        if (Math.random() < 0.34) {
-          const quips = [
-            `Why slide into DMs when we're all roosters here? 🐓`,
-            `Aren't we better off right here in the coop? 🐔`,
-            `No need to hide in DMs — the henhouse is right here! 🐓`,
-            `DMs? Nah. Real roosters talk in the open. 🐔`,
-            `Stay in the coop, friend — that's where the fun is! 🐓`
-          ]
-          const quip = quips[Math.floor(Math.random() * quips.length)]
-          await sendMessage(token, chatId, quip, messageId ? { reply_to_message_id: messageId } : {})
-        }
         return new Response('ok')
       }
     }
@@ -1701,7 +1629,6 @@ Deno.serve(async (req) => {
         `Find your way around:\n` +
         `💰 <b>Crypto Coop</b> — non-stop crypto news, decoded\n` +
         `📰 <b>World Roost</b> — the world's biggest stories, every day\n` +
-        `🇺🇸 <b>Trump News</b> — every Trump post first, so you're always a step ahead\n` +
         `🔥 <b>Hot Wings</b> — the spiciest must-read headlines\n` +
         `🏁 <b>Cocorico Racing</b> — F1 & MotoGP highlights, race by race\n` +
         `🎮 <b>Games</b> — play all of Francis' mini-games\n` +
@@ -1722,7 +1649,6 @@ Deno.serve(async (req) => {
         `Repère-toi facilement :\n` +
         `💰 <b>Crypto Cocorico</b> — l'actu crypto en continu, décryptée\n` +
         `📰 <b>Le Chant du Monde</b> — les grandes actus internationales, chaque jour\n` +
-        `🇺🇸 <b>Trump News</b> — les posts du président américain en avant-première, pour ne rien louper et garder un coup d'avance\n` +
         `🔥 <b>Hot Wings</b> — l'actu hot à ne pas manquer\n` +
         `🏁 <b>Cocorico Racing</b> — F1 & MotoGP, les temps forts course après course\n` +
         `🎮 <b>Jeux</b> — des mini-jeux uniques à l'effigie du coq\n` +
@@ -1766,33 +1692,6 @@ Deno.serve(async (req) => {
         [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]]
       )
       await sendMessage(token, chatId, tr('✅ Hot Wings publié et épinglé dans les deux groupes.', '✅ Hot Wings posted and pinned in both groups.'))
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /setupTrump — présentation du topic "Trump News" (🇺🇸)
-    // ══════════════════════════════════════════════════════════
-    if (text === '/setuptrump') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
-      await deleteMessage(token, chatId, messageId)
-      await postSetupBilingual(token, supabase, EN_TOPIC.trump, FR_TOPIC.trump,
-        `🇺🇸 <b>Trump News — the daily brief</b>\n\n` +
-        `Donald J. Trump posts a LOT. So instead of drowning you in every post, Francis reads them all and hands you <b>two clean recaps a day</b> — topics covered, the essentials, and Francis' take. 🦅\n\n` +
-        `🕒 <b>Every day (Paris time):</b>\n` +
-        `👉 06:05 — 🐓 <b>Trump Morning Brief</b> — the last 12h, summed up\n` +
-        `👉 18:05 — 🐓 <b>Trump Evening Brief</b> — the last 12h, summed up\n\n` +
-        `<i>No brief on the rare days he doesn't post.</i>`,
-        [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Rooster Universe', url: MENU_DEEPLINK }]]
-      ,
-        `🇺🇸 <b>Trump News — le brief quotidien</b>\n\n` +
-        `Donald J. Trump poste ÉNORMÉMENT. Plutôt que de te noyer sous chaque post, Francis les lit tous et te livre <b>deux récaps par jour</b> — les sujets abordés, l'essentiel, et le mot de Francis. 🦅\n\n` +
-        `🕒 <b>Chaque jour (heure de Paris) :</b>\n` +
-        `👉 06:05 — 🐓 <b>Trump Morning Brief</b> — les 12 dernières heures résumées\n` +
-        `👉 18:05 — 🐓 <b>Trump Evening Brief</b> — les 12 dernières heures résumées\n\n` +
-        `<i>Pas de résumé les rares jours sans post.</i>`,
-        [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]]
-      )
-      await sendMessage(token, chatId, tr('✅ Trump News publié et épinglé dans les deux groupes.', '✅ Trump News posted and pinned in both groups.'))
       return new Response('ok')
     }
 

@@ -3,8 +3,8 @@
 # La CLI Supabase compile depuis le disque = déploiement fiable.
 #
 # Fonctions concernées (celles versionnées dans ce repo) :
-#   bot-handler, daily-crypto, daily-world, daily-hot,
-#   daily-fact-dyk, daily-pump, daily-report
+#   bot-handler, breaking-news, racing, nightly-cleanup,
+#   daily-crypto, daily-world, daily-hot, daily-general, daily-pump, daily-report...
 # (les autres fonctions non versionnées ici ne sont pas touchées.)
 #
 # Prérequis (déjà fait) : secret SUPABASE_ACCESS_TOKEN dans

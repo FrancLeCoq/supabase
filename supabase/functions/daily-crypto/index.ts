@@ -6,7 +6,7 @@
 //
 //  PIPELINE EN 2 TEMPS (optimise les quotas gratuits Gemini) :
 //    A) RECHERCHE grounded (Google Search) - modèle 2.5 (quota 20 RPD) :
-//         crypto -> gemini-2.5-flash-lite  (fallback gemini-2.5-flash)
+//         crypto -> gemini-2.5-flash-lite  (repli Gemma)
 //       Rôle : trouver la meilleure actu et en extraire les FAITS vérifiés.
 //    B) MISE EN FORME + vérif critères - gemini-3.5-flash-lite (repli 3.1) :
 //       Rôle : rédiger le message final (template + limite de caractères)
@@ -24,15 +24,14 @@
 //  Sécurité : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
+import { formatCall, isNone, webSearch, writeNews } from '../_shared/ai.ts'
+
 const NL = String.fromCharCode(10)
 
 // -- Modèles ---------------------------------------------------
-// Étape A (recherche grounded) : on tente le 1er, repli sur le 2e si 429.
-const SEARCH_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
 // Étape B (mise en forme / vérif / traduction) : quota large, pas de grounding.
 // Mise en forme/traduction : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
-const AI_TIMEOUT_MS = 40000
 
 // -- Telegram : groupes & topics -------------------------------
 const CRYPTO_THREAD_EN = 1490       // topic EN " Crypto Coop "
@@ -53,18 +52,6 @@ function imageUrlFor(kind: string): string {
   return IMG_BASE + encodeURIComponent(f)
 }
 
-type Slot = 'morning' | 'midday' | 'evening'
-const SLOT_HOOK: Record<Slot, string> = {
-  morning: '⏰ Crypto Morning:',
-  midday: '🌞 Crypto Midday:',
-  evening: '🌆 Crypto Evening:',
-}
-const SLOT_HOOK_FR: Record<Slot, string> = {
-  morning: '⏰ Crypto Matin',
-  midday: '🌞 Crypto Midi',
-  evening: '🌆 Crypto Soir',
-}
-
 // -- Réseau ----------------------------------------------------
 async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promise<Response> {
   return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
@@ -81,50 +68,9 @@ function extractText(data: any): string {
   return parts.map((p: any) => (p && p.text) ? p.text : '').join('').trim()
 }
 
-// -- Étape A : recherche grounded (Google Search) --------------
-// Renvoie les FAITS bruts trouvés, ou '' si tous les modèles échouent.
+// -- Recherche web : 2.5 Flash-Lite, repli Gemma (_shared/ai.ts) --
 async function groundedSearch(prompt: string): Promise<string> {
-  for (const model of SEARCH_MODELS) {
-    try {
-      const res = await tfetch(geminiUrl(model), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.4 },
-        }),
-      }, AI_TIMEOUT_MS)
-      if (res.status === 429) { console.warn('groundedSearch 429 sur ' + model + ', repli'); continue }
-      if (!res.ok) { console.error('groundedSearch HTTP', res.status, model, (await res.text()).slice(0, 140)); continue }
-      const out = extractText(await res.json())
-      if (out) return out
-    } catch (e) { console.error('groundedSearch exception', model, String(e)) }
-  }
-  return ''
-}
-
-// -- Étape B : mise en forme / vérif (3.5-flash-lite, repli 3.1 ; sans grounding) --
-async function formatCall(prompt: string, temperature = 0.4): Promise<string> {
-  // 2 tours : chaque tour essaie 3.5 puis 3.1 ; si tout échoue (429/rate limit),
-  // on attend ~7 s (le quota RPM retombe) et on refait un tour.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    for (const model of FORMAT_MODELS) {
-      try {
-        const res = await tfetch(geminiUrl(model), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, maxOutputTokens: 2048 } }),
-        }, 25000)
-        if (res.status === 429) { console.warn('formatCall 429 ' + model + ' (tour ' + (attempt + 1) + ')'); continue }
-        if (!res.ok) { console.error('formatCall HTTP', res.status, model); continue }
-        const out = extractText(await res.json())
-        if (out) return out
-      } catch (e) { console.error('formatCall exception', model, String(e)) }
-    }
-    if (attempt === 0) await new Promise((r) => setTimeout(r, 7000))
-  }
-  return ''
+  return (await webSearch(prompt, 'scheduled')).text
 }
 
 // -- Journal anti-doublon (daily_news_log) ---------------------
@@ -201,20 +147,6 @@ async function markSent(jobKey: string): Promise<void> {
 }
 const KIND_JOB: Record<string, string> = { morning: 'franc-gm', midday: 'franc-crypto-midi', evening: 'franc-news', night: 'franc-crypto-night' }
 
-// -- Indice Fear & Greed (alternative.me) ----------------------
-async function fetchFearGreed(): Promise<string> {
-  try {
-    const res = await tfetch('https://api.alternative.me/fng/?limit=1')
-    if (!res.ok) return ''
-    const d = await res.json()
-    const row = d && d.data ? d.data[0] : null
-    const v = Number(row && row.value)
-    const cls = String((row && row.value_classification) || '').trim()
-    if (!isFinite(v) || !cls) return ''
-    return v + '/100 (' + cls + ')'
-  } catch { return '' }
-}
-
 // Émoticône associée à l'état de l'indice (classification alternative.me).
 const FNG_EMOJI: Record<string, string> = {
   'Extreme Fear': '😱',
@@ -239,15 +171,6 @@ async function fetchFngPiece(): Promise<{ value: number; cls: string; emoji: str
   } catch { return null }
 }
 
-// -- Découpe accroche / explication (sans regex) ---------------
-function splitAccroche(s: string): string {
-  const t = s.trim()
-  if (t.indexOf(NL) >= 0) return t
-  const dot = t.indexOf('. ')
-  if (dot > 0 && dot < t.length - 2) return t.slice(0, dot + 1) + NL + NL + t.slice(dot + 2)
-  return t
-}
-
 // == ACTU CRYPTO (morning / midday / evening) ==================
 function searchPromptNews(coveredToday: string[]): string {
   const dedup = coveredToday.length
@@ -262,64 +185,16 @@ function searchPromptNews(coveredToday: string[]): string {
   ].join(NL)
 }
 
-// Format structuré (comme World Roost) : marqueurs → HTML. EN + FR indépendants.
-function cryptoNewsPrompt(facts: string, lang: 'English' | 'French'): string {
-  return [
-    'You are Francis the rooster — a sharp but reliable crypto news anchor. Using ONLY the verified facts below, craft ONE clean, easy-to-read crypto news item IN ' + lang.toUpperCase() + '.',
-    'FACTS:', '---', facts, '---',
-    'Output EXACTLY these marker lines (nothing before or after, no title):',
-    'THEME: <emoji> <1 to 3 word category, e.g. Regulation, ETFs, Bitcoin, Security, Adoption>',
-    'HEAD: <ONE short, punchy headline sentence>',
-    'SUMMARY: <exactly 1 to 2 SHORT factual sentences — the essential only. Keep it light and easy to read>',
-    "INSIGHT: <1 to 2 SHORT sentences — Francis' level-headed takeaway. NO hype, NO 'moon/pump/buy/sell', NO financial advice>",
-    'RULES:',
-    '- NO bullet points. 100% factual and neutral.',
-    '- Base everything ONLY on the facts. NEVER invent numbers, names or outcomes.',
-    '- Keep the markers EXACTLY: THEME:, HEAD:, SUMMARY:, INSIGHT:. Write the values in ' + lang.toUpperCase() + '.',
-    '- If the facts are empty or NONE, output only: NONE',
-    'Output ONLY the marker lines.',
-  ].join(NL)
-}
-type CNews = { theme: string; head: string; summary: string; insight: string }
-function parseCryptoNews(s: string): CNews {
-  const out: CNews = { theme: '', head: '', summary: '', insight: '' }
-  for (const raw of (s || '').split(NL)) {
-    const line = raw.trim()
-    if (/^THEME\s*:/i.test(line)) out.theme = line.replace(/^THEME\s*:/i, '').trim()
-    else if (/^HEAD\s*:/i.test(line)) out.head = line.replace(/^HEAD\s*:/i, '').trim()
-    else if (/^SUMMARY\s*:/i.test(line)) out.summary = line.replace(/^SUMMARY\s*:/i, '').trim()
-    else if (/^INSIGHT\s*:/i.test(line)) out.insight = line.replace(/^INSIGHT\s*:/i, '').trim()
-  }
-  return out
-}
-// Libellés FIGÉS : 📌 In Brief / En bref · signature 🐓 Francis' Take / Le mot de Francis.
-function buildCryptoNews(title: string, lang: 'en' | 'fr', p: CNews): string {
-  const sec = lang === 'fr' ? 'En bref' : 'In Brief'
-  const sig = lang === 'fr' ? 'Le mot de Francis' : "Francis' Take"
-  const parts: string[] = ['<b>' + esc(title) + '</b>']
-  if (p.theme) parts.push('', '<b>' + esc(p.theme) + '</b>')
-  if (p.head) parts.push('🚨 ' + esc(p.head))
-  if (p.summary) parts.push('', '📌 <b>' + sec + '</b>', esc(p.summary))
-  if (p.insight) parts.push('', '🐓 <b>' + sig + '</b>', esc(p.insight))
-  return parts.join(NL)
-}
-
-async function generateNews(slot: Slot): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string }> {
-  const coveredToday = await fetchTodayTopics(36)   // anti-doublon sur 36h glissantes
-  const facts = await groundedSearch(searchPromptNews(coveredToday))
-  if (!facts || facts.toUpperCase().indexOf('NONE') === 0) return { ok: false, en: '', fr: '', logText: '', reason: 'étape A: pas d actu (facts=' + facts.slice(0, 60) + ')' }
-  const enS = await formatCall(cryptoNewsPrompt(facts, 'English'))   // séquentiel (évite les 429 en rafale)
-  const frS = await formatCall(cryptoNewsPrompt(facts, 'French'))
-  const enP = parseCryptoNews(enS)
-  const frP = parseCryptoNews(frS)
-  if (!enP.head && !enP.summary && !frP.head && !frP.summary) return { ok: false, en: '', fr: '', logText: '', reason: 'étape B: structure vide' }
-  const enData = (enP.head || enP.summary) ? enP : frP
-  const frData = (frP.head || frP.summary) ? frP : enP
-  const stripColon = (x: string) => x.replace(/\s*:\s*$/, '')
-  const en = buildCryptoNews(stripColon(SLOT_HOOK[slot]), 'en', enData)
-  const fr = buildCryptoNews(SLOT_HOOK_FR[slot], 'fr', frData)
-  const logText = (enData.theme ? enData.theme + ' — ' : '') + enData.head
-  return { ok: true, en, fr, logText, reason: '' }
+// Crypto Morning / Midday : format epure (accroche + explication). Le titre est
+// deja dans le bandeau image de la rubrique.
+async function generateNews(): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string }> {
+  const covered = await fetchTodayTopics(36)   // anti-doublon sur 36h glissantes
+  const facts = await groundedSearch(searchPromptNews(covered))
+  if (isNone(facts)) return { ok: false, en: '', fr: '', logText: '', reason: 'recherche: aucune actu' }
+  const news = await writeNews('crypto news', facts, ['- Never say "moon", "pump", "buy" or "sell" as advice.'])
+  if (!news) return { ok: false, en: '', fr: '', logText: '', reason: 'redaction: structure vide' }
+  const { theme, head } = news.item
+  return { ok: true, en: news.en, fr: news.fr, logText: (theme ? theme + ' — ' : '') + head, reason: '' }
 }
 
 // == CRYPTO EVENING (laius marches + crypto, puis % en direct) ==
@@ -420,7 +295,7 @@ function searchPromptEveningMood(): string {
 }
 function formatPromptEveningBlurb(facts: string): string {
   return [
-    'You are Francis the rooster, mascot of the $FRANC community.',
+    'You are a clear, reliable markets writer. Plain, natural language.',
     'Below are VERIFIED FACTS about today market and crypto mood (already researched):',
     '---', facts, '---',
     'Write a SHORT "laius": 2 to 4 sentences IN ENGLISH explaining, simply and clearly, why classic markets AND crypto are up or down today. Connect the two.',
@@ -471,7 +346,6 @@ async function generateEvening(): Promise<{ ok: boolean; en: string; fr: string;
 }
 
 // == CRYPTO NIGHT (récap du jour) ==============================
-const NIGHT_INTRO = "The day's essential crypto, wrapped up 👇"
 
 function searchPromptMacro(): string {
   return [
@@ -485,7 +359,7 @@ function nightPrompt(lang: 'English' | 'French', topics: string[], macroFacts: s
   const newsBlock = topics.length ? topics.map((n, i) => (i + 1) + '. ' + n).join(NL) : '(none)'
   const macro = (macroFacts && macroFacts.toUpperCase().indexOf('NONE') !== 0) ? macroFacts : '(none)'
   return [
-    'You are Francis the rooster, mascot of the $FRANC community. Write the end-of-day crypto recap IN ' + lang.toUpperCase() + ', for an international audience.',
+    'You are a clear, reliable crypto editor. Write the end-of-day crypto recap IN ' + lang.toUpperCase() + ', for an international audience.',
     '',
     'A) Crypto stories $FRANC published today (chronological):',
     newsBlock,
@@ -603,55 +477,8 @@ async function translatePiece(text: string): Promise<string> {
   const out = await translateReliable(prompt, text, 0.3)
   return translationLooksValid(text, out) ? out : text
 }
-async function translateToFrench(text: string): Promise<string> {
-  const prompt = [
-    'Translate the following Telegram message into natural, fluent FRENCH for a French-speaking community.',
-    'RULES:',
-    '- Keep ALL emojis exactly where they are, and keep the same line breaks / layout.',
-    '- Do NOT translate or alter: "$FRANC", ticker symbols, numbers, %, prices, URLs, coin/person/product names.',
-    '- Keep the whole "Fear & Greed Index" line UNCHANGED, in English, including the sentiment word in parentheses (Fear, Greed, Neutral, Extreme Fear, Extreme Greed) and its emoji. Do NOT translate it.',
-    '- Translate the leading section title too (e.g. "⏰ Crypto Morning:" -> "⏰ Crypto Matin :").',
-    '- Translate the ENTIRE body into French (all sentences and descriptions), not just the labels. Nothing meaningful should stay in English (except the items listed above).',
-    '- Natural French, no robotic tone. Output ONLY the translated message, nothing else.',
-    '',
-    'MESSAGE:',
-    text,
-  ].join(NL)
-  return await translateReliable(prompt, text, 0.3)
-}
 
 // -- Telegram --------------------------------------------------
-async function postToGroup(token: string, chatId: number, text: string, threadId = 0): Promise<void> {
-  const body: any = { chat_id: chatId, text, disable_web_page_preview: true }
-  if (threadId) body.message_thread_id = threadId
-  const res = await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-  if (!res.ok) console.error('postToGroup HTTP', res.status, (await res.text()).slice(0, 160))
-}
-
-async function postPhotoToGroup(token: string, chatId: number, photoUrl: string, caption: string, threadId = 0): Promise<boolean> {
-  try {
-    const body: any = { chat_id: chatId, photo: photoUrl, caption }
-    if (threadId) body.message_thread_id = threadId
-    const res = await tfetch('https://api.telegram.org/bot' + token + '/sendPhoto', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    })
-    const data = await res.json()
-    if (!data || !data.ok) { console.error('postPhotoToGroup:', JSON.stringify(data).slice(0, 160)); return false }
-    return true
-  } catch (e) { console.error('postPhotoToGroup exception:', String(e)); return false }
-}
-
-async function sendWithBanner(token: string, chatId: number, imgUrl: string, text: string, threadId = 0): Promise<void> {
-  if (imgUrl) {
-    const ok = await postPhotoToGroup(token, chatId, imgUrl, text, threadId)
-    if (!ok) await postToGroup(token, chatId, text, threadId)
-  } else {
-    await postToGroup(token, chatId, text, threadId)
-  }
-}
-
 // ── Bascule de langue PRÉ-ENREGISTRÉE (bouton 🇬🇧/🇫🇷 instantané) ──
 const NLANG_BTN = { inline_keyboard: [[{ text: 'Translate in French 🇫🇷', callback_data: 'nlang:fr' }]] }
 async function storeI18n(chatId: number, messageId: number, en: string, fr: string, html = false): Promise<void> {
@@ -708,7 +535,7 @@ Deno.serve(async (req: Request) => {
 
   const gen = () => (kind === 'night')
     ? generateNight()
-    : (kind === 'evening') ? generateEvening() : generateNews(kind as Slot)
+    : (kind === 'evening') ? generateEvening() : generateNews()
 
   if (dryRun) {
     const r: any = await gen()

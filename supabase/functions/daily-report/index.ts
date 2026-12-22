@@ -1,18 +1,14 @@
 // ================================================================
 //  daily-report - rapport quotidien prive de Francis le coq.
 //
-//  Chaque jour a 23h (heure de Paris, gere ete/hiver automatiquement),
+//  Chaque jour a 22h40 (heure de Paris, cron avec force:true),
 //  envoie en DM (chat 6593812300) l'etat d'envoi des messages automatises,
-//  en 3 tableaux : Crypto, World, Hot.
+//  par rubrique.
 //
 //  Source : RPC public.automation_report_today() qui lit la table
 //  public.automation_sent : une ligne y est ecrite par chaque fonction
 //  UNIQUEMENT apres une publication Telegram reussie. Un message est
 //  marque OK (✅) s'il a ete REELLEMENT envoye aujourd hui.
-//
-//  Declenchement (pg_cron) : 21:00 ET 22:00 UTC. La fonction n'envoie
-//  QUE si l'heure de Paris est 23 -> exactement un envoi/jour toute
-//  l'annee (21:00 UTC en ete, 22:00 UTC en hiver = 23h Paris).
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
@@ -63,17 +59,15 @@ const GROUPS: Group[] = [
     ],
   },
   {
-    title: '🇺🇸 Trump',
+    title: '🏁 Racing',
     items: [
-      ['trump-morning-brief', '06:05 Morning Brief'],
-      ['trump-evening-brief', '18:05 Evening Brief'],
+      ['racing-news', '18:05 Actu F1 / MotoGP'],
     ],
   },
   {
     title: '🐓 General',
     items: [
-      ['franc-gm-joke', '08:50 GM + blague'],
-      ['franc-did-you-know-1', '14:20 Cocorico Fact'],
+      ['franc-gm-joke', '08:50 Bonjour'],
       ['franc-gn', '22:30 GN'],
     ],
   },

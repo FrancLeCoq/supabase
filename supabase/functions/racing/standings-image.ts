@@ -164,7 +164,7 @@ export function parseStandings(enText: string, kind: StKind): Row[] {
 }
 
 // ── Construction du SVG (thème sombre premium) ────────────────
-function esc(s: string): string {
+export function esc(s: string): string {
   return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 const MEDAL = ['#F5C542', '#CBD1D8', '#CE8946']       // or / argent / bronze
@@ -254,6 +254,19 @@ function buildSvg(rows: Row[], title: string, subtitle: string, isF1: boolean, s
 // Diagnostic : nombre de faces de police chargées (2 = regular + bold).
 export async function fontCount(): Promise<number> { const f = await ensureFonts(); return f ? f.length : 0 }
 
+// SVG -> PNG (null si le moteur ou les polices sont indisponibles).
+export async function renderSvg(svg: string, width: number): Promise<Uint8Array | null> {
+  try {
+    const [ok, fonts] = await Promise.all([ensureWasm(), ensureFonts()])
+    if (!ok || !fonts) return null
+    return new Resvg(svg, {
+      background: '#0B1220',
+      fitTo: { mode: 'width', value: width },
+      font: { fontBuffers: fonts, defaultFontFamily: 'Roboto', loadSystemFonts: false },
+    }).render().asPng()
+  } catch (e) { console.error('renderSvg', String(e)); return null }
+}
+
 // ── API publique : renvoie le PNG (ou null si indispo) ────────
 export async function renderStandingsPng(
   enText: string, kind: StKind, isF1: boolean, sportShort: string, subtitle: string,
@@ -261,17 +274,7 @@ export async function renderStandingsPng(
   try {
     const rows = parseStandings(enText, kind)
     if (rows.length < 3) return null // pas assez de lignes exploitables
-    const [ok, fonts] = await Promise.all([ensureWasm(), ensureFonts()])
-    if (!ok || !fonts) return null
-    const title = sportShort
     const showPoints = kind === 'we' || kind === 'constructors'
-    const svg = buildSvg(rows, title, subtitle, isF1, showPoints)
-    const resvg = new Resvg(svg, {
-      background: '#0B1220',
-      fitTo: { mode: 'width', value: 1120 }, // haute résolution -> texte net
-      font: { fontBuffers: fonts, defaultFontFamily: 'Roboto', loadSystemFonts: false },
-    })
-    const png = resvg.render().asPng()
-    return png
+    return await renderSvg(buildSvg(rows, sportShort, subtitle, isF1, showPoints), 1120) // haute résolution -> texte net
   } catch (e) { console.error('renderStandingsPng', String(e)); return null }
 }
