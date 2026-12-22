@@ -292,9 +292,7 @@ Deno.serve(async (req) => {
       return new Response('ok')
     }
 
-    // ── Suivi des membres du groupe holders (entrées/sorties) ──
-    // Telegram ne liste pas les membres à un bot : on maintient notre
-    // propre table group_members via cet événement.
+    // ── Nouveaux arrivants : accueil (Golden Rooster, The Chicken Coop) ──
     if (update.chat_member) {
       const cm = update.chat_member
       const chatIdCm = cm.chat?.id
@@ -311,24 +309,12 @@ Deno.serve(async (req) => {
         const mention = userMention(u)
 
         if (chatIdCm === HOLDERS_GROUP_ID) {
-          if (isInNow) {
-            await supabase.from('group_members').upsert({
-              telegram_id: u.id,
-              username: u.username || null,
-              name: [u.first_name, u.last_name].filter(Boolean).join(' ') || null,
-              status: 'member'
-            }, { onConflict: 'telegram_id' })
-            // Accueil public UNIQUEMENT sur une vraie nouvelle arrivée (pas une
-            // promotion).
-            if (!wasIn) {
-              try {
-                const w = grWelcome(mention)
-                await sendMessage(token, HOLDERS_GROUP_ID, w.text, { reply_markup: w.reply_markup })
-              } catch (e) { console.error('GR welcome:', String(e)) }
-            }
-          } else {
-            // left / kicked / banned
-            await supabase.from('group_members').update({ status: 'kicked' }).eq('telegram_id', u.id)
+          // Accueil public UNIQUEMENT sur une vraie nouvelle arrivée (pas une promotion).
+          if (isInNow && !wasIn) {
+            try {
+              const w = grWelcome(mention)
+              await sendMessage(token, HOLDERS_GROUP_ID, w.text, { reply_markup: w.reply_markup })
+            } catch (e) { console.error('GR welcome:', String(e)) }
           }
         } else if (chatIdCm === CHICKEN_COOP && isInNow && !wasIn) {
           // The Chicken Coop : on marque le NOUVEL arrivant comme « à accueillir ».
