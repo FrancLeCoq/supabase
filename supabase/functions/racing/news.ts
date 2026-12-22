@@ -5,8 +5,8 @@
 //  Les deux partagent le meme historique (daily_news_log) : une actu
 //  publiee ces 72 dernieres heures n'est jamais reprise.
 // ================================================================
-import { isNone, webSearch, writeNews } from '../_shared/ai.ts'
-import { keywords, overlap, type Picture, pictureFor } from '../_shared/article-image.ts'
+import type { Picture } from '../_shared/article-image.ts'
+import { findStory } from '../_shared/news.ts'
 import { logTopic, markSent, postI18n, recentTopics } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -25,34 +25,16 @@ function prompt(sport: 'F1' | 'MotoGP' | 'any', covered: string[]): string {
     'If you find nothing real, reply exactly: NONE',
   ].join(NL)
 }
-// Meme histoire si l'essentiel des mots forts des deux titres coincide.
-export function sameStory(a: string, b: string): boolean {
-  const ka = keywords(a), kb = keywords(b), min = Math.min(ka.size, kb.size)
-  return min >= 3 && overlap(ka, kb) / min >= 0.6
-}
 export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[] }
 export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any'): Promise<RacingNews> {
   const slots = sport === 'any' ? 'in.(racing_f1_news,racing_gp_news)' : 'eq.' + newsSlot(sport === 'F1')
   const covered = (await recentTopics(slots, DEDUP_HOURS)).map((t) => t.summary)
-  const trace: string[] = []
-  const fail = (reason: string): RacingNews => ({ ok: false, reason, isF1: sport !== 'MotoGP', en: '', fr: '', logText: '', picture: null, trace })
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const found = await webSearch(prompt(sport, covered), sport === 'any' ? 'scheduled' : 'demand', 0.3)
-    const searchSteps = found.trace.length
-    trace.push(...found.trace)
-    if (isNone(found.text)) return fail('aucune actu trouvee')
-    const tag = found.text.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)
-    if (sport === 'any' && !tag) { trace.push('sport non precise'); continue }
-    const isF1 = sport === 'any' ? !/motogp/i.test(tag![1]) : sport === 'F1'
-    const news = await writeNews(isF1 ? 'Formula 1 news' : 'MotoGP news', found.text)
-    if (!news) return fail('redaction impossible')
-    const { theme, head, summary } = news.item
-    if (covered.some((c) => sameStory(c, head))) { trace.push('doublon: ' + head); covered.push(head + ' ' + summary); continue }
-    const picture = await pictureFor(found, news)
-    trace.push(...found.trace.slice(searchSteps))
-    return { ok: true, reason: '', isF1, en: news.en, fr: news.fr, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
-  }
-  return fail('seulement des actus deja publiees (72 h)')
+  const s = await findStory({ mode: sport === 'any' ? 'scheduled' : 'demand', covered, prompt: (c) => prompt(sport, c),
+    topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
+  // 18h05 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
+  const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')
+  const { ok, reason, en, fr, logText, picture, trace } = s
+  return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace }
 }
 export async function publishDailyRacingNews(token: string): Promise<void> {
   const n = await makeRacingNews('any')

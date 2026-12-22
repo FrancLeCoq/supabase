@@ -15,8 +15,8 @@
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { esc, formatCall, isNone, stripTags, webSearch, writeNews } from '../_shared/ai.ts'
-import { pictureFor } from '../_shared/article-image.ts'
+import { esc, formatCall, stripTags } from '../_shared/ai.ts'
+import { findStory } from '../_shared/news.ts'
 import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, type Topic } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -80,13 +80,9 @@ async function generateNews(slot: string): Promise<Post> {
   // Anti-doublon : 36 h glissantes (6 h pour l'actu de fin de journee, qui
   // peut prolonger un sujet du matin).
   const covered = await recentTopics(slot.startsWith('fr_') ? 'like.fr_*' : 'like.wr_*', slot === 'wr_evening' ? 6 : 36)
-  const found = await webSearch(searchPromptWorld(SLOTS[slot].directive, covered.map((t) => t.summary)), 'scheduled')
-  if (isNone(found.text)) return fail('recherche: aucune actu', found.trace)
-  const news = await writeNews('general news', found.text)
-  if (!news) return fail('redaction: structure vide', found.trace)
-  const pic = await pictureFor(found, news)
-  const { theme, head } = news.item
-  return { ok: true, en: news.en, fr: news.fr, photo: pic, imageUrl: pic?.url || '', logText: (theme ? theme + ' — ' : '') + head, reason: '', trace: found.trace }
+  const s = await findStory({ mode: 'scheduled', topic: 'general news', covered: covered.map((t) => t.summary), prompt: (c) => searchPromptWorld(SLOTS[slot].directive, c) })
+  if (!s.ok) return fail(s.reason, s.trace)
+  return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace }
 }
 
 // == RECAP DU JOUR (wr_night, sans recherche) ==================
