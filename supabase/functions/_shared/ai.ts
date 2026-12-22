@@ -21,7 +21,12 @@ export type SearchMode = 'scheduled' | 'demand'
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
 export async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promise<Response> {
-  return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
+  try { return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) }) }
+  catch (e) {
+    // Une panne reseau cite l'adresse complete : jamais de jeton ni de cle dans les journaux.
+    const m = String((e as Error)?.message || ''), safe = m.replace(/\/bot\d+:[\w-]+/g, '/bot***').replace(/([?&](?:key|access_token|client_secret|fb_exchange_token)=)[^&\s)]+/g, '$1***')
+    throw safe === m ? e : new Error(safe)
+  }
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 

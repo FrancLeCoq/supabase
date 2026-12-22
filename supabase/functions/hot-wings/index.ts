@@ -98,7 +98,11 @@ Deno.serve(async (req: Request) => {
   }
   const [en, fr] = await write(slot)
   const r = await postI18n(token, { threadId: test ? 0 : THREAD, chatId: test ? OWNER_ID : undefined, photo, photoOnly: true, en: esc(en), fr: esc(fr), protect: true, rows: [[{ text: pick(slot.buttons), url: LINK }]] })
-  if (!r.id) return reply({ ok: false, error: 'photo' })
+  if (!r.id) {
+    // Debut du fichier : dit si le NAS a envoye autre chose qu'une image.
+    if ('bytes' in photo) console.error('hot-wings: fichier refuse', photo.bytes.length, new TextDecoder('latin1').decode(photo.bytes.subarray(0, 160)).replace(/[^\x20-\x7e]/g, '.'))
+    return reply({ ok: false, error: 'photo' })
+  }
   if (!test) { await markSent(slot.job); await logTopic(LOG, en) }
   console.log('hot-wings', time, test ? 'test' : 'poste', en)
   return reply({ ok: true, en, fr })
