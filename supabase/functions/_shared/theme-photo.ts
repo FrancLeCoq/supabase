@@ -26,7 +26,7 @@ export async function chooseShot(story: string, shots: Shot[]): Promise<number |
     'Candidate pictures, in the order of the attached images:',
     ...shots.map((s, i) => (i + 1) + '. ' + s.note),
     'Pick the ONE picture that best illustrates this story: the event itself if possible, otherwise its place, institution, team or main person.',
-    'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; has as its subject (seen in the image or named in the file name) a person who is NOT named in the story, for example a former driver or a former leader; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a very old or poor quality photo.',
+    'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; has as its subject (seen in the image or named in the file name) a person who is NOT named in the story, for example a former driver or a former leader; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a poor quality photo; shows a vintage or historic vehicle, building state or scene while the story is about today.',
     'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. For a team, car or company, prefer the most recent date. If two are equally good, prefer the one marked "no credit needed".',
     'Answer with the number only, or NONE if no picture is suitable.',
   ].join(NL), shots)
@@ -101,11 +101,11 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   const images: WikiImage[] = []
   const add = (x: WikiImage | null) => { if (x && !images.some((y) => norm(y.file) === norm(x.file))) images.push(x) }
   for (const p of infos) add(readImage(p, files.find((f) => norm('File:' + f.file) === norm(String(p.title)))?.topic || '', true))
-  lists.forEach((list, k) => list.map((p: any) => readImage(p, titles[k], false)).filter(Boolean).slice(0, 3).forEach(add))
+  lists.forEach((list, k) => list.map((p: any) => readImage(p, titles[k], false)).filter(Boolean).slice(0, 9).forEach(add))
 
   // Tri sur les noms de fichiers : jamais une personne absente de l'actu
   // (ancien pilote, ancien dirigeant). Plus fiable a part qu'avec les images.
-  const list = images.slice(0, 14)
+  const list = images.slice(0, 26)
   const named = list.length ? await formatCall([
     'NEWS STORY:', '---', story, '---', 'Image files:', ...list.map((im, i) => (i + 1) + '. ' + im.file),
     'Which of these file names contain the name of a person (first name, surname, or a driver\'s car labelled with the driver\'s name) who is NOT named in the news story?',
