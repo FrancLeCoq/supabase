@@ -27,17 +27,10 @@ const TAB = String.fromCharCode(9)
 // Sélection/rédaction : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
-const FR_CHAT_ID = -1004352289820
-const FR_THREAD_HOT = 33
-const HOT_THREAD_EN = 1488
 const GR_CHAT_ID = -1003962771717   // Golden Rooster (groupe spicy privé)
 // 0 = topic General (t.me/c/3962771717/1). Pour le General d'un forum, on
 // n'envoie PAS de message_thread_id : Telegram route vers General par défaut.
 const GR_THREAD_HOT = 0
-const HOT_HOOK_EN = '🌶️ Hot News:'
-const HOT_HOOK_FR = '🌶️ Actu Hot :'
-// Bouton "🌐 FR / EN" : traduction bascule gérée par bot-handler (callback 'trhot').
-const TR_BUTTON = { inline_keyboard: [[{ text: '🌐 FR / EN', callback_data: 'trhot' }]] }
 
 // -- Reseau ----------------------------------------------------
 async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promise<Response> {
@@ -256,12 +249,12 @@ async function generateHot(src: HotSource): Promise<{ ok: boolean; text: string;
     : ''
   const list = items.map((it, i) => (i + 1) + '. ' + it.title + (it.descr ? ' - ' + it.descr : '')).join(NL)
   const prompt = [
-    'You are Francis the rooster, a cheeky but classy anchor for the ADULT-ENTERTAINMENT-industry "Hot" corner of a Telegram community. Below are the freshest trade-news items from ' + src.name + ' (adult-industry trade press).',
+    'You are a playful but classy editor for the ADULT-ENTERTAINMENT-industry "Hot" corner of a Telegram community. Below are the freshest trade-news items from ' + src.name + ' (adult-industry trade press).',
     '',
     'YOUR TASK:',
     '1. Pick the SINGLE most interesting / "hottest" story for an adult-entertainment audience (new releases, performer news, launches, awards, notable industry moves).',
     dedup + '2. Summarize it IN ENGLISH: playful and flirty in tone, but keep it TASTEFUL and news-like - NO explicit sexual content, no crude words, appropriate for a public channel.',
-    '3. HARD LIMIT: 240 CHARACTERS MAXIMUM for the message (a short title is prepended automatically, so leave room).',
+    '3. HARD LIMIT: 240 CHARACTERS MAXIMUM for the message (an emoji is prepended automatically).',
     '',
     'OUTPUT FORMAT (STRICT):',
     '- LINE 1: ONLY the number of the item you picked (e.g. "3"). Nothing else on that line.',
@@ -270,21 +263,21 @@ async function generateHot(src: HotSource): Promise<{ ok: boolean; text: string;
     '',
     'RULES:',
     '- Base it ONLY on the item you picked. NEVER invent facts, names or outcomes.',
-    '- Tasteful, flirty-but-clean, at most ONE emoji. Do NOT write any title/label/prefix on the message itself.',
+    '- Tasteful, flirty-but-clean, no emoji. Do NOT write any title/label/prefix on the message itself.',
     '- If nothing usable, reply with exactly: NONE',
     '',
     'ITEMS:',
     list,
   ].join(NL)
   const raw = await formatCall(prompt, 0.7)
-  if (!raw || raw.toUpperCase().indexOf('NONE') === 0) return { ok: false, text: '', image: '', reason: 'aucune actu (NONE)' }
+  if (!raw || raw.toUpperCase().indexOf('NONE') === 0) return { ok: false, text: '', image: '', title: '', reason: 'aucune actu (NONE)' }
   const nl = raw.indexOf(NL)
   const firstLine = (nl >= 0 ? raw.slice(0, nl) : raw).trim()
   let idx = parseInt(firstLine, 10) - 1
   let bodyRaw = nl >= 0 ? raw.slice(nl + 1).trim() : ''
   if (!(idx >= 0 && idx < items.length)) { idx = 0; if (!bodyRaw) bodyRaw = raw }
   if (!bodyRaw) return { ok: false, text: '', image: '', title: '', reason: 'corps vide' }
-  return { ok: true, text: HOT_HOOK_EN + NL + NL + splitAccroche(bodyRaw), image: items[idx].image || '', title: items[idx].title, reason: '' }
+  return { ok: true, text: '🌶️ ' + splitAccroche(bodyRaw), image: items[idx].image || '', title: items[idx].title, reason: '' }
 }
 
 // Vrai si `out` est une traduction PLAUSIBLE de `src` : ni vide, ni tronquée
@@ -336,29 +329,6 @@ async function translateToFrench(text: string): Promise<string> {
 }
 
 // -- Telegram --------------------------------------------------
-async function postToGroup(token: string, chatId: number, text: string, threadId = 0, replyMarkup: any = null): Promise<void> {
-  const body: any = { chat_id: chatId, text, disable_web_page_preview: true }
-  if (threadId) body.message_thread_id = threadId
-  if (replyMarkup) body.reply_markup = replyMarkup
-  const res = await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  })
-  if (!res.ok) console.error('postToGroup HTTP', res.status, (await res.text()).slice(0, 160))
-}
-async function postPhotoToGroup(token: string, chatId: number, photoUrl: string, caption: string, threadId = 0, replyMarkup: any = null): Promise<boolean> {
-  try {
-    const body: any = { chat_id: chatId, photo: photoUrl, caption }
-    if (threadId) body.message_thread_id = threadId
-    if (replyMarkup) body.reply_markup = replyMarkup
-    const res = await tfetch('https://api.telegram.org/bot' + token + '/sendPhoto', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-    })
-    const data = await res.json()
-    if (!data || !data.ok) { console.error('postPhotoToGroup:', JSON.stringify(data).slice(0, 160)); return false }
-    return true
-  } catch (e) { console.error('postPhotoToGroup exception:', String(e)); return false }
-}
-
 // ── Bascule de langue PRÉ-ENREGISTRÉE (bouton 🇬🇧/🇫🇷 instantané) ──
 const NLANG_BTN = { inline_keyboard: [[{ text: 'Translate in French 🇫🇷', callback_data: 'nlang:fr' }]] }
 async function storeI18n(chatId: number, messageId: number, en: string, fr: string): Promise<void> {
@@ -392,7 +362,6 @@ Deno.serve(async (req: Request) => {
   if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
   const geminiKey = Deno.env.get('GEMINI_API_KEY')
   const botToken = Deno.env.get('BOT_TOKEN')
-  const chatId = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104')
   if (!geminiKey || !botToken) return new Response('missing config', { status: 500 })
 
   let dryRun = false

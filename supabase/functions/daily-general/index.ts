@@ -3,9 +3,9 @@
 //
 //  Brique ISOLEE : si elle plante, Crypto/World/Hot/bot continuent.
 //  Deux creneaux, corps {"kind":"..."} :
-//    * gm_joke  07:30 Paris  -> GM du coq, registre alterne chaque jour :
-//                               basse-cour / jeux / ecosysteme $FRANC
-//    * gn       20:15 Paris  -> GN du coq, message leger & fun
+//    * gm_joke  08:50 Paris  -> bonjour, registre alterne chaque jour :
+//                               blague / jeux / communaute
+//    * gn       22:30 Paris  -> bonne nuit
 //
 //  Chaque message est genere NATIVEMENT dans chaque langue (pas une
 //  traduction) pour que la blague reste drole : gemini-3.5-flash-lite (repli 3.1)
@@ -56,61 +56,48 @@ async function generate(prompt: string): Promise<string> {
 }
 
 // -- Prompts par langue ----------------------------------------
-// Le GM du matin ALTERNE sur 3 registres (rotation quotidienne, fuseau Paris),
-// pour ne plus faire une blague basse-cour tous les jours :
-//   farmyard  -> blague/jeu de mots basse-cour (l'historique)
-//   games     -> blague sur les jeux OU invitation a lancer une partie pour se detendre
-//   ecosystem -> petit mot chaleureux sur l'ecosysteme/communaute $FRANC (jamais de prix)
-type GmTheme = 'farmyard' | 'games' | 'ecosystem'
+// Francis parle NORMALEMENT, comme une personne qui salue son groupe : pas de
+// jeu de role de coq. Le bonjour alterne chaque jour (fuseau Paris) :
+//   joke -> petite blague du quotidien | games -> clin d'oeil aux mini-jeux
+//   community -> mot chaleureux pour la communaute (jamais de prix)
+type GmTheme = 'joke' | 'games' | 'community'
 function pickGmTheme(): GmTheme {
   const parisDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
-  const dayNum = Math.floor(Date.parse(parisDay + 'T00:00:00Z') / 86400000)
-  const themes: GmTheme[] = ['farmyard', 'games', 'ecosystem']
-  return themes[((dayNum % 3) + 3) % 3]
+  const themes: GmTheme[] = ['joke', 'games', 'community']
+  return themes[Math.floor(Date.parse(parisDay + 'T00:00:00Z') / 86400000) % 3]
 }
-
+const VOICE = [
+  'You write as Francis, who runs a friendly Telegram community. He talks like a normal, relaxed person: simple words, natural tone, light humour.',
+  'He does NOT talk like a rooster: no rooster, hen, farm, feather, egg or crowing references, no animal puns, no "cocorico".',
+]
+const GM_THEME: Record<GmTheme, string> = {
+  joke: 'TODAY: include ONE short, clean, genuinely funny everyday joke (work, coffee, weather, phones, weekends...).',
+  games: 'TODAY: a light word about taking a break with one of the community mini-games. Suggest, never push.',
+  community: 'TODAY: a warm word for the people in the group. No price talk, no numbers.',
+}
 function gmPrompt(lang: 'English' | 'French', theme: GmTheme): string {
-  const themeLine =
-    theme === 'games'
-      ? 'THEME TODAY — GAMES: either a light, clean joke/pun about gaming, OR a friendly nudge to play one of the community mini-games to relax or pass the time (e.g. "stuck on your commute? sneak in a quick game to kill time"). Playful, never pushy.'
-      : theme === 'ecosystem'
-      ? 'THEME TODAY — $FRANC ECOSYSTEM: a short, upbeat word about the $FRANC community & universe (the rooster world, the free mini-games, being part of the coop, the good vibes). Warm and encouraging. ABSOLUTELY NO price talk, no numbers, no "moon/pump", no financial advice — only community spirit.'
-      : 'THEME TODAY — FARMYARD: include ONE original, clean farmyard / rooster / hen JOKE or pun (light and funny, family-friendly).'
   return [
-    'You are Francis, a witty rooster mascot of a friendly crypto community on Telegram.',
-    'Write a short, warm GOOD MORNING message for the group, IN ' + lang.toUpperCase() + '.',
-    themeLine,
+    ...VOICE,
+    'Write a short GOOD MORNING message to the group, IN ' + lang.toUpperCase() + '.',
+    GM_THEME[theme],
     'RULES:',
-    '- 2 to 4 short lines, MAX 320 characters total.',
-    '- Playful and cheerful. 1 to 3 emojis maximum.',
-    '- No hashtags, no links. No price talk, no financial advice, never say "moon/pump".',
-    '- Output ONLY the message, nothing else.',
+    '- 2 to 4 short lines, MAX 320 characters total. 0 to 2 emojis.',
+    '- No hashtags, no links, no financial talk.',
+    '- Output ONLY the message.',
   ].join(NL)
 }
-
 function gnPrompt(lang: 'English' | 'French'): string {
   return [
-    'You are Francis, a witty rooster mascot of a friendly crypto community on Telegram.',
-    'Write a short, light and FUN GOOD NIGHT message for the group, IN ' + lang.toUpperCase() + '.',
+    ...VOICE,
+    'Write a short, warm GOOD NIGHT message to the group, IN ' + lang.toUpperCase() + '.',
     'RULES:',
-    '- 2 to 3 short lines, MAX 300 characters total.',
-    '- Cozy, warm, a touch of humor (a little rooster/hen wink is welcome).',
-    '- 1 to 3 emojis maximum. No hashtags, no links, no financial talk.',
-    '- Output ONLY the message, nothing else.',
+    '- 2 to 3 short lines, MAX 300 characters total. 0 to 2 emojis.',
+    '- No hashtags, no links, no financial talk.',
+    '- Output ONLY the message.',
   ].join(NL)
 }
 
 // -- Telegram (topic General = pas de message_thread_id) -------
-async function postToGroup(token: string, chatId: number, text: string): Promise<void> {
-  try {
-    const res = await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
-    })
-    if (!res.ok) console.error('daily-general postToGroup HTTP', res.status, (await res.text()).slice(0, 160))
-  } catch (e) { console.error('daily-general postToGroup exception', String(e)) }
-}
-
 // ── Bascule de langue PRÉ-ENREGISTRÉE (bouton 🇬🇧/🇫🇷 instantané) ──
 const NLANG_BTN = { inline_keyboard: [[{ text: 'Translate in French 🇫🇷', callback_data: 'nlang:fr' }]] }
 async function storeI18n(chatId: number, messageId: number, en: string, fr: string): Promise<void> {

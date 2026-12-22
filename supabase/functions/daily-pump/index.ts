@@ -9,7 +9,7 @@
 //  donnees/chatter le suggerent. Termine par les market caps $FRANC.
 //
 //  Pipeline : Chain/Project -> gemini-3.5-flash-lite (repli 3.1 ; faits CoinGecko) ;
-//  Catalyst -> grounding sur gemini-2.5-flash-lite (fallback 2.5-flash).
+//  Catalyst -> grounding sur gemini-2.5-flash-lite (repli Gemma).
 //
 //  2 creneaux/jour (pg_cron, corps {}):  08:30 et 15:30 UTC.
 //  Diffusion : EN -> Crypto Coop (1490), FR -> Crypto Cocorico (43).
@@ -17,11 +17,11 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
+import { webSearch } from '../_shared/ai.ts'
+
 const NL = String.fromCharCode(10)
-const SEARCH_MODELS = ['gemini-2.5-flash-lite', 'gemini-2.5-flash']
 // Mise en forme/traduction : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
-const AI_TIMEOUT_MS = 40000
 
 const CRYPTO_THREAD_EN = 1490
 
@@ -42,24 +42,7 @@ function extractText(data: any): string {
   return parts.map((p: any) => (p && p.text) ? p.text : '').join('').trim()
 }
 async function groundedSearch(prompt: string): Promise<string> {
-  for (const model of SEARCH_MODELS) {
-    try {
-      const res = await tfetch(geminiUrl(model), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
-          tools: [{ google_search: {} }],
-          generationConfig: { temperature: 0.4 },
-        }),
-      }, AI_TIMEOUT_MS)
-      if (res.status === 429) { console.warn('groundedSearch 429 sur ' + model + ', repli'); continue }
-      if (!res.ok) { console.error('groundedSearch HTTP', res.status, model); continue }
-      const out = extractText(await res.json())
-      if (out) return out
-    } catch (e) { console.error('groundedSearch exception', model, String(e)) }
-  }
-  return ''
+  return (await webSearch(prompt, 'scheduled')).text
 }
 async function formatCall(prompt: string, temperature = 0.4): Promise<string> {
   for (const model of FORMAT_MODELS) {
