@@ -186,6 +186,11 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json() } catch { /* corps invalide */ }
   const command = String(body?.command || '').toLowerCase().replace(/[^a-z0-9]/g, '')
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o, null, 2), { status, headers: { 'Content-Type': 'application/json' } })
+  // Diagnostic : ce modele accepte-t-il la recherche web avec notre cle ?
+  if (body?.probe) {
+    const r = await webSearch('What is the top world news headline today? One line.', 'demand', 0.2, [String(body.probe)])
+    return json({ model: body.probe, trace: r.trace, sources: r.sources.length, text: r.text.slice(0, 200) })
+  }
   const daily = body?.action === 'daily_news'
   if (!daily && !(/^(f1|gp)/.test(command) && [...TYPES, 'news', 'prog'].includes(command.slice(2)))) return json({ error: 'unknown command', command }, 400)
 

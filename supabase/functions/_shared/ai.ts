@@ -12,16 +12,14 @@ const NL = String.fromCharCode(10)
 
 const FLASH_LITE = 'gemini-2.5-flash-lite'
 const GEMMA = 'gemma-4-26b-a4b-it'
-// Ancien modele en voie d'arret, quota separe : dernier recours seulement. Le
-// jour ou il ne repond plus, il est simplement ignore.
-const FLASH = 'gemini-2.5-flash'
+const GEMMA_BACKUP = 'gemma-4-31b-it'   // dernier recours : le 26B est parfois surcharge (503)
 // Recherche secondaire (date et photo) : n'entame pas les 20 requetes/jour de
 // 2.5 Flash-Lite, reservees aux actus programmees.
-export const QUICK_SEARCH = [FLASH]
+export const QUICK_SEARCH = [GEMMA]
 export type SearchMode = 'scheduled' | 'demand'
 const SEARCH_MODELS: Record<SearchMode, string[]> = {
-  scheduled: [FLASH_LITE, GEMMA, FLASH],
-  demand: [GEMMA, FLASH_LITE, FLASH],
+  scheduled: [FLASH_LITE, GEMMA, GEMMA_BACKUP],
+  demand: [GEMMA, FLASH_LITE, GEMMA_BACKUP],
 }
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
@@ -51,20 +49,20 @@ export async function webSearch(request: string, mode: SearchMode, temperature =
   const prompt = 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable. Rely ONLY on the search results, never on memory, and NEVER change the date of an event to make it look recent.' + NL + NL + request
   const trace: string[] = []
   for (const model of models) {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       const t0 = Date.now()
       try {
         const res = await tfetch(geminiUrl(model), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature } }),
-        }, model === GEMMA ? 50000 : 30000)
+        }, model === FLASH_LITE ? 30000 : 55000)
         if (!res.ok) {
           const err = await res.text()
           const quota = (err.match(/"quotaId"\s*:\s*"([^"]+)"/) || [])[1] || '', limit = (err.match(/"quotaValue"\s*:\s*"?(\d+)/) || [])[1] || ''
           trace.push(model + ' HTTP ' + res.status + (quota ? ' ' + quota + ' (' + limit + ')' : ''))
           console.warn('webSearch', model, res.status, quota, limit, err.slice(0, 160))
-          // 5xx rapide = surcharge passagere : un seul re-essai. 429 = quota : modele suivant.
-          if (res.status >= 500 && attempt === 0 && Date.now() - t0 < 15000) { await sleep(2500); continue }
+          // 5xx rapide = surcharge passagere : on insiste (3 s, 6 s, 9 s). 429 = quota : modele suivant.
+          if (res.status >= 500 && attempt < 3 && Date.now() - t0 < 10000) { await sleep(3000 * (attempt + 1)); continue }
           break
         }
         const data = await res.json()
