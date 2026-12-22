@@ -4,7 +4,7 @@
 //
 //  Recherche (Gemma, repli Gemini 2.5 Flash-Lite) -> redaction EN + FR ->
 //  photo de l'article -> apercu envoye au owner, qui publie avec image,
-//  sans image, ou annule (boutons pd:* geres par bot-handler).
+//  sans image, sur Telegram + Threads, ou annule (boutons pd:* geres par bot-handler).
 //  Rien trouve en ligne -> le sujet est presente comme une rumeur.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
@@ -88,7 +88,7 @@ async function run(token: string, category: string, subject: string, carry: Carr
   const { cat, news, picture, trace } = await prepare(category, subject, step.found)
   console.log('breaking[' + category + ']', trace.join(' / '))
   if (!news) { await dmOwner(token, '🚨 Impossible de rédiger. Réessaie avec un sujet plus précis.'); return }
-  await sendDraft(token, { en: news.en, fr: news.fr, threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head, label: cat.label })
+  await sendDraft(token, { en: news.en, fr: news.fr, threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head, label: cat.label, threads: true })
 }
 
 Deno.serve(async (req: Request) => {

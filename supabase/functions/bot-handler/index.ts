@@ -19,6 +19,7 @@ import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, EN_TOPIC, FR_TOPIC, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
 import { logTopic, postI18n, tg } from '../_shared/publish.ts'
+import { account, connect, queueThreads } from '../_shared/threads.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
@@ -178,10 +179,6 @@ async function postSetupFrench(
 //  Chaque commande renvoie le texte + un bouton 📋 Copier (copy_text natif).
 // ══════════════════════════════════════════════════════════════
 const X_CTA: Record<string, string> = {
-  '/xf1':     "🏎️Don't miss any F1 news.\n🏁 Join the Chicken Coop :\n👉 T.me/LeCoqFrancis",
-  '/xmotogp': "🏍️Don't miss any MotoGP news.\n🏁 Join the Chicken Coop :\n👉 T.me/LeCoqFrancis",
-  '/xcrypto': "⚡ Don't miss any crypto news.\n🐔 Join the Chicken Coop :\n👉 T.me/LeCoqFrancis",
-  '/xnews':   "🌍 Don't miss any international news.\n🐔 Join the Chicken Coop :\n👉 T.me/LeCoqFrancis",
   '/xfranc':  "Join the coop👉 t.me/LeCoqFrancis\nDiscover Francis👉 t.me/FrancisLeCoqBot\n\n◎ $FRANC on SOL:  AacckLUizxHFpSGdcN9ppEfv2UCbdqZspEhHeR8Gpump\n💎 $FRANC on TON: EQBMR3POM1sdShe7QoSVt6DDauoor4QOK4HsN7eBdoi5lrn6",
 }
 
@@ -660,7 +657,7 @@ Deno.serve(async (req) => {
       }
 
       // ── Brouillons d'actu : publier avec / sans image, ou annuler (OWNER) ──
-      //    pd:img:<id> | pd:txt:<id> | pd:no:<id>  (table publish_drafts)
+      //    pd:img:<id> | pd:txt:<id> | pd:thr:<id> (+ Threads) | pd:no:<id>  (table publish_drafts)
       if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
         const [, action, draftId] = cb.data.split(':')
@@ -669,8 +666,8 @@ Deno.serve(async (req) => {
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
         if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés chaque soir à 22h55).'); return new Response('ok') }
         if (action !== 'no') {
-          const id = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
-            photo: action === 'img' && d.photo_file_id ? { url: d.photo_file_id } : null })
+          const { id, fileId } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
+            photo: action !== 'txt' && d.photo_file_id ? { url: d.photo_file_id } : null })
           if (!id) {
             await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', d.id)
             await sendMessage(cbToken, cbUser.id, '❌ Telegram a refusé la publication. Tu peux réessayer avec les mêmes boutons.')
@@ -678,12 +675,13 @@ Deno.serve(async (req) => {
           }
           if (d.pin) await pinMessage(cbToken, CHICKEN_COOP, id)
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
+          if (action === 'thr' && !await queueThreads(d.fr, fileId, true)) await sendMessage(cbToken, cbUser.id, '⚠️ Threads : envoi impossible cette fois.')
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
         const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
         if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: left } })
         await cbSupa.from('publish_drafts').delete().eq('id', d.id)
-        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.')
+        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.' + (action === 'thr' ? ' Envoi sur Threads en cours…' : ''))
         return new Response('ok')
       }
 
@@ -1082,24 +1080,21 @@ Deno.serve(async (req) => {
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce prête pour X\n` +
-        `<i>(aperçu, puis publier avec ou sans image)</i>\n\n` +
-        `<b>4️⃣ Textes pour X</b>\n` +
-        `/xf1 — Post X F1\n/xmotogp — Post X MotoGP\n/xcrypto — Post X Crypto\n` +
-        `/xnews — Post X actu internationale\n/xfranc — Post X $FRANC (CA + liens)\n\n` +
+        `<i>(aperçu, puis publier avec ou sans image, ou sur Telegram + Threads)</i>\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
-        `<b>5️⃣ Modération</b>\n` +
+        `<b>4️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
         `/stopbotchickencoopuser — … dans The Chicken Coop\n` +
         `/playbotuser · /playbotchickencoopuser — Réactiver un user\n` +
         `/stopbot · /stopbotchickencoop — Couper par groupe\n` +
         `/playbot · /playbotchickencoop — Réactiver par groupe\n` +
         `/enablesecretary — Mode secrétaire Business\n\n` +
-        `<b>6️⃣ Publiques (tous)</b>\n` +
+        `<b>5️⃣ Publiques (tous)</b>\n` +
         `/start · /help · /rules · /status · /ca · /nodm\n` +
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
         `/buystars · /cashback — Stars & cashback\n/en · /fr — langue · /play · /skip — jeux\n\n` +
-        `<b>ℹ️ Utilitaires</b>\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
+        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
       return new Response('ok')
     }
 
@@ -1261,6 +1256,23 @@ Deno.serve(async (req) => {
       await sendMessage(token, chatId, `✅ <a href="https://t.me/LeCoqFrancis/${sent.message_id}">Publié dans The Chicken Coop</a>\n\n${message}` +
         (saved ? '' : '\n\n⚠️ Valeurs non enregistrées : le prochain % sera calculé sur les anciennes.'))
     }
+    // /threads (OWNER, prive) : relie le compte Threads. Le message contenant le
+    // jeton est efface aussitot ; le jeton est range dans le coffre Supabase.
+    if (text.split(/\s+/)[0] === '/threads') {
+      if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
+      const [key, secret] = rawText.split(/\s+/).slice(1, 3)
+      if (!key) {
+        const a = await account()
+        await sendMessage(token, chatId, (a ? `🧵 Compte Threads relié : <b>@${a.username}</b>\n\nPour en changer : ` : '🧵 Aucun compte Threads relié.\n\nPour le relier : ') + '<code>/threads JETON</code>')
+        return new Response('ok')
+      }
+      await deleteMessage(token, chatId, messageId)
+      const r = await connect(key, secret)
+      await sendMessage(token, chatId, r.username
+        ? `✅ Compte Threads relié : <b>@${r.username}</b>\n\nLes prochaines actus World Roost et French Coop y seront publiées en français.`
+        : '❌ Threads refuse : ' + r.error + '.')
+      return new Response('ok')
+    }
     if (text.split(/\s+/)[0] === '/franc') {
       if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
       const [sol, ton] = rawText.trim().split(/\s+/).slice(1, 3).map(parseUsd)
@@ -1388,8 +1400,8 @@ Deno.serve(async (req) => {
     }
 
     // ══════════════════════════════════════════════════════════
-    //  /xf1 /xmotogp /xcrypto /xnews /xfranc — mentions à coller EN
-    //  COMMENTAIRE d'un post X (le lien t.me dans le post = shadowban).
+    //  /xfranc — mention à coller EN COMMENTAIRE d'un post X
+    //  (le lien t.me dans le post = shadowban).
     //  Renvoie le texte + un bouton 📋 Copier.
     // ══════════════════════════════════════════════════════════
     if (X_CTA[text] !== undefined) {
