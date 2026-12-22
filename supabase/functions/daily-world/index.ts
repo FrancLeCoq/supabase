@@ -84,7 +84,7 @@ async function generateNews(slot: string): Promise<Post> {
   if (isNone(found.text)) return fail('recherche: aucune actu', found.trace)
   const news = await writeNews('general news', found.text)
   if (!news) return fail('redaction: structure vide', found.trace)
-  const pic = await findArticleImage(found.sources, stripTags(news.en + ' ' + news.fr))
+  const pic = await findArticleImage(found.sources, stripTags(news.en + ' ' + news.fr), found.trace)
   const { theme, head } = news.item
   return { ok: true, en: news.en, fr: news.fr, photo: pic, imageUrl: pic?.url || '', logText: (theme ? theme + ' — ' : '') + head, reason: '', trace: found.trace }
 }

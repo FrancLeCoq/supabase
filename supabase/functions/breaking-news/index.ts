@@ -70,7 +70,7 @@ async function prepare(category: string, subject: string) {
     (confirmed ? found.text : '(no online confirmation found)') + NL + "EDITOR'S TOPIC: " + subject,
     [confirmed ? '- Cover the editor\'s topic, using the verified facts.'
       : '- Nothing is confirmed online: HEAD must clearly say it is an unconfirmed rumour. Cite the source if the editor gives one. Add nothing else.'])
-  const picture = news && confirmed ? await findArticleImage(found.sources, stripTags(news.en + ' ' + news.fr)) : null
+  const picture = news && confirmed ? await findArticleImage(found.sources, stripTags(news.en + ' ' + news.fr), found.trace) : null
   return { cat, news, picture, trace: found.trace }
 }
 async function run(token: string, category: string, subject: string): Promise<void> {

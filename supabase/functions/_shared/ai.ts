@@ -37,7 +37,11 @@ export interface SearchResult { text: string; sources: Source[]; model: string; 
 
 // Recherche web. text = '' si tous les modeles echouent. sources = pages
 // citees par Google (sert a retrouver la photo de l'article).
-export async function webSearch(prompt: string, mode: SearchMode, temperature = 0.4): Promise<SearchResult> {
+// La date du jour est toujours rappelee : sans elle, « dernieres 24 h » peut
+// remonter de vieux articles.
+export async function webSearch(request: string, mode: SearchMode, temperature = 0.4): Promise<SearchResult> {
+  const now = new Date()
+  const prompt = 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable.' + NL + NL + request
   const trace: string[] = []
   for (const model of SEARCH_MODELS[mode]) {
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -46,7 +50,7 @@ export async function webSearch(prompt: string, mode: SearchMode, temperature = 
         const res = await tfetch(geminiUrl(model), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature } }),
-        }, model === GEMMA ? 55000 : 40000)
+        }, model === GEMMA ? 65000 : 40000)
         if (!res.ok) {
           trace.push(model + ' HTTP ' + res.status)
           console.warn('webSearch', model, res.status, (await res.text()).slice(0, 160))
