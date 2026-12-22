@@ -50,10 +50,11 @@ export async function queueNews(home: string, fr: string, fileId: string, x = ho
   if (isPhoto(fileId) && (await loadAccount('buffer'))?.ig) await queuePost('buffer', home, fileId, false, 'instagram')
 }
 // Demande du owner (Breaking news perso, /post) : part tout de suite sur chaque
-// reseau relie. Rend la phrase a ajouter a la confirmation.
-export async function publishEverywhere(home: string, fr: string, fileId: string): Promise<string> {
-  const nets: [Network, string, string][] = [['threads', 'Threads', home], ['buffer', 'X', home], ['facebook', 'Facebook', fr]]
+// reseau relie (ou seulement ceux de "only"). Rend la phrase a ajouter a la confirmation.
+export async function publishEverywhere(home: string, fr: string, fileId: string, only?: string[]): Promise<string> {
+  let nets: [Network, string, string][] = [['threads', 'Threads', home], ['buffer', 'X', home], ['facebook', 'Facebook', fr]]
   if (isPhoto(fileId)) nets.push(['buffer', 'Instagram', home])
+  if (only) nets = nets.filter((n) => only.includes(n[1]))
   const state = await Promise.all(nets.map(async ([fn, name, text]) => {
     const acc = await loadAccount(fn), ig = name === 'Instagram'
     return !acc || (ig && !acc.ig) ? 'off' : await queuePost(fn, text, fileId, true, ig ? 'instagram' : '') ? 'ok' : 'ko'

@@ -25,7 +25,7 @@ import { connectPage, facebookPage } from '../_shared/facebook.ts'
 import { isClip, publishEverywhere } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
-import { mediaOf, publishPost } from './post.ts'
+import { askPlaces, choiceKeyboard, chosen, mediaOf, publishPost } from './post.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
 // ══════════════════════════════════════════════════════════════
@@ -599,12 +599,43 @@ Deno.serve(async (req) => {
       // ── /post : publier la photo ou la video sans texte, ou annuler (OWNER) ──
       if (cb.data === 'post:go' || cb.data === 'post:no') {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
-        const { data: mine } = await cbSupa.from('admin_pending').delete().eq('owner_id', OWNER_ID).like('action', 'post:_%').select('action,created_at')
+        const { data: mine } = await cbSupa.from('admin_pending').delete().eq('owner_id', OWNER_ID).like('action', 'post%:_%').select('action,created_at')
         if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } })
         const fresh = mine?.length && Date.now() - Date.parse(mine[0].created_at) < 1800000
         if (cb.data === 'post:no') await sendMessage(cbToken, cbUser.id, '❌ Post annulé.')
         else if (!fresh) await sendMessage(cbToken, cbUser.id, '⚠️ Déjà publié, ou trop ancien. Relance /post.')
-        else (globalThis as any).EdgeRuntime?.waitUntil?.(publishPost(cbToken, '', mine[0].action.slice(5)).catch((e) => console.error('post:', String(e))))
+        else (globalThis as any).EdgeRuntime?.waitUntil?.((mine[0].action.startsWith('postr:') ? askPlaces : publishPost)(cbToken, '', mine[0].action.slice(mine[0].action.indexOf(':') + 1)).catch((e) => console.error('post:', String(e))))
+        return new Response('ok')
+      }
+
+      // ── /postrestreint (OWNER) : pr:<id>:<cases> (cocher) | prgo:<id>:<cases> (publier) | prno:<id> ──
+      if (/^pr(go|no)?:\d+/.test(cb.data)) {
+        if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
+        const [action, rawId, rawMask] = cb.data.split(':'), id = Number(rawId), mask = Number(rawMask) || 0
+        const keyboard = (reply_markup: any) => tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup })
+        const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés chaque soir à 23h30). Relance /postrestreint.')
+        if (action === 'pr') {
+          const { data: d } = await cbSupa.from('publish_drafts').select('photo_file_id').eq('id', id).is('claimed_at', null).maybeSingle()
+          if (d) await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || ''))
+          else await gone()
+          return new Response('ok')
+        }
+        // Reservation atomique : un double-clic ne publie jamais deux fois.
+        const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
+          .eq('id', id).is('claimed_at', null).select('*').maybeSingle()
+        if (!d) { await gone(); return new Response('ok') }
+        await keyboard({ inline_keyboard: [] })
+        if (action === 'prno') {
+          await cbSupa.from('publish_drafts').delete().eq('id', id)
+          await sendMessage(cbToken, cbUser.id, '❌ Post annulé.')
+          return new Response('ok')
+        }
+        ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
+          if (await publishPost(cbToken, d.en, d.photo_file_id || '', chosen(mask))) { await cbSupa.from('publish_drafts').delete().eq('id', id); return }
+          // Rien n'est parti : les cases reviennent pour changer le choix.
+          await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', id)
+          await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || ''))
+        })().catch((e) => console.error('postrestreint:', String(e))))
         return new Response('ok')
       }
 
@@ -914,34 +945,34 @@ Deno.serve(async (req) => {
 
     // ══════════════════════════════════════════════════════════
     //  /post (OWNER, prive) — photo, video ou rien, avec ou sans texte : General
-    //  et reseaux relies. En une fois (« /post texte » en legende) ou en reponse.
+    //  et reseaux relies. /postrestreint : on choisit ou. En une fois (« /post texte » en legende) ou en reponse.
     // ══════════════════════════════════════════════════════════
     if (userId === OWNER_ID && msg.chat?.type === 'private') {
       const words = (msg.text || msg.caption || '').trim()
-      const isCmd = /^\/post(@\w+)?(\s|$)/i.test(words)
+      const isCmd = /^\/post(restreint)?(@\w+)?(\s|$)/i.test(words)
       const body = isCmd ? words.replace(/^\S+\s*/, '') : words
-      let go = isCmd, kept = '', claimed = ''
+      let go = isCmd, kept = '', claimed = '', pick = /^\/postrestreint/i.test(words)
       if (!isCmd && !words.startsWith('/')) {
-        const { data: pend } = await supabase.from('admin_pending').select('action,created_at').eq('owner_id', userId).like('action', 'post:%').maybeSingle()
-        if (pend && Date.now() - Date.parse(pend.created_at) < 1800000) { go = true; claimed = pend.action; kept = claimed.slice(5) }
+        const { data: pend } = await supabase.from('admin_pending').select('action,created_at').eq('owner_id', userId).like('action', 'post%').maybeSingle()
+        if (pend && Date.now() - Date.parse(pend.created_at) < 1800000) { go = true; claimed = pend.action; pick = claimed.startsWith('postr:'); kept = claimed.slice(claimed.indexOf(':') + 1) }
       }
       if (go) {
         const { media: own, error } = mediaOf(msg)
         if (error) { await sendMessage(token, chatId, error); return new Response('ok') }
         const media = own || kept
         if (!body) {
-          await supabase.from('admin_pending').upsert({ owner_id: userId, action: 'post:' + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+          await supabase.from('admin_pending').upsert({ owner_id: userId, action: (pick ? 'postr:' : 'post:') + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
           await sendMessage(token, chatId, media
-            ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou publie sans texte.'
-            : '📣 <b>Nouveau post</b>\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, Threads, X, Facebook (en français) et Instagram (photos seulement).',
-            media ? { reply_markup: { inline_keyboard: [[{ text: '✅ Publier sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
+            ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou ' + (pick ? 'continue' : 'publie') + ' sans texte.'
+            : (pick ? '🎯 <b>Nouveau post restreint</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (pick ? 'Tu choisiras ensuite où publier.' : '⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, Threads, X, Facebook (en français) et Instagram (photos seulement).'),
+            media ? { reply_markup: { inline_keyboard: [[{ text: pick ? '➡️ Continuer sans texte' : '✅ Publier sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
           return new Response('ok')
         }
         // Suppression = reservation : une reponse rejouee ne publie pas deux fois.
         const del = supabase.from('admin_pending').delete().eq('owner_id', userId)
         const { data: mine } = await (claimed ? del.eq('action', claimed) : del).select('action')
         if (claimed && !mine?.length) return new Response('ok')
-        ;(globalThis as any).EdgeRuntime?.waitUntil?.(publishPost(token, body, media).catch((e) => console.error('post:', String(e))))
+        ;(globalThis as any).EdgeRuntime?.waitUntil?.((pick ? askPlaces : publishPost)(token, body, media).catch((e) => console.error('post:', String(e))))
         return new Response('ok')
       }
     }
@@ -1038,8 +1069,8 @@ Deno.serve(async (req) => {
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce $FRANC\n` +
-        `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n\n` +
-        `<b>📣 Post libre</b>\n/post — Photo, vidéo ou rien, avec ou sans texte, publié partout : General, Threads, X, Facebook, Instagram (photos)\n\n` +
+        `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
+        `/post — Photo, vidéo ou rien, avec ou sans texte, publié partout\n/postrestreint — Pareil, sur les plateformes que tu choisis\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
