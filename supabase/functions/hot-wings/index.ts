@@ -31,7 +31,7 @@ const NOON: Slot = {
 }
 const EVENING: Slot = {
   job: 'hot-wings-evening',
-  goal: 'It is 8:45 pm. Wish the reader a lovely, sweet and gentle evening, then invite them to the private group for more comforting photos and videos.',
+  goal: 'It is 8:45 pm. Wish the reader a lovely, sweet and gentle evening, then invite them to the private group for more comforting photos and videos (always name "photos and videos").',
   angles: ['the end of a long day', 'a soft blanket and dim lights', 'a candle or a glass of wine', 'the quiet of the evening', 'a tender little note', 'the night falling', 'a slow bath', 'music playing low', 'the sofa calling', 'letting go of the stress of the day'],
   buttons: ['🌙 More sweetness', '💋 Keep the evening going', '✨ More this way', '🕯️ Come unwind', '🌶️ A softer night'],
   backup: [['Have a lovely, gentle evening. More comforting photos and videos are waiting for you. 🌙', "Belle et douce soirée à toi. D'autres photos et vidéos réconfortantes t'attendent. 🌙"],
@@ -52,7 +52,7 @@ async function write(slot: Slot): Promise<[string, string]> {
     '- No link, no hashtag, no markdown, no rooster or animal pun. A button sits under the message: do not write "click here".',
     ...(recent.length ? ['- Must differ in wording, opening and idea from these recent captions:', ...recent.slice(-12).map((r) => '  * ' + r)] : []),
     '',
-    'Then adapt it into natural, idiomatic French ("tu"), same meaning and emojis.',
+    'Speak to ONE reader. Then rewrite it as a French native would say it, simple and fluid, not word for word. Always "tu", never "vous", with correct agreements. Same idea and emojis.',
     'Output EXACTLY two lines:', 'EN: <caption>', 'FR: <caption>',
   ].join(NL), 1)
   const get = (k: string) => (out.match(new RegExp('^\\W*' + k + '\\W*:\\s*(.+)$', 'mi'))?.[1] || '').replace(/\*+/g, '').trim()
