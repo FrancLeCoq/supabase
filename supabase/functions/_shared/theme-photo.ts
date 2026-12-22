@@ -35,12 +35,19 @@ export async function chooseShot(story: string, shots: Shot[]): Promise<number |
   return n >= 1 && n <= shots.length ? n - 1 : -1
 }
 
-async function wiki(query: string): Promise<any[]> {
-  try {
-    const res = await tfetch(API + query, { headers: UA }, 8000)
-    const data = await res.json()
-    return data?.query?.pages || []
-  } catch (e) { console.error('wikipedia', String(e)); return [] }
+async function wiki(query: string, trace: string[]): Promise<any[]> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await tfetch(API + query, { headers: UA }, 8000)
+      if (res.ok) {
+        const data = await res.json()
+        if (!data?.error) return data?.query?.pages || []
+        trace.push('wikipedia: ' + data.error.code)
+      } else { trace.push('wikipedia: HTTP ' + res.status); await res.body?.cancel() }
+    } catch (e) { trace.push('wikipedia: ' + String(e).slice(0, 60)) }
+    await new Promise((r) => setTimeout(r, 2000))   // saturation passagere
+  }
+  return []
 }
 const INFO = 'iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1280&iiextmetadatafilter=LicenseShortName%7CArtist%7CDateTimeOriginal'
 interface WikiImage { file: string; topic: string; url: string; small: string; credit: string; date: string }
@@ -59,10 +66,11 @@ function readImage(p: any, topic: string, lead: boolean): WikiImage | null {
   return { file, topic, url, small: url.replace('/1280px-', '/330px-'), date: stripTags(String(m.DateTimeOriginal?.value || '')).slice(0, 30),
     credit: free ? '' : '📷 <a href="' + esc(String(i.descriptionurl || '')) + '">' + esc(artist + ', ' + license) + '</a>' }
 }
-async function fetchImage(url: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+async function fetchImage(url: string, trace: string[]): Promise<{ bytes: Uint8Array; mime: string } | null> {
   try {
     const res = await tfetch(url, { headers: UA }, 10000)
     const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    if (!res.ok) trace.push('image HTTP ' + res.status)
     if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(mime)) { await res.body?.cancel(); return null }
     const bytes = new Uint8Array(await res.arrayBuffer())
     return bytes.length < 9 * 1024 * 1024 ? { bytes, mime } : null
@@ -84,24 +92,25 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
 
   // Image principale de chaque article + quelques photos des trois premiers.
   const [leads, ...lists] = await Promise.all([
-    wiki('redirects=1&prop=pageimages&piprop=name&pilicense=free&titles=' + titles.map(encodeURIComponent).join('%7C')),
-    ...titles.slice(0, 3).map((t) => wiki('redirects=1&generator=images&gimlimit=40&prop=imageinfo&' + INFO + '&titles=' + encodeURIComponent(t))),
+    wiki('redirects=1&prop=pageimages&piprop=name&pilicense=free&titles=' + titles.map(encodeURIComponent).join('%7C'), trace),
+    ...titles.slice(0, 3).map((t) => wiki('redirects=1&generator=images&gimlimit=40&prop=imageinfo&' + INFO + '&titles=' + encodeURIComponent(t), trace)),
   ])
   const files = leads.filter((p: any) => p.pageimage).map((p: any) => ({ file: String(p.pageimage), topic: String(p.title) }))
-  const infos = files.length ? await wiki('prop=imageinfo&' + INFO + '&titles=' + files.map((f) => encodeURIComponent('File:' + f.file)).join('%7C')) : []
+  const infos = files.length ? await wiki('prop=imageinfo&' + INFO + '&titles=' + files.map((f) => encodeURIComponent('File:' + f.file)).join('%7C'), trace) : []
   const norm = (s: string) => s.replace(/_/g, ' ').trim()
   const images: WikiImage[] = []
   const add = (x: WikiImage | null) => { if (x && !images.some((y) => norm(y.file) === norm(x.file))) images.push(x) }
   for (const p of infos) add(readImage(p, files.find((f) => norm('File:' + f.file) === norm(String(p.title)))?.topic || '', true))
   lists.forEach((list, k) => list.map((p: any) => readImage(p, titles[k], false)).filter(Boolean).slice(0, 3).forEach(add))
 
-  const loaded = await Promise.all(images.slice(0, 10).map(async (im) => ({ im, img: await fetchImage(im.small) })))
+  const loaded = await Promise.all(images.slice(0, 10).map(async (im) => ({ im, img: await fetchImage(im.small, trace) })))
   const usable = loaded.filter((x) => x.img)
+  trace.push('theme: ' + leads.length + ' articles, ' + lists.map((l) => l.length).join('+') + ' fichiers, ' + images.length + ' retenus, ' + usable.length + ' charges')
   if (!usable.length) { trace.push('theme: aucune image'); return null }
   const pick = await chooseShot(story, usable.map(({ im, img }) => ({ ...img!, note: 'Wikipedia article "' + im.topic + '", file "' + im.file + '"' + (im.date ? ', dated ' + im.date : '') + (im.credit ? '' : ', no credit needed') })))
   if (pick === null || pick < 0) { trace.push('theme: ' + usable.length + ' images, aucune retenue'); return null }
   const { im, img } = usable[pick]
-  const full = await fetchImage(im.url) || img!
+  const full = await fetchImage(im.url, trace) || img!
   trace.push('theme: ' + im.file)
   return { url: im.url, ...full, page: '', credit: im.credit }
 }
