@@ -1124,6 +1124,7 @@ Deno.serve(async (req) => {
         `20h45 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `21h40 — 🌍 World Roost · Nuit\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
+        `<b>🧵 Threads</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
