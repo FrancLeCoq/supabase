@@ -2,7 +2,7 @@
 //  _shared/facebook.ts — publication sur la page Facebook (en francais).
 // ================================================================
 import { stripTags } from './ai.ts'
-import { loadAccount, meta, photoLink, saveAccount } from './social.ts'
+import { isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
 const API = 'https://graph.facebook.com/v26.0/'
 export interface Page { token: string; id: string; name: string }
@@ -36,9 +36,14 @@ export async function publishPage(html: string, fileId = ''): Promise<{ link: st
   const page = await facebookPage()
   if (!page) return { link: '', error: 'page non reliée', connected: false }
   const auth = { access_token: page.token }
+  if (isClip(fileId)) {
+    const v = await meta(API + page.id + '/videos', { file_url: await photoLink(fileId), description: facebookText(html, true), ...auth }, 'POST', 90000)
+    return v.data?.id ? { link: 'https://www.facebook.com/' + page.id + '/videos/' + v.data.id, error: '', connected: true }
+      : { link: '', error: v.expired ? 'jeton expiré, refais /facebook' : v.error, connected: true }
+  }
   let r = fileId ? await meta(API + page.id + '/photos', { url: await photoLink(fileId), caption: facebookText(html, true), ...auth }, 'POST') : null
   // Texte seul uniquement si Meta a REFUSE la photo (sans reponse, elle a pu partir).
-  if (!r || (!r.data && !r.expired && r.error !== 'Meta ne répond pas')) {
+  if (!r || (html && !r.data && !r.expired && r.error !== 'Meta ne répond pas')) {
     if (r) console.error('facebook: photo refusee, texte seul', r.error)
     r = await meta(API + page.id + '/feed', { message: facebookText(html, false), ...auth }, 'POST')
   }

@@ -4,7 +4,7 @@
 //  traitement de la photo avant de publier.
 // ================================================================
 import { stripTags } from './ai.ts'
-import { loadAccount, meta, photoLink, saveAccount } from './social.ts'
+import { isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
 const API = 'https://graph.threads.net/'
 const MAX = 500
@@ -69,11 +69,11 @@ export function threadsText(html: string, photo: boolean): string {
 }
 
 // -- Publication ------------------------------------------------
-async function container(a: Account, text: string, image: string): Promise<{ id: string; error: string; expired: boolean }> {
-  const r = await call('v1.0/' + a.id + '/threads', { media_type: image ? 'IMAGE' : 'TEXT', text, ...(image ? { image_url: image } : {}), access_token: a.token }, 'POST')
+async function container(a: Account, text: string, media: string, video = false): Promise<{ id: string; error: string; expired: boolean }> {
+  const r = await call('v1.0/' + a.id + '/threads', { media_type: video ? 'VIDEO' : media ? 'IMAGE' : 'TEXT', ...(text ? { text } : {}), ...(media ? { [video ? 'video_url' : 'image_url']: media } : {}), access_token: a.token }, 'POST')
   if (!r.data?.id) return { id: '', error: r.error, expired: r.expired }
   const id = String(r.data.id)
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < (video ? 23 : 15); i++) {
     await new Promise((ok) => setTimeout(ok, i ? 5000 : 3000))
     const s = await call('v1.0/' + id, { fields: 'status,error_message', access_token: a.token })
     const status = String(s.data?.status || '')
@@ -86,8 +86,9 @@ export async function publish(html: string, fileId = ''): Promise<{ link: string
   const saved = await account()
   if (!saved) return { link: '', error: 'compte non relié', connected: false }
   const a = await renew(saved)
-  let c = await container(a, threadsText(html, !!fileId), fileId ? await photoLink(fileId) : '')
-  if (!c.id && fileId && !c.expired) {
+  const clip = isClip(fileId)
+  let c = await container(a, threadsText(html, !!fileId), fileId ? await photoLink(fileId) : '', clip)
+  if (!c.id && fileId && !clip && html && !c.expired) {
     console.error('threads: photo refusee, texte seul', c.error)
     c = await container(a, threadsText(html, false), '')
   }

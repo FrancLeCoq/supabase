@@ -11,10 +11,10 @@ import { db } from './publish.ts'
 export type Network = 'threads' | 'facebook' | 'buffer'
 export interface Reply { data: any; error: string; expired: boolean }
 
-export async function meta(url: string, params: Record<string, string>, method = 'GET'): Promise<Reply> {
+export async function meta(url: string, params: Record<string, string>, method = 'GET', ms = 25000): Promise<Reply> {
   try {
     const q = new URLSearchParams(params)
-    const res = method === 'GET' ? await tfetch(url + '?' + q, {}, 25000) : await tfetch(url, { method, body: q }, 25000)
+    const res = method === 'GET' ? await tfetch(url + '?' + q, {}, ms) : await tfetch(url, { method, body: q }, ms)
     const data = await res.json().catch(() => null)
     if (res.ok && data) return { data, error: '', expired: false }
     const e = data?.error || {}
@@ -29,7 +29,9 @@ export async function loadAccount(name: Network): Promise<any> {
 }
 export const saveAccount = async (name: Network, a: unknown) => !!await db('rpc/save_social_account', { method: 'POST', body: JSON.stringify({ p_name: name, p_account: a }) })
 
-// asked : demande par le owner (bouton, /humour) -> immediat, il recoit le resultat.
+// fileId : photo Telegram, ou "video:ID" / "animation:ID" (GIF, envoye comme une video).
+export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
+// asked : demande par le owner (bouton, /post) -> immediat, il recoit le resultat.
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
 export async function queuePost(fn: Network, text: string, fileId = '', asked = false): Promise<boolean> {
   const body = { text, fileId, asked }
@@ -44,7 +46,7 @@ export async function queueNews(home: string, fr: string, fileId: string, x = ho
   await queuePost('buffer', x, fileId)
   await queuePost('facebook', fr, fileId)
 }
-// Demande du owner (Breaking news perso, /humour) : part tout de suite sur chaque
+// Demande du owner (Breaking news perso, /post) : part tout de suite sur chaque
 // reseau relie. Rend la phrase a ajouter a la confirmation.
 export async function publishEverywhere(home: string, fr: string, fileId: string): Promise<string> {
   const nets: [Network, string, string][] = [['threads', 'Threads', home], ['buffer', 'X', home], ['facebook', 'Facebook', fr]]
@@ -62,6 +64,7 @@ export async function sign(value: string): Promise<string> {
   return [...mac].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
 export async function photoLink(fileId: string): Promise<string> {
-  const until = String(Date.now() + 3600000)
-  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/photo.jpg?' + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until) })
+  const until = String(Date.now() + 3600000), clip = isClip(fileId)
+  fileId = fileId.replace(/^\w+:/, '')
+  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/' + (clip ? 'video.mp4?' : 'photo.jpg?') + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until) })
 }

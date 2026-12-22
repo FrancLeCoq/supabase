@@ -3,7 +3,7 @@
 //
 //  Le NAS choisit et telecharge la photo (Reddit bloque Supabase), puis
 //  l'envoie ici. L'IA ecrit un message different a chaque fois, EN + FR.
-//  Boutons : lien direct vers le Golden Rooster + traduction FR.
+//  Boutons : acces au Golden Rooster par le bot + traduction FR.
 //
 //  POST ?time=14:20|21:40[&test=1], corps = la photo.
 //  Securite : x-nas-time + x-nas-sign (HMAC du token du bot, que le NAS a
@@ -15,7 +15,7 @@ import { db, logTopic, markSent, OWNER_ID, type Photo, postI18n, recentTopics } 
 
 const NL = String.fromCharCode(10)
 const THREAD = 1488
-const LINK = 'https://t.me/c/3962771717/1'   // Golden Rooster, General
+const LINK = 'https://t.me/FrancisLeCoqBot?start=spicy'   // parcours d'acces au Golden Rooster
 const LOG = 'hot_wings'
 const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
 

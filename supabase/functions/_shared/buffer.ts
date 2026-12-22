@@ -3,7 +3,7 @@
 //  Compte X gratuit : 280 caracteres. Au-dela, l'IA ecrit une version courte.
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'
-import { loadAccount, photoLink, saveAccount } from './social.ts'
+import { isClip, loadAccount, photoLink, saveAccount } from './social.ts'
 
 const X_MAX = 280
 export interface XAccount { token: string; id: string; org: string; name: string }
@@ -98,18 +98,20 @@ export async function publishX(html: string, fileId = ''): Promise<{ link: strin
   const acc = await xAccount()
   if (!acc) return out('', 'compte X non relié', false)
   const p = await xPost(html, !!fileId)
-  if (!p.text) return out('', 'version courte impossible cette fois')
+  if (!p.text && html) return out('', 'version courte impossible cette fois')
   let assets: any[] = []
+  const clip = isClip(fileId), name = clip ? 'video.mp4' : 'photo.jpg'
   if (p.photo) {
-    const up = await call('https://uploads.buffer.com/uploads/url', acc.token, { url: await photoLink(fileId), metadata: { title: 'photo.jpg', filename: 'photo.jpg', organizationId: acc.org } }, { Prefer: 'wait=30' })
+    const up = await call('https://uploads.buffer.com/uploads/url', acc.token, { url: await photoLink(fileId), metadata: { title: name, filename: name, organizationId: acc.org } }, { Prefer: 'wait=30' })
     const id = up.data?.id || up.data?.asset?.id || up.data?.data?.id
-    if (id) assets = [{ image: { id } }]
+    if (id) assets = [{ [clip ? 'video' : 'image']: { id } }]
+    else if (clip || !html) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer' + (up.error ? ' (' + up.error + ')' : ''))
     else console.error('buffer: photo refusee, texte seul', up.error || JSON.stringify(up.data).slice(0, 300))
   }
   const create = (list: any[]) => gql(acc.token, CREATE, { input: { channelId: acc.id, text: list.length ? p.text : p.bare, assets: list, mode: 'shareNow', schedulingType: 'automatic' } })
   let r = await create(assets)
   // Nouvel essai sans photo seulement si Buffer a REFUSE (sans reponse, c'est peut-etre parti).
-  if (assets.length && !r.lost && !r.data?.createPost?.post) { console.error('buffer: avec photo', r.error || r.data?.createPost?.message); r = await create([]) }
+  if (assets.length && !clip && html && !r.lost && !r.data?.createPost?.post) { console.error('buffer: avec photo', r.error || r.data?.createPost?.message); r = await create([]) }
   const id = r.data?.createPost?.post?.id
   if (!id) return out('', r.error || r.data?.createPost?.message || 'refus sans explication')
   for (let i = 0; i < 4; i++) {

@@ -62,10 +62,16 @@ export async function tg(token: string, method: string, body: Record<string, any
   }
 }
 export interface Sent { id: number; fileId: string }
+// photo.url accepte aussi "video:ID" et "animation:ID" (video ou GIF deja chez Telegram).
 // extra : champs Telegram en plus (message_thread_id, reply_markup, parse_mode).
 export async function sendPhoto(token: string, chatId: number, photo: Photo, caption: string, extra: Record<string, any> = {}): Promise<Sent> {
   if (!photo) return { id: 0, fileId: '' }
   let r: any
+  const clip = 'url' in photo ? photo.url.match(/^(video|animation):(.+)$/) : null
+  if (clip) {
+    r = await tg(token, clip[1] === 'video' ? 'sendVideo' : 'sendAnimation', { chat_id: chatId, [clip[1]]: clip[2], ...(caption ? { caption } : {}), ...extra })
+    return { id: Number(r?.message_id) || 0, fileId: r ? clip[0] : '' }
+  }
   if ('bytes' in photo) {
     const form = new FormData()
     form.append('chat_id', String(chatId))
@@ -84,7 +90,8 @@ const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
 export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number; rows?: any[][]; protect?: boolean; photoOnly?: boolean }): Promise<Sent> {
   const chatId = o.chatId ?? COOP_CHAT_ID, home = o.home || 'en', html = o.html !== false
   const text = home === 'fr' ? o.fr : o.en
-  const extra: Record<string, any> = { reply_markup: { inline_keyboard: [...(o.rows || []), langRow(home)] } }
+  const rows = [...(o.rows || []), ...(text ? [langRow(home)] : [])]   // sans texte, rien a traduire
+  const extra: Record<string, any> = rows.length ? { reply_markup: { inline_keyboard: rows } } : {}
   if (o.protect) extra.protect_content = true
   if (html) extra.parse_mode = 'HTML'
   if (o.threadId) extra.message_thread_id = o.threadId
@@ -93,7 +100,7 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   let { id, fileId } = (o.photo && fits) ? await sendPhoto(token, chatId, o.photo, text, extra) : { id: 0, fileId: '' }
   if (!id && o.photoOnly) return { id: 0, fileId: '' }   // jamais de texte sans la photo
   if (!id) { fileId = ''; o = { ...o, en: noCredit(o.en), fr: noCredit(o.fr) }; id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text: noCredit(text), disable_web_page_preview: true, ...extra }))?.message_id) || 0 }
-  if (id) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
+  if (id && text) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
   return { id, fileId }
 }
 

@@ -1,6 +1,6 @@
 // ================================================================
 //  buffer — publie une actu sur X, par Buffer (raccourcie a 280 caracteres).
-//  POST (x-cron-secret) { text, fileId?, asked? } ; dryRun: true -> texte seul.
+//  POST (x-cron-secret) { text?, fileId?, asked? } ; dryRun: true -> texte seul.
 // ================================================================
 import { stripTags } from '../_shared/ai.ts'
 import { publishX, xPost } from '../_shared/buffer.ts'
@@ -13,7 +13,7 @@ Deno.serve(async (req: Request) => {
   let body: any = {}
   try { body = await req.json() } catch { /* corps invalide */ }
   const text = String(body?.text || '').trim(), fileId = String(body?.fileId || '')
-  if (!text) return new Response('bad request', { status: 400 })
+  if (!text && !fileId) return new Response('bad request', { status: 400 })
   if (body?.dryRun === true) return Response.json(await xPost(text, !!fileId))
   ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
     const r = await publishX(text, fileId)
