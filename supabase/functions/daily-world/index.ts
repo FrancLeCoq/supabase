@@ -17,7 +17,7 @@
 // ================================================================
 import { esc, formatCall, stripTags } from '../_shared/ai.ts'
 import { findStory } from '../_shared/news.ts'
-import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, type Topic } from '../_shared/publish.ts'
+import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, retryLater, type Topic } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 const WORLD_THREAD = 1489          // World Roost
@@ -132,8 +132,8 @@ Deno.serve(async (req: Request) => {
   const token = Deno.env.get('BOT_TOKEN')
   if (!Deno.env.get('GEMINI_API_KEY') || !token) return new Response('missing config', { status: 500 })
 
-  let kind = '', dryRun = false
-  try { const body = await req.json(); kind = String(body?.kind || ''); dryRun = body?.dryRun === true } catch { /* corps invalide */ }
+  let kind = '', dryRun = false, retry = 0
+  try { const body = await req.json(); kind = String(body?.kind || ''); dryRun = body?.dryRun === true; retry = Number(body?.retry) || 0 } catch { /* corps invalide */ }
   const night = kind === 'wr_night'
   if (!night && !SLOTS[kind]) return new Response('unknown kind', { status: 400 })
   const generate = () => night ? generateNight() : generateNews(kind)
@@ -146,7 +146,7 @@ Deno.serve(async (req: Request) => {
   const bg = (async () => {
     try {
       const r = await generate()
-      if (!r.ok) { console.error('daily-world[' + kind + '] echec:', r.reason, r.trace.join(' / ')); return }
+      if (!r.ok) { console.error('daily-world[' + kind + '] echec:', r.reason, r.trace.join(' / ')); await retryLater('daily-world', { kind, retry }); return }
       const french = kind.startsWith('fr_')
       const id = await postI18n(token, { threadId: french ? FRENCH_COOP_THREAD : WORLD_THREAD, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }

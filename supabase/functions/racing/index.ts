@@ -201,7 +201,7 @@ Deno.serve(async (req: Request) => {
     const photo = draft?.photo
     return json({ command, error, trace, en: stripTags(draft?.en || ''), fr: stripTags(draft?.fr || ''), visual: draft?.visual, pngBytes: photo && 'bytes' in photo ? photo.bytes.length : 0 })
   }
-  const bg = (daily ? publishDailyRacingNews(token) : runCommand(token, command)).catch(async (e) => {
+  const bg = (daily ? publishDailyRacingNews(token, Number(body?.retry) || 0) : runCommand(token, command)).catch(async (e) => {
     console.error('racing bg exception', String(e))
     if (!daily) await dmOwner(token, '🏁 /' + command + ' : erreur inattendue, réessaie.')
   })

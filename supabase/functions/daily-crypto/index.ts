@@ -26,6 +26,7 @@
 
 import { formatCall, webSearch } from '../_shared/ai.ts'
 import { findStory } from '../_shared/news.ts'
+import { retryLater } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 
@@ -520,6 +521,7 @@ Deno.serve(async (req: Request) => {
 
   let kind: 'morning' | 'midday' | 'evening' | 'night' = 'morning'
   let dryRun = false
+  let retry = 0
   let ownerOnly = false   // n'envoie QUE la copie owner (pour X), sans poster dans les groupes
   try {
     const body = await req.json()
@@ -528,6 +530,7 @@ Deno.serve(async (req: Request) => {
     else if (body && body.kind === 'night') kind = 'night'
     else if (body && (body.kind === 'morning' || body.kind === 'gm')) kind = 'morning'
     if (body && body.dryRun === true) dryRun = true
+    retry = Number(body?.retry) || 0
     if (body && body.ownerOnly === true) ownerOnly = true
   } catch { /* corps vide -> morning */ }
 
@@ -545,7 +548,7 @@ Deno.serve(async (req: Request) => {
   const bg = (async () => {
     try {
       const result: any = await gen()
-      if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); return }
+      if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); await retryLater('daily-crypto', { kind, ownerOnly, retry }); return }
       // Toutes les rubriques (morning / midday / evening / night) = format
       // STRUCTURÉ HTML (EN + FR déjà construits, jamais de balise traduite).
       const structured = true

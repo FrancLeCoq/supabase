@@ -7,7 +7,7 @@
 // ================================================================
 import type { Picture } from '../_shared/article-image.ts'
 import { findStory } from '../_shared/news.ts'
-import { logTopic, markSent, postI18n, recentTopics } from '../_shared/publish.ts'
+import { logTopic, markSent, postI18n, recentTopics, retryLater } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 export const newsSlot = (isF1: boolean) => isF1 ? 'racing_f1_news' : 'racing_gp_news'
@@ -36,9 +36,9 @@ export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any'): Promise<Ra
   const { ok, reason, en, fr, logText, picture, trace } = s
   return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace }
 }
-export async function publishDailyRacingNews(token: string): Promise<void> {
+export async function publishDailyRacingNews(token: string, retry = 0): Promise<void> {
   const n = await makeRacingNews('any')
-  if (!n.ok) { console.error('racing-news 18h05:', n.reason, n.trace.join(' / ')); return }
+  if (!n.ok) { console.error('racing-news 18h05:', n.reason, n.trace.join(' / ')); await retryLater('racing', { action: 'daily_news', retry }); return }
   const id = await postI18n(token, { threadId: racingThread(n.isF1), photo: n.picture, en: n.en, fr: n.fr })
   if (!id) { console.error('racing-news 18h05: envoi Telegram refuse'); return }
   await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '')
