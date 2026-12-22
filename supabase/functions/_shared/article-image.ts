@@ -1,9 +1,10 @@
 // ================================================================
-//  _shared/article-image.ts — photo de l'article cite.
+//  _shared/article-image.ts — controle des sources d'une actu.
 //
-//  Google renvoie les pages utilisees pour la recherche. On ouvre ces
-//  pages, on lit leur image de partage (og:image) et on garde celle de la
-//  page dont le titre colle le mieux a l'actu redigee.
+//  On ouvre les pages citees par la recherche pour en tirer :
+//    1. la DATE reelle de publication : l'IA ressort parfois une vieille
+//       histoire en la redatant, une actu perimee est donc rejetee ;
+//    2. la PHOTO de partage (og:image) de l'article le plus proche du texte.
 //  RIEN n'est stocke : l'image reste en memoire puis part vers Telegram.
 // ================================================================
 import { type SearchResult, type Source, stripTags, tfetch, webSearch } from './ai.ts'
@@ -52,25 +53,33 @@ function jsonLdImage(html: string): string {
   const m = html.match(/"(?:image|thumbnailUrl)"\s*:\s*(?:\[\s*)?(?:\{[^{}]*?"url"\s*:\s*)?"(https:[^"]+)"/)
   return m ? m[1].replace(/\\\//g, '/') : ''
 }
-interface Candidate { page: string; title: string; image: string; score: number }
+// Date de publication (ms), 0 si inconnue. Wikipedia : date de creation de la
+// page, sans rapport avec l'actu -> ignoree.
+export function publishedAt(html: string, meta: Record<string, string>, url: string): number {
+  if (/wikipedia\.org/.test(url)) return 0
+  const raw = meta['article:published_time'] || meta['og:article:published_time'] || meta['datepublished'] || meta['date'] || meta['parsely-pub-date'] || (html.match(/"datePublished"\s*:\s*"([^"]+)"/) || [])[1] || ''
+  const t = Date.parse(raw)
+  if (t) return t
+  const u = url.match(/\/(20\d\d)[/-]?(0[1-9]|1[0-2])(?:[/-]?([0-2]\d|3[01]))?(?=[/_-])/)
+  return u ? Date.UTC(Number(u[1]), Number(u[2]) - 1, u[3] ? Number(u[3]) : 28) : 0
+}
+interface Candidate { page: string; image: string; score: number; published: number }
 async function inspect(src: Source, wanted: Set<string>, trace: string[]): Promise<Candidate | null> {
-  const no = (why: string) => { trace.push('image ' + src.title + ': ' + why); return null }
   try {
     const res = await tfetch(src.uri, { headers: { 'User-Agent': UA, Accept: 'text/html' }, redirect: 'follow' }, 9000)
-    if (!res.ok) { await res.body?.cancel(); return no('HTTP ' + res.status) }
+    if (!res.ok) { await res.body?.cancel(); trace.push(src.title + ': HTTP ' + res.status); return null }
     const html = await readHead(res)
     const meta = metaTags(html)
-    const raw = meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || jsonLdImage(html)
-    if (!raw) return no('pas de photo')
-    const image = new URL(raw, res.url).href
-    if (!image.startsWith('https://') || GENERIC.test(image.split('?')[0]) || /\.svg(\?|$)/i.test(image)) return no('logo ' + image.slice(-60))
-    const w = Number(meta['og:image:width'] || 0)
-    if (w && w < 400) return no('trop petite')
     const title = meta['og:title'] || decode((html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '')
-    const score = overlap(keywords(title + ' ' + (meta['og:description'] || '')), wanted)
-    trace.push('image ' + src.title + ': score ' + score)
-    return { page: res.url, title, image, score }
-  } catch (e) { return no(String(e).slice(0, 60)) }
+    const score = overlap(keywords(title + ' ' + (meta['og:description'] || meta['description'] || '')), wanted)
+    const published = publishedAt(html, meta, res.url)
+    const raw = meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || jsonLdImage(html)
+    let image = raw ? new URL(raw, res.url).href : ''
+    const w = Number(meta['og:image:width'] || 0)
+    if (!image.startsWith('https://') || GENERIC.test(image.split('?')[0]) || /\.svg(\?|$)/i.test(image) || (w && w < 400)) image = ''
+    trace.push(src.title + ': score ' + score + ', ' + (published ? new Date(published).toISOString().slice(0, 10) : 'sans date') + (image ? ', photo' : ''))
+    return { page: res.url, image, score, published }
+  } catch (e) { trace.push(src.title + ': ' + String(e).slice(0, 50)); return null }
 }
 async function download(c: Candidate): Promise<Picture | null> {
   try {
@@ -82,26 +91,29 @@ async function download(c: Candidate): Promise<Picture | null> {
     return { url: c.image, bytes, mime, page: c.page }
   } catch { return null }
 }
-// text = accroche + explication (EN + FR). null si aucune photo pertinente :
-// mieux vaut un post sans image qu'une image hors sujet.
-export async function findArticleImage(sources: Source[], text: string, trace: string[] = []): Promise<Picture | null> {
-  const wanted = keywords(text)
+async function survey(sources: Source[], wanted: Set<string>, trace: string[]): Promise<Candidate[]> {
   const seen = new Set<string>()
   const list = sources.filter((s) => s.uri.startsWith('https://') && !seen.has(s.uri) && seen.add(s.uri)).slice(0, 8)
-  if (!list.length) trace.push('image: aucune source renvoyee')
-  const found = (await Promise.all(list.map((s) => inspect(s, wanted, trace)))).filter((c): c is Candidate => !!c && c.score >= 3)
-  found.sort((a, b) => b.score - a.score)
-  for (const c of found.slice(0, 4)) { const pic = await download(c); if (pic) return pic }
-  return null
+  const found = await Promise.all(list.map((s) => inspect(s, wanted, trace)))
+  return found.filter((c): c is Candidate => !!c && c.score >= 3)   // 3 mots forts communs = meme sujet
 }
-
-// Photo pour une actu redigee : d'abord les sources de la recherche, sinon une
-// seconde recherche dediee aux articles qui parlent du meme sujet.
-export async function pictureFor(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }): Promise<Picture | null> {
-  const text = stripTags(news.en + ' ' + news.fr)
-  const first = await findArticleImage(found.sources, text, found.trace)
-  if (first) return first
-  const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and summarise each in one line: ' + news.item.head + ' ' + news.item.summary, 'scheduled', 0.2)
-  found.trace.push(...more.trace)
-  return await findArticleImage(more.sources, text, found.trace)
+const MAX_AGE = 5 * 86400000
+// Controle une actu redigee. outdated = tous les articles dates qui en parlent
+// ont plus de 5 jours. picture = photo d'un article recent, ou null : mieux vaut
+// un post sans image qu'une image hors sujet.
+export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }): Promise<{ outdated: boolean; picture: Picture | null }> {
+  const wanted = keywords(stripTags(news.en + ' ' + news.fr)), now = Date.now(), trace = found.trace
+  const recent = (c: Candidate) => c.published > now - MAX_AGE
+  let pages = await survey(found.sources, wanted, trace)
+  if (!pages.some((c) => c.image && recent(c))) {
+    // Sources insuffisantes : seconde recherche, dediee aux articles du sujet.
+    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + news.item.head + ' ' + news.item.summary, 'scheduled', 0.2)
+    trace.push('2e recherche', ...more.trace)
+    pages = pages.concat(await survey(more.sources, wanted, trace))
+  }
+  const dated = pages.filter((c) => c.published)
+  if (dated.length && !dated.some(recent)) return { outdated: true, picture: null }
+  const usable = pages.filter((c) => c.image && (!c.published || recent(c))).sort((a, b) => b.score - a.score)
+  for (const c of usable.slice(0, 4)) { const picture = await download(c); if (picture) return { outdated: false, picture } }
+  return { outdated: false, picture: null }
 }

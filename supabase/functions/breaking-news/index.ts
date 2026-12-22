@@ -10,7 +10,7 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { esc, formatCall, isNone, webSearch, writeNews } from '../_shared/ai.ts'
-import { pictureFor } from '../_shared/article-image.ts'
+import { checkSources } from '../_shared/article-image.ts'
 import { dmOwner, OWNER_ID, sendDraft, tg, xRow } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -70,7 +70,7 @@ async function prepare(category: string, subject: string) {
     (confirmed ? found.text : '(no online confirmation found)') + NL + "EDITOR'S TOPIC: " + subject,
     [confirmed ? '- Cover the editor\'s topic, using the verified facts.'
       : '- Nothing is confirmed online: HEAD must clearly say it is an unconfirmed rumour. Cite the source if the editor gives one. Add nothing else.'])
-  const picture = news && confirmed ? await pictureFor(found, news) : null
+  const picture = news && confirmed ? (await checkSources(found, news)).picture : null
   return { cat, news, picture, trace: found.trace }
 }
 async function run(token: string, category: string, subject: string): Promise<void> {

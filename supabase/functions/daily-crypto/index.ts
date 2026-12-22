@@ -24,7 +24,8 @@
 //  Sécurité : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
-import { formatCall, isNone, webSearch, writeNews } from '../_shared/ai.ts'
+import { formatCall, webSearch } from '../_shared/ai.ts'
+import { findStory } from '../_shared/news.ts'
 
 const NL = String.fromCharCode(10)
 
@@ -189,12 +190,9 @@ function searchPromptNews(coveredToday: string[]): string {
 // deja dans le bandeau image de la rubrique.
 async function generateNews(): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string }> {
   const covered = await fetchTodayTopics(36)   // anti-doublon sur 36h glissantes
-  const facts = await groundedSearch(searchPromptNews(covered))
-  if (isNone(facts)) return { ok: false, en: '', fr: '', logText: '', reason: 'recherche: aucune actu' }
-  const news = await writeNews('crypto news', facts, ['- Never say "moon", "pump", "buy" or "sell" as advice.'])
-  if (!news) return { ok: false, en: '', fr: '', logText: '', reason: 'redaction: structure vide' }
-  const { theme, head } = news.item
-  return { ok: true, en: news.en, fr: news.fr, logText: (theme ? theme + ' — ' : '') + head, reason: '' }
+  const s = await findStory({ mode: 'scheduled', topic: 'crypto news', covered, prompt: searchPromptNews, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
+  if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
+  return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason }
 }
 
 // == CRYPTO EVENING (laius marches + crypto, puis % en direct) ==
