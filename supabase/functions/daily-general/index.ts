@@ -17,43 +17,16 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
+import { formatCall } from '../_shared/ai.ts'
+
 const NL = String.fromCharCode(10)
-
-// Génération/mise en forme : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
-const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
-
-function geminiUrl(model: string): string {
-  const key = Deno.env.get('GEMINI_API_KEY') || ''
-  return 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + key
-}
 
 async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promise<Response> {
   return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
 }
 
-function extractText(data: any): string {
-  const cand = data && data.candidates ? data.candidates[0] : null
-  const parts = cand && cand.content && cand.content.parts ? cand.content.parts : []
-  return parts.map((p: any) => (p && p.text) ? p.text : '').join('').trim()
-}
-
-// Un appel de generation (temperature elevee pour varier chaque jour).
-async function generate(prompt: string): Promise<string> {
-  for (const model of FORMAT_MODELS) {
-    try {
-      const res = await tfetch(geminiUrl(model), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 1.0, maxOutputTokens: 2048 } }),
-      }, 20000)
-      if (res.status === 429) { console.warn('daily-general generate 429 ' + model); continue }
-      if (!res.ok) { console.error('daily-general generate HTTP', res.status, model); continue }
-      const out = extractText(await res.json())
-      if (out) return out
-    } catch (e) { console.error('daily-general generate exception', model, String(e)) }
-  }
-  return ''
-}
+// Redaction commune : 3.5 Flash-Lite, repli 3.1, 2 tours (temperature elevee pour varier).
+const generate = (prompt: string) => formatCall(prompt, 1.0)
 
 // -- Prompts par langue ----------------------------------------
 // Francis parle NORMALEMENT, comme une personne qui salue son groupe : pas de
@@ -177,8 +150,8 @@ Deno.serve(async (req: Request) => {
       const enText = en || fr, frText = fr || en
       // EN (défaut) -> The Chicken Coop (General), bouton 🇬🇧/🇫🇷 pré-enregistré.
       // Poulailler supprimé : plus d'envoi FR séparé (FR via le bouton du Coop).
-      if (enText) await postI18n(botToken, enChatId, 'en', enText, frText)
-      else console.error('daily-general[' + kind + '] EN/FR vides')
+      if (!enText) { console.error('daily-general[' + kind + '] EN/FR vides'); return }
+      await postI18n(botToken, enChatId, 'en', enText, frText)
       await markSent(kind === 'gn' ? 'franc-gn' : 'franc-gm-joke')
       console.log('daily-general[' + kind + '] poste')
     } catch (e) { console.error('daily-general[' + kind + '] bg exception', String(e)) }

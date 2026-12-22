@@ -5,8 +5,8 @@
 //  Les deux partagent le meme historique (daily_news_log) : une actu
 //  publiee ces 72 dernieres heures n'est jamais reprise.
 // ================================================================
-import { isNone, stripTags, webSearch, writeNews } from '../_shared/ai.ts'
-import { findArticleImage, keywords, overlap, type Picture } from '../_shared/article-image.ts'
+import { isNone, webSearch, writeNews } from '../_shared/ai.ts'
+import { keywords, overlap, type Picture, pictureFor } from '../_shared/article-image.ts'
 import { logTopic, markSent, postI18n, recentTopics } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -38,6 +38,7 @@ export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any'): Promise<Ra
   const fail = (reason: string): RacingNews => ({ ok: false, reason, isF1: sport !== 'MotoGP', en: '', fr: '', logText: '', picture: null, trace })
   for (let attempt = 0; attempt < 2; attempt++) {
     const found = await webSearch(prompt(sport, covered), sport === 'any' ? 'scheduled' : 'demand', 0.3)
+    const searchSteps = found.trace.length
     trace.push(...found.trace)
     if (isNone(found.text)) return fail('aucune actu trouvee')
     const tag = found.text.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)
@@ -47,7 +48,8 @@ export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any'): Promise<Ra
     if (!news) return fail('redaction impossible')
     const { theme, head, summary } = news.item
     if (covered.some((c) => sameStory(c, head))) { trace.push('doublon: ' + head); covered.push(head + ' ' + summary); continue }
-    const picture = await findArticleImage(found.sources, stripTags(news.en + ' ' + news.fr), trace)
+    const picture = await pictureFor(found, news)
+    trace.push(...found.trace.slice(searchSteps))
     return { ok: true, reason: '', isF1, en: news.en, fr: news.fr, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
   }
   return fail('seulement des actus deja publiees (72 h)')

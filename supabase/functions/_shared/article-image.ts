@@ -6,7 +6,7 @@
 //  page dont le titre colle le mieux a l'actu redigee.
 //  RIEN n'est stocke : l'image reste en memoire puis part vers Telegram.
 // ================================================================
-import { type Source, tfetch } from './ai.ts'
+import { type SearchResult, type Source, stripTags, tfetch, webSearch } from './ai.ts'
 
 export interface Picture { url: string; bytes: Uint8Array; mime: string; page: string }
 
@@ -43,10 +43,15 @@ export function metaTags(html: string): Record<string, string> {
 // Mots significatifs (4 lettres et +, sans accents) pour comparer deux textes.
 export function keywords(s: string): Set<string> {
   const flat = (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
-  return new Set((flat.match(/[a-z0-9]{4,}/g) || []))
+  return new Set((flat.match(/[a-z0-9]{4,}/g) || []).filter((w) => !/^\d+$/.test(w)))
 }
 export function overlap(a: Set<string>, b: Set<string>): number { let n = 0; for (const w of a) if (b.has(w)) n++; return n }
 
+// Repli : image declaree dans les donnees structurees de l'article.
+function jsonLdImage(html: string): string {
+  const m = html.match(/"(?:image|thumbnailUrl)"\s*:\s*(?:\[\s*)?(?:\{[^{}]*?"url"\s*:\s*)?"(https:[^"]+)"/)
+  return m ? m[1].replace(/\\\//g, '/') : ''
+}
 interface Candidate { page: string; title: string; image: string; score: number }
 async function inspect(src: Source, wanted: Set<string>, trace: string[]): Promise<Candidate | null> {
   const no = (why: string) => { trace.push('image ' + src.title + ': ' + why); return null }
@@ -55,7 +60,7 @@ async function inspect(src: Source, wanted: Set<string>, trace: string[]): Promi
     if (!res.ok) { await res.body?.cancel(); return no('HTTP ' + res.status) }
     const html = await readHead(res)
     const meta = metaTags(html)
-    const raw = meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || ''
+    const raw = meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || jsonLdImage(html)
     if (!raw) return no('pas de photo')
     const image = new URL(raw, res.url).href
     if (!image.startsWith('https://') || GENERIC.test(image.split('?')[0]) || /\.svg(\?|$)/i.test(image)) return no('logo ' + image.slice(-60))
@@ -84,8 +89,19 @@ export async function findArticleImage(sources: Source[], text: string, trace: s
   const seen = new Set<string>()
   const list = sources.filter((s) => s.uri.startsWith('https://') && !seen.has(s.uri) && seen.add(s.uri)).slice(0, 8)
   if (!list.length) trace.push('image: aucune source renvoyee')
-  const found = (await Promise.all(list.map((s) => inspect(s, wanted, trace)))).filter((c): c is Candidate => !!c && c.score >= 2)
+  const found = (await Promise.all(list.map((s) => inspect(s, wanted, trace)))).filter((c): c is Candidate => !!c && c.score >= 3)
   found.sort((a, b) => b.score - a.score)
   for (const c of found.slice(0, 4)) { const pic = await download(c); if (pic) return pic }
   return null
+}
+
+// Photo pour une actu redigee : d'abord les sources de la recherche, sinon une
+// seconde recherche dediee aux articles qui parlent du meme sujet.
+export async function pictureFor(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }): Promise<Picture | null> {
+  const text = stripTags(news.en + ' ' + news.fr)
+  const first = await findArticleImage(found.sources, text, found.trace)
+  if (first) return first
+  const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and summarise each in one line: ' + news.item.head + ' ' + news.item.summary, 'scheduled', 0.2)
+  found.trace.push(...more.trace)
+  return await findArticleImage(more.sources, text, found.trace)
 }
