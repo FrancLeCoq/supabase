@@ -1,0 +1,107 @@
+// ================================================================
+//  _shared/theme-photo.ts — choix de la photo d'une actu.
+//
+//    1. photo d'un article qui raconte l'actu (candidates deja trouvees) ;
+//    2. sinon photo de THEME libre de droits : Gemini 3.5 Flash-Lite propose
+//       des articles Wikipedia (lieu, institution, personne au coeur du sujet)
+//       et on prend leurs images hebergees par Wikimedia Commons ;
+//    3. sinon rien.
+//  A chaque etape le modele REGARDE les images et peut toutes les refuser.
+//  Rien n'est stocke. Une licence qui l'exige est creditee dans le message.
+// ================================================================
+import { esc, formatCall, isNone, stripTags, tfetch, visionCall } from './ai.ts'
+
+export interface Picture { url: string; bytes: Uint8Array; mime: string; page: string; credit?: string }
+export interface Shot { bytes: Uint8Array; mime: string; note: string }
+
+const NL = String.fromCharCode(10)
+const UA = { 'User-Agent': 'NewsImageBot/1.0' }
+const API = 'https://en.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&'
+
+// Numero (a partir de 0) de la meilleure image, -1 = aucune, null = modele muet.
+export async function chooseShot(story: string, shots: Shot[]): Promise<number | null> {
+  if (!shots.length) return -1
+  const out = await visionCall([
+    'You are the photo editor of a news channel. NEWS STORY:', '---', story, '---',
+    'Candidate pictures, in the order of the attached images:',
+    ...shots.map((s, i) => (i + 1) + '. ' + s.note),
+    'Pick the ONE picture that best illustrates this story: the event itself if possible, otherwise its place, institution, team or main person.',
+    'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; shows a person who is not central to the story; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a very old or poor quality photo.',
+    'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. If two are equally good, prefer the one marked "no credit needed".',
+    'Answer with the number only, or NONE if no picture is suitable.',
+  ].join(NL), shots)
+  if (!out) return null
+  const n = Number((out.match(/\d+/) || [])[0] || 0)
+  return n >= 1 && n <= shots.length ? n - 1 : -1
+}
+
+async function wiki(query: string): Promise<any[]> {
+  try {
+    const res = await tfetch(API + query, { headers: UA }, 8000)
+    const data = await res.json()
+    return data?.query?.pages || []
+  } catch (e) { console.error('wikipedia', String(e)); return [] }
+}
+const INFO = 'iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1280&iiextmetadatafilter=LicenseShortName%7CArtist%7CDateTimeOriginal'
+interface WikiImage { file: string; topic: string; url: string; small: string; credit: string; date: string }
+function readImage(p: any, topic: string, lead: boolean): WikiImage | null {
+  const i = p?.imageinfo?.[0], m = i?.extmetadata || {}, file = String(p?.title || '').replace(/^File:/, '')
+  // « shared » = Wikimedia Commons : uniquement des images libres.
+  if (!i || p.imagerepository !== 'shared' || !/^image\/(jpeg|png|svg\+xml)$/.test(i.mime)) return null
+  const ratio = i.width / i.height
+  if (ratio < 0.6 || ratio > 2.6) return null
+  if (!lead && (i.mime !== 'image/jpeg' || i.width < 900 || /logo|icon|map|signature|coat of arms|diagram|chart/i.test(file))) return null
+  const license = stripTags(String(m.LicenseShortName?.value || '')).trim()
+  if (!license) return null
+  const free = /public domain|cc0|no restrictions|^pd/i.test(license)
+  const artist = stripTags(String(m.Artist?.value || '')).replace(/\s+/g, ' ').trim().slice(0, 60) || 'Wikimedia Commons'
+  const url = String(i.thumburl || i.url)
+  return { file, topic, url, small: url.replace('/1280px-', '/330px-'), date: stripTags(String(m.DateTimeOriginal?.value || '')).slice(0, 30),
+    credit: free ? '' : '📷 <a href="' + esc(String(i.descriptionurl || '')) + '">' + esc(artist + ', ' + license) + '</a>' }
+}
+async function fetchImage(url: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
+  try {
+    const res = await tfetch(url, { headers: UA }, 10000)
+    const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(mime)) { await res.body?.cancel(); return null }
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    return bytes.length < 9 * 1024 * 1024 ? { bytes, mime } : null
+  } catch { return null }
+}
+
+export async function themePhoto(story: string, trace: string[]): Promise<Picture | null> {
+  const answer = await formatCall([
+    'Find pictures to illustrate this news story:', '---', story, '---',
+    'List 3 to 5 titles of EXISTING English Wikipedia articles whose photos would suit it, one per line, from the most specific to the most general.',
+    'Good subjects: the building or institution involved, the city or place, the team, company or object, the flag of the country or organisation. A person ONLY if the story is mainly about that person.',
+    'For a tragedy, attack, accident or disaster: only the neutral place, institution or flag. NEVER an article about another event.',
+    'Example for a UN story: Headquarters of the United Nations / Flag of the United Nations.',
+    'Output only the titles, nothing else.',
+  ].join(NL), 0.2)
+  const titles = isNone(answer) ? [] : answer.split(NL).map((l) => l.replace(/^[\s\d.*•-]+/, '').replace(/[|#<>[\]{}]/g, '').trim()).filter((l) => l && l.length < 90).slice(0, 5)
+  if (!titles.length) { trace.push('theme: aucun sujet'); return null }
+  trace.push('theme: ' + titles.join(' | '))
+
+  // Image principale de chaque article + quelques photos des trois premiers.
+  const [leads, ...lists] = await Promise.all([
+    wiki('redirects=1&prop=pageimages&piprop=name&pilicense=free&titles=' + titles.map(encodeURIComponent).join('%7C')),
+    ...titles.slice(0, 3).map((t) => wiki('redirects=1&generator=images&gimlimit=40&prop=imageinfo&' + INFO + '&titles=' + encodeURIComponent(t))),
+  ])
+  const files = leads.filter((p: any) => p.pageimage).map((p: any) => ({ file: String(p.pageimage), topic: String(p.title) }))
+  const infos = files.length ? await wiki('prop=imageinfo&' + INFO + '&titles=' + files.map((f) => encodeURIComponent('File:' + f.file)).join('%7C')) : []
+  const norm = (s: string) => s.replace(/_/g, ' ').trim()
+  const images: WikiImage[] = []
+  const add = (x: WikiImage | null) => { if (x && !images.some((y) => norm(y.file) === norm(x.file))) images.push(x) }
+  for (const p of infos) add(readImage(p, files.find((f) => norm('File:' + f.file) === norm(String(p.title)))?.topic || '', true))
+  lists.forEach((list, k) => list.map((p: any) => readImage(p, titles[k], false)).filter(Boolean).slice(0, 3).forEach(add))
+
+  const loaded = await Promise.all(images.slice(0, 10).map(async (im) => ({ im, img: await fetchImage(im.small) })))
+  const usable = loaded.filter((x) => x.img)
+  if (!usable.length) { trace.push('theme: aucune image'); return null }
+  const pick = await chooseShot(story, usable.map(({ im, img }) => ({ ...img!, note: 'Wikipedia article "' + im.topic + '", file "' + im.file + '"' + (im.date ? ', dated ' + im.date : '') + (im.credit ? '' : ', no credit needed') })))
+  if (pick === null || pick < 0) { trace.push('theme: ' + usable.length + ' images, aucune retenue'); return null }
+  const { im, img } = usable[pick]
+  const full = await fetchImage(im.url) || img!
+  trace.push('theme: ' + im.file)
+  return { url: im.url, ...full, page: '', credit: im.credit }
+}

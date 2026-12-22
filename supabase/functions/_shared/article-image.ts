@@ -4,14 +4,16 @@
 //  On ouvre les pages citees par la recherche pour en tirer :
 //    1. la DATE reelle de publication : l'IA ressort parfois une vieille
 //       histoire en la redatant, une actu perimee est donc rejetee ;
-//    2. la PHOTO de partage (og:image) de l'article le plus proche du texte.
+//    2. la PHOTO de partage (og:image) de l'article le plus proche du texte,
+//       avec repli sur une photo de theme (theme-photo.ts).
 //  RIEN n'est stocke : l'image reste en memoire puis part vers Telegram.
 // ================================================================
 import { type SearchResult, type Source, stripTags, tfetch, webSearch } from './ai.ts'
 
-export interface Picture { url: string; bytes: Uint8Array; mime: string; page: string }
+import { chooseShot, type Picture, themePhoto } from './theme-photo.ts'
+export type { Picture }
 
-const UA = 'Mozilla/5.0 (compatible; FrancisNewsBot/1.0; link preview)'
+const UA = 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)'
 const MAX_BYTES = 9 * 1024 * 1024          // limite Telegram : 10 Mo
 const GENERIC = /(logo|favicon|placeholder|default[-_.]|fallback|sprite|avatar|blank\.|og[-_]?(image|default)\.(png|jpe?g))/i
 
@@ -67,7 +69,14 @@ interface Candidate { page: string; image: string; score: number; published: num
 async function inspect(src: Source, wanted: Set<string>, trace: string[]): Promise<Candidate | null> {
   try {
     const res = await tfetch(src.uri, { headers: { 'User-Agent': UA, Accept: 'text/html' }, redirect: 'follow' }, 9000)
-    if (!res.ok) { await res.body?.cancel(); trace.push(src.title + ': HTTP ' + res.status); return null }
+    if (!res.ok) {
+      // Page refusee aux robots : son adresse contient souvent le titre et la
+      // date, assez pour confirmer que l'article existe.
+      await res.body?.cancel()
+      const score = overlap(keywords(decodeURIComponent(new URL(res.url).pathname)), wanted)
+      trace.push(src.title + ': HTTP ' + res.status + ', score adresse ' + score)
+      return { page: res.url, image: '', score, published: publishedAt('', {}, res.url) }
+    }
     const html = await readHead(res)
     const meta = metaTags(html)
     const title = meta['og:title'] || decode((html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '')
@@ -98,23 +107,32 @@ async function survey(sources: Source[], wanted: Set<string>, trace: string[]): 
   return found.filter((c): c is Candidate => !!c && c.score >= 3)   // 3 mots forts communs = meme sujet
 }
 const MAX_AGE = 5 * 86400000
-// Controle une actu redigee. outdated = tous les articles dates qui en parlent
-// ont plus de 5 jours. picture = photo d'un article recent, ou null : mieux vaut
-// un post sans image qu'une image hors sujet.
-export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000): Promise<{ outdated: boolean; picture: Picture | null }> {
+export interface Check { outdated: boolean; verified: boolean; picture: Picture | null }
+// Controle une actu redigee puis choisit sa photo.
+//   outdated = tous les articles dates qui en parlent ont plus de 5 jours ;
+//   verified = au moins un article retrouve raconte bien cette actu.
+export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000, wantPhoto = true): Promise<Check> {
   const wanted = keywords(stripTags(news.en + ' ' + news.fr)), now = Date.now(), trace = found.trace
   const recent = (c: Candidate) => c.published > now - MAX_AGE
+  const story = news.item.head + '\n' + news.item.summary
   let pages = await survey(found.sources, wanted, trace)
-  const budget = Math.min(leftMs - 25000, 75000)   // garde de quoi lire les pages ensuite
-  if (!pages.some((c) => c.image && recent(c)) && budget > 25000) {
+  const budget = Math.min(leftMs - 55000, 60000)   // garde de quoi choisir la photo ensuite
+  if ((!pages.length || (wantPhoto && !pages.some((c) => c.image && recent(c)))) && budget > 25000) {
     // Sources insuffisantes : seconde recherche, dediee aux articles du sujet.
-    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + news.item.head + ' ' + news.item.summary, 'demand', 0.2, budget)
+    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + story, 'demand', 0.2, budget)
     trace.push('2e recherche', ...more.trace)
     pages = pages.concat(await survey(more.sources, wanted, trace))
   }
-  const dated = pages.filter((c) => c.published)
-  if (dated.length && !dated.some(recent)) return { outdated: true, picture: null }
-  const usable = pages.filter((c) => c.image && (!c.published || recent(c))).sort((a, b) => b.score - a.score)
-  for (const c of usable.slice(0, 4)) { const picture = await download(c); if (picture) return { outdated: false, picture } }
-  return { outdated: false, picture: null }
+  const dated = pages.filter((c) => c.published), verified = pages.length > 0
+  if (dated.length && !dated.some(recent)) return { outdated: true, verified, picture: null }
+  if (!wantPhoto) return { outdated: false, verified, picture: null }
+  // Photos d'articles : le modele les regarde et ecarte logos et hors-sujet.
+  const usable = pages.filter((c) => c.image && (!c.published || recent(c))).sort((a, b) => b.score - a.score).slice(0, 3)
+  const shots = (await Promise.all(usable.map(download))).filter((p): p is Picture => !!p && p.bytes.length < 5 * 1024 * 1024)
+  if (shots.length) {
+    const pick = await chooseShot(story, shots.map((p) => ({ bytes: p.bytes, mime: p.mime, note: 'picture of the press article ' + new URL(p.page).hostname })))
+    if (pick === null || pick >= 0) { trace.push('photo article'); return { outdated: false, verified, picture: shots[pick || 0] } }
+    trace.push('photos article refusees')
+  }
+  return { outdated: false, verified, picture: await themePhoto(story, trace) }
 }

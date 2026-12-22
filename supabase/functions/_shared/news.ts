@@ -4,6 +4,7 @@
 // ================================================================
 import { isNone, type NewsItem, type SearchMode, type SearchResult, tfetch, webSearch, writeNews } from './ai.ts'
 import { checkSources, keywords, overlap, type Picture } from './article-image.ts'
+import { db } from './publish.ts'
 
 const NL = String.fromCharCode(10)
 // Meme histoire si l'essentiel des mots forts des deux titres coincide.
@@ -15,7 +16,7 @@ export function sameStory(a: string, b: string): boolean {
 // Une fonction Supabase est coupee a 150 s, alors que Gemma peut etre sature ou
 // reflechir longtemps. Ce qui n'est pas fini est transmis (Carry) a une nouvelle
 // execution via retry-later : le resultat d'une recherche n'est jamais perdu.
-export interface Carry { retry: number; wide?: boolean; found?: SearchResult; rejected?: string[] }
+export interface Carry { retry: number; wide?: boolean; found?: SearchResult; rejected?: string[]; job?: number; unverified?: boolean }
 export interface Next { carry: Carry; waitMs: number }
 export const MAX_RETRY = 15
 const LIFE = 120000          // duree utile d'une execution
@@ -25,17 +26,33 @@ const LIFE = 120000          // duree utile d'une execution
 const BORN = Date.now()
 const left = () => LIFE - (Date.now() - BORN)
 const freshWait = () => Math.max(0, 80000 - (Date.now() - BORN))
-export const readCarry = (v: any): Carry => ({ retry: Number(v?.retry) || 0, wide: v?.wide === true, found: v?.found?.text ? v.found : undefined, rejected: Array.isArray(v?.rejected) ? v.rejected : [] })
+export const readCarry = (v: any): Carry => ({ retry: Number(v?.retry) || 0, wide: v?.wide === true, found: v?.found?.text ? v.found : undefined, job: Number(v?.job) || undefined, unverified: v?.unverified === true, rejected: Array.isArray(v?.rejected) ? v.rejected : [] })
+
+// -- Sauvegarde ------------------------------------------------
+// Une info trouvee est enregistree AUSSITOT (table news_jobs) : si l'execution
+// est coupee, un cron la reprend (resume_stale_news) sans refaire la recherche.
+export interface Job { fn: string; body: Record<string, unknown> }
+async function openJob(job: Job, carry: Carry): Promise<number | undefined> {
+  const res = await db('news_jobs', { method: 'POST', body: JSON.stringify({ fn: job.fn, body: job.body, carry }) }, 'return=representation')
+  return res ? Number((await res.json())?.[0]?.id) || undefined : undefined
+}
+// A appeler juste avant de publier. false = deja pris par une autre execution.
+export async function closeJob(id?: number): Promise<boolean> {
+  if (!id) return true
+  const res = await db('news_jobs?id=eq.' + id, { method: 'DELETE' }, 'return=representation')
+  return !res || (await res.json()).length > 0
+}
 
 // Recherche, ou suite d'une recherche deja faite. next = a poursuivre ailleurs.
-export async function searchStep(request: string, mode: SearchMode, carry: Carry): Promise<{ found?: SearchResult; next?: Next; trace: string[] }> {
+export async function searchStep(request: string, mode: SearchMode, carry: Carry, job?: Job): Promise<{ found?: SearchResult; next?: Next; job?: number; trace: string[] }> {
   if (left() < (carry.found ? 50000 : 80000)) return { next: { carry, waitMs: freshWait() || 5000 }, trace: ['execution deja entamee'] }
-  if (carry.found) return { found: carry.found, trace: [...carry.found.trace, '(relais)'] }
+  if (carry.found) return { found: carry.found, job: carry.job, trace: [...carry.found.trace, '(relais)'] }
   const found = await webSearch(request, mode, 0.3, left(), carry.retry)
   if (!found.text) return { next: { carry: { ...carry, retry: carry.retry + 1 }, waitMs: 60000 }, trace: found.trace }
+  if (job && !isNone(found.text)) carry = { ...carry, job: await openJob(job, { ...carry, found }) }
   // Recherche longue : la redaction et la photo repartent avec une duree neuve.
   if (left() < 70000) return { next: { carry: { ...carry, found }, waitMs: freshWait() }, trace: found.trace }
-  return { found, trace: found.trace }
+  return { found, job: carry.job, trace: found.trace }
 }
 // Programme la suite. false = plus de relance possible.
 export async function relay(fn: string, body: Record<string, unknown>, next?: Next): Promise<boolean> {
@@ -55,33 +72,37 @@ export async function relay(fn: string, body: Record<string, unknown>, next?: Ne
   return false
 }
 
-export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next }
-export async function findStory(o: { mode: SearchMode; topic: string; covered: string[]; prompt: (covered: string[]) => string; extra?: string[]; carry?: Carry }): Promise<Story> {
+export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean }
+export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMode; topic: string; covered: string[]; prompt: (covered: string[]) => string; extra?: string[]; carry?: Carry }): Promise<Story> {
   const start = o.carry || { retry: 0 }
   const trace: string[] = [], rejected: string[] = [...(start.rejected || [])]
-  let wide = start.wide === true
+  let wide = start.wide === true, unverified = start.unverified === true
   const fail = (reason: string, next?: Next): Story => ({ ok: false, reason, facts: '', en: '', fr: '', item: { theme: '', head: '', summary: '' }, logText: '', picture: null, trace, next })
-  const again = (): Next => ({ carry: { retry: start.retry + 1, rejected, wide }, waitMs: freshWait() })
+  const again = (): Next => ({ carry: { retry: start.retry + 1, rejected, wide, unverified }, waitMs: freshWait() })
   for (let attempt = 0; attempt < 3; attempt++) {
     // Nouvelle recherche apres un sujet ecarte : ici s'il reste du temps, sinon en relais.
     if (attempt > 0 && left() < 90000) return fail('sujet ecarte, nouvelle recherche', again())
     const ban = rejected.length ? NL + 'REJECTED — outdated or already covered, do NOT return these:' + NL + rejected.map((r) => '- ' + r).join(NL) : ''
     // Un modele trop prudent peut repondre « rien » : on elargit alors la periode.
     const hint = wide ? NL + 'A previous search gave up too early. Accept news from the LAST 48 HOURS and run several different queries: there is always real news to report.' : ''
-    const step = await searchStep(o.prompt(o.covered) + ban + hint, o.mode, { retry: start.retry, rejected, wide, found: attempt === 0 ? start.found : undefined })
+    const step = await searchStep(o.prompt(o.covered) + ban + hint, o.mode, { retry: start.retry, rejected, wide, unverified, found: attempt === 0 ? start.found : undefined, job: attempt === 0 ? start.job : undefined }, o.job)
     trace.push(...step.trace)
     const found = step.found
     if (!found) return fail(step.next?.waitMs ? 'recherche: modeles indisponibles' : 'recherche longue, suite en relais', step.next)
     if (isNone(found.text)) { trace.push('reponse NONE'); wide = true; continue }
     const news = await writeNews(o.topic, found.text, o.extra)
-    if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, rejected, wide, found }, waitMs: 60000 })
+    if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, rejected, wide, unverified, found, job: step.job }, waitMs: 60000 })
     const { theme, head } = news.item
-    if (o.covered.some((c) => sameStory(c, head))) { trace.push('DEJA PUBLIE: ' + head); rejected.push(head); continue }
+    if (o.covered.some((c) => sameStory(c, head))) { trace.push('DEJA PUBLIE: ' + head); rejected.push(head); await closeJob(step.job); continue }
     const before = found.trace.length
-    const { outdated, picture } = await checkSources(found, news, left())
+    const { outdated, verified, picture } = await checkSources(found, news, left(), o.photo !== false)
     trace.push(...found.trace.slice(before))
-    if (outdated) { trace.push('PERIME: ' + head); rejected.push(head); continue }
-    return { ok: true, reason: '', facts: found.text, en: news.en, fr: news.fr, item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
+    if (outdated) { trace.push('PERIME: ' + head); rejected.push(head); await closeJob(step.job); continue }
+    // Aucun article retrouve : on tente un autre sujet une fois, puis on laisse
+    // le owner trancher (review) plutot que de publier une info invérifiable.
+    if (!verified && !unverified && o.mode === 'scheduled') { trace.push('NON VERIFIE: ' + head); unverified = true; rejected.push(head); await closeJob(step.job); continue }
+    const credit = picture?.credit ? NL + NL + picture.credit : ''
+    return { ok: true, reason: '', facts: found.text, job: step.job, review: !verified, en: news.en + credit, fr: news.fr + credit, item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
   }
   return fail('aucune actu recente et inedite', again())
 }

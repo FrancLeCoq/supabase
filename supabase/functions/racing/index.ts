@@ -17,7 +17,7 @@
 import { formatCall, isNone, stripTags } from '../_shared/ai.ts'
 import { dmOwner, type Draft, sendDraft } from '../_shared/publish.ts'
 import { renderCalendar } from './calendar.ts'
-import { type Carry, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
+import { type Carry, closeJob, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { makeRacingNews, newsSlot, publishDailyRacingNews, racingThread } from './news.ts'
 import { isStandingLine, renderStandingsPng, type StKind } from './standings-image.ts'
 
@@ -128,7 +128,7 @@ function shortenTeams(s: string): string {
 
 // -- Coeur : prepare le brouillon d'une commande ---------------
 interface Prepared { draft: Draft | null; error: string; trace: string[]; next?: Next }
-async function prepare(command: string, carry: Carry): Promise<Prepared> {
+async function prepare(command: string, carry: Carry, dry = false): Promise<Prepared> {
   const isF1 = command.startsWith('f1')
   const sportShort = isF1 ? 'F1' : 'MotoGP'
   const sportEmoji = isF1 ? '🏎️' : '🏍️'
@@ -138,9 +138,10 @@ async function prepare(command: string, carry: Carry): Promise<Prepared> {
   const ko = (error: string, trace: string[] = [], next?: Next): Prepared => ({ draft: null, error, trace, next })
 
   if (type === 'news') {
-    const n = await makeRacingNews(isF1 ? 'F1' : 'MotoGP', carry)
+    const n = await makeRacingNews(isF1 ? 'F1' : 'MotoGP', carry, dry ? undefined : { fn: 'racing', body: { command } })
     if (!n.ok) return ko(n.reason, n.trace, n.next)
-    return { error: '', trace: n.trace, draft: { en: n.en, fr: n.fr, threadId, photo: n.picture, logSlot: newsSlot(isF1), logText: n.logText, label } }
+    if (!await closeJob(n.job)) return ko('deja traite', n.trace)
+    return { error: '', trace: n.trace, draft: { en: n.en, fr: n.fr, threadId, photo: n.picture, logSlot: newsSlot(isF1), logText: n.logText, label: label + (n.review ? ' — ⚠️ aucun article retrouvé' : '') } }
   }
   if (type === 'prog') {
     const { png, year, list } = await renderCalendar(isF1)
@@ -199,7 +200,7 @@ Deno.serve(async (req: Request) => {
   // Essai a blanc : genere tout, ne publie ni n'enregistre rien.
   if (body?.dryRun === true) {
     if (daily) { const { picture, ...n } = await makeRacingNews('any', readCarry(null)); return json({ ...n, image: picture?.url || '' }) }
-    const { draft, error, trace } = await prepare(command, readCarry(null))
+    const { draft, error, trace } = await prepare(command, readCarry(null), true)
     const photo = draft?.photo
     return json({ command, error, trace, en: stripTags(draft?.en || ''), fr: stripTags(draft?.fr || ''), visual: draft?.visual, pngBytes: photo && 'bytes' in photo ? photo.bytes.length : 0 })
   }

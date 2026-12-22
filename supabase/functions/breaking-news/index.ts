@@ -11,7 +11,7 @@
 // ================================================================
 import { esc, formatCall, isNone, type SearchResult, writeNews } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
-import { type Carry, readCarry, relay, searchStep } from '../_shared/news.ts'
+import { type Carry, closeJob, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { dmOwner, OWNER_ID, sendDraft, tg, xRow } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -70,10 +70,11 @@ async function prepare(category: string, subject: string, found: SearchResult) {
     [confirmed ? '- Cover the editor\'s topic, using the verified facts.'
       : '- Nothing is confirmed online: HEAD must clearly say it is an unconfirmed rumour. Cite the source if the editor gives one. Add nothing else.'])
   const picture = news && confirmed ? (await checkSources(found, news)).picture : null
+  if (news && picture?.credit) { news.en += NL + NL + picture.credit; news.fr += NL + NL + picture.credit }
   return { cat, news, picture, trace: found.trace }
 }
 async function run(token: string, category: string, subject: string, carry: Carry): Promise<void> {
-  const step = await searchStep(searchPrompt(CAT[category]?.topic || 'news', subject), 'demand', carry)
+  const step = await searchStep(searchPrompt(CAT[category]?.topic || 'news', subject), 'demand', carry, { fn: 'breaking-news', body: { category, subject } })
   if (!step.found) {
     console.log('breaking[' + category + ']', step.trace.join(' / '))
     const next = step.next
@@ -82,6 +83,7 @@ async function run(token: string, category: string, subject: string, carry: Carr
     } else await dmOwner(token, '🚨 Recherche indisponible pour le moment. Réessaie plus tard.')
     return
   }
+  if (!await closeJob(step.job)) return
   if (category === 'x') { await runX(token, subject, step.found.text); return }
   const { cat, news, picture, trace } = await prepare(category, subject, step.found)
   console.log('breaking[' + category + ']', trace.join(' / '))
