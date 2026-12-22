@@ -26,7 +26,7 @@ export async function chooseShot(story: string, shots: Shot[]): Promise<number |
     'Candidate pictures, in the order of the attached images:',
     ...shots.map((s, i) => (i + 1) + '. ' + s.note),
     'Pick the ONE picture that best illustrates this story: the event itself if possible, otherwise its place, institution, team or main person.',
-    'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; has as its subject (seen in the image or named in the file name) a person who is NOT named in the story, for example a former driver or a former leader; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a poor quality photo; shows a vintage or historic vehicle, building state or scene while the story is about today.',
+    'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; is a portrait of a person who is NOT named in the story; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a poor quality photo; shows a vintage or historic vehicle, building state or scene while the story is about today.',
     'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. For a team, car or company, prefer the most recent date. If two are equally good, prefer the one marked "no credit needed".',
     'Answer with the number only, or NONE if no picture is suitable.',
   ].join(NL), shots)
@@ -107,13 +107,15 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   // (ancien pilote, ancien dirigeant). Plus fiable a part qu'avec les images.
   const list = images.slice(0, 26)
   const named = list.length ? await formatCall([
-    'NEWS STORY:', '---', story, '---', 'Image files:', ...list.map((im, i) => (i + 1) + '. ' + im.file),
-    'Which of these file names contain the name of a person (first name, surname, or a driver\'s car labelled with the driver\'s name) who is NOT named in the news story?',
+    'Today is ' + new Date().toISOString().slice(0, 10) + '.', 'NEWS STORY:', '---', story, '---', 'Image files:', ...list.map((im, i) => (i + 1) + '. ' + im.file + (im.date ? ' (dated ' + im.date + ')' : '')),
+    'Which of these files must be excluded? Exclude a file if:',
+    '(a) its name contains the name of a person (first name, surname, or a driver\'s car labelled with the driver\'s name) who is NOT named in the news story. Only exception: the current car or bike of the very team the story is about, photographed this year or last year;',
+    '(b) it shows a vintage or historic vehicle, or a scene from another era, while the story is about today.',
     'Places, buildings, teams, companies and photographers do not count as persons.',
     'Answer ONLY with the numbers separated by commas, or NONE.',
   ].join(NL), 0) : ''
   const banned = new Set(isNone(named) ? [] : (named.match(/\d+/g) || []).map(Number))
-  if (banned.size) trace.push('theme: ecartes (autre personne) ' + [...banned].map((n) => list[n - 1]?.file).join(' | '))
+  if (banned.size) trace.push('theme: ecartes ' + [...banned].map((n) => list[n - 1]?.file).join(' | '))
   const kept = list.filter((_, i) => !banned.has(i + 1))
 
   const loaded = await Promise.all(kept.slice(0, 10).map(async (im) => ({ im, img: await fetchImage(im.small, trace) })))
