@@ -62,5 +62,5 @@ export async function sign(value: string): Promise<string> {
 }
 export async function photoLink(fileId: string): Promise<string> {
   const until = String(Date.now() + 3600000)
-  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads?' + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until) })
+  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/photo.jpg?' + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until) })
 }

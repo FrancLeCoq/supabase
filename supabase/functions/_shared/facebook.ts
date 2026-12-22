@@ -11,11 +11,16 @@ export const facebookPage = (): Promise<Page | null> => loadAccount('facebook')
 // Relie la page : jeton court + identifiants de l'application -> jeton long ->
 // jeton de la page. La cle secrete n'est pas gardee.
 export async function connectPage(token: string, appId: string, secret: string, want = ''): Promise<{ name: string; error: string }> {
-  const no = (error: string) => ({ name: '', error })
+  const no = (error: string) => { console.error('facebook: liaison refusee', error); return { name: '', error } }
   const long = await meta(API + 'oauth/access_token', { grant_type: 'fb_exchange_token', client_id: appId, client_secret: secret, fb_exchange_token: token })
   if (!long.data?.access_token) return no(long.error)
   const r = await meta(API + 'me/accounts', { fields: 'id,name,access_token', limit: '100', access_token: long.data.access_token })
-  if (!r.data) return no(r.error)
+  if (!r.data) {
+    // Jeton de Page donne directement au lieu d'un jeton utilisateur.
+    const me = /\(accounts\)/.test(r.error) ? await meta(API + 'me', { fields: 'id,name', access_token: long.data.access_token }) : null
+    if (!me?.data?.id) return no(r.error)
+    return await saveAccount('facebook', { token: long.data.access_token, id: String(me.data.id), name: me.data.name }) ? { name: me.data.name, error: '' } : no('enregistrement impossible')
+  }
   const pages = (r.data.data || []) as any[]
   const page = want ? pages.find((p) => p.id === want) : pages.length === 1 ? pages[0] : null
   if (!page) return no(pages.length ? 'plusieurs pages trouvées. Ajoute l\'identifiant de la bonne à la fin : ' + pages.map((p) => p.name + ' = ' + p.id).join(', ') : 'aucune page trouvée avec ce jeton')
