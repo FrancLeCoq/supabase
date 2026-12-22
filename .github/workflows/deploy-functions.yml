@@ -41,3 +41,12 @@ jobs:
         run: supabase functions deploy --project-ref mubqtnqulpyehkgubhnh --no-verify-jwt
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+
+      - name: Supprimer les fonctions retirées
+        # Liste des fonctions abandonnées ; déjà supprimée = ignorée.
+        run: |
+          for f in trump-news daily-fact-dyk dbg-models probe-tg; do
+            supabase functions delete "$f" --project-ref mubqtnqulpyehkgubhnh || true
+          done
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

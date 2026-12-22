@@ -18,7 +18,7 @@
 import { buildNews, esc, formatCall, stripTags } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Next, readCarry, relay } from '../_shared/news.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
-import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, sendDraft, type Topic } from '../_shared/publish.ts'
+import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, sendDraft, type Topic, withCredit } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 const WORLD_THREAD = 1489          // World Roost
@@ -74,7 +74,7 @@ function searchPromptWorld(directive: string, covered: string[]): string {
   ].join(NL)
 }
 
-interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: string; logText: string; reason: string; trace: string[]; next?: Next; job?: number; review?: boolean }
+interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: string; logText: string; reason: string; trace: string[]; next?: Next; job?: number; review?: boolean; credit?: string }
 const fail = (reason: string, trace: string[] = []): Post => ({ ok: false, en: '', fr: '', photo: null, imageUrl: '', logText: '', reason, trace })
 
 async function generateNews(slot: string, carry: Carry, dry: boolean): Promise<Post> {
@@ -83,7 +83,7 @@ async function generateNews(slot: string, carry: Carry, dry: boolean): Promise<P
   const covered = await recentTopics(slot.startsWith('fr_') ? 'like.fr_*' : 'like.wr_*', slot === 'wr_evening' ? 6 : 36)
   const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: covered.map((t) => t.summary), prompt: (c) => searchPromptWorld(SLOTS[slot].directive, c) })
   if (!s.ok) return { ...fail(s.reason, s.trace), next: s.next }
-  return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review }
+  return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review, credit: s.picture?.credit || '' }
 }
 
 // == RECAP DU JOUR (wr_night, sans recherche) ==================
@@ -122,8 +122,8 @@ async function generateNight(): Promise<Post> {
   const main = en || fr
   if (!main) return fail('recap: structure vide')
   // Photo : celle deja trouvee pour l'actu principale (simple lien, relu par Telegram).
-  const imageUrl = topics[main.num - 1]?.image_url || ''
-  return { ok: true, en: main.text, fr: (fr || main).text, photo: imageUrl ? { url: imageUrl } : null, imageUrl, logText: '', reason: '', trace: [] }
+  const top = topics[main.num - 1], imageUrl = top?.image_url || '', credit = imageUrl ? top?.image_credit || '' : ''
+  return { ok: true, en: withCredit(main.text, credit), fr: withCredit((fr || main).text, credit), photo: imageUrl ? { url: imageUrl } : null, imageUrl, logText: '', reason: '', trace: [] }
 }
 
 // -- Point d'entree --------------------------------------------
@@ -140,8 +140,8 @@ Deno.serve(async (req: Request) => {
   if (preview) {
     const trace: string[] = [], photo = await themePhoto(preview.en.join(NL), trace)
     const text = (t: string[]) => buildNews({ theme: '', head: t[0], summary: t[1] })
-    if (preview.send) await sendDraft(token, { en: text(preview.en), fr: text(preview.fr), threadId: preview.thread || WORLD_THREAD, photo, logSlot: '', label: 'essai photo' })
-    return new Response(JSON.stringify({ url: photo?.url, kb: Math.round((photo?.bytes.length || 0) / 1024), trace }, null, 2), { status: 200 })
+    if (preview.send) await sendDraft(token, { en: withCredit(text(preview.en), photo?.credit), fr: withCredit(text(preview.fr), photo?.credit), threadId: preview.thread || WORLD_THREAD, photo, logSlot: '', label: 'essai photo' })
+    return new Response(JSON.stringify({ url: photo?.url, credit: photo?.credit, kb: Math.round((photo?.bytes.length || 0) / 1024), trace }, null, 2), { status: 200 })
   }
   const night = kind === 'wr_night'
   if (!night && !SLOTS[kind]) return new Response('unknown kind', { status: 400 })
@@ -165,8 +165,8 @@ Deno.serve(async (req: Request) => {
       }
       const id = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }
-      if (night) await dmOwnerCopy(token, stripTags(r.en))   // copie pour X
-      else await logTopic(kind, r.logText, r.imageUrl)
+      if (night) await dmOwnerCopy(token, stripTags(r.en).replace(/\n\n📷[^\n]*$/, ''))   // copie pour X
+      else await logTopic(kind, r.logText, r.imageUrl, r.credit)
       await markSent(night ? 'world-night' : SLOTS[kind].job)
       console.log('daily-world[' + kind + '] poste, photo:', !!r.photo, r.trace.join(' / '))
     } catch (e) { console.error('daily-world[' + kind + '] exception:', String(e)) }

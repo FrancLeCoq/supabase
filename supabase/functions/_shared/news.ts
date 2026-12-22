@@ -4,7 +4,7 @@
 // ================================================================
 import { isNone, type NewsItem, type SearchMode, type SearchResult, tfetch, quickSearch, readLongSearch, startLongSearch, writeNews } from './ai.ts'
 import { checkSources, keywords, overlap, type Picture } from './article-image.ts'
-import { db } from './publish.ts'
+import { db, withCredit } from './publish.ts'
 
 const NL = String.fromCharCode(10)
 // Meme histoire si l'essentiel des mots forts des deux titres coincide.
@@ -122,7 +122,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
     // Recherche saturee : l'info est gardee, la verification est retentee plus tard.
     if (!verified && busy && strict) return fail('verification en attente', { carry: { retry: start.retry, rejected, wide, unverified, found, job: step.job, checks: checks + 1 }, waitMs: 60000 })
     if (!verified && !busy && !unverified && o.mode === 'scheduled') { trace.push('NON VERIFIE: ' + head); unverified = true; rejected.push(head); await closeJob(step.job); continue }
-    return { ok: true, reason: '', facts: found.text, job: step.job, review: !verified, en: news.en, fr: news.fr, item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
+    return { ok: true, reason: '', facts: found.text, job: step.job, review: !verified, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
   }
   return fail('aucune actu recente et inedite', again())
 }

@@ -46,7 +46,7 @@ export async function publishDailyRacingNews(token: string, carry: Carry): Promi
   }
   const id = await postI18n(token, { threadId: racingThread(n.isF1), photo: n.picture, en: n.en, fr: n.fr })
   if (!id) { console.error('racing-news 18h05: envoi Telegram refuse'); return }
-  await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '')
+  await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '', n.picture?.credit || '')
   await markSent('racing-news')
   console.log('racing-news 18h05 poste', n.isF1 ? 'F1' : 'MotoGP', n.trace.join(' / '))
 }

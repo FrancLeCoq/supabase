@@ -25,16 +25,16 @@ export async function db(path: string, init: RequestInit = {}, prefer = 'return=
 }
 const today = () => new Date().toISOString().slice(0, 10)
 
-export interface Topic { slot: string; summary: string; image_url: string | null }
+export interface Topic { slot: string; summary: string; image_url: string | null; image_credit?: string | null }
 // slotFilter = filtre PostgREST ("like.wr_*", "in.(a,b)"...). Sans hours : jour en cours.
 export async function recentTopics(slotFilter: string, hours?: number): Promise<Topic[]> {
   const since = hours ? 'created_at=gte.' + encodeURIComponent(new Date(Date.now() - hours * 3600000).toISOString()) : 'day=eq.' + today()
-  const res = await db('daily_news_log?' + since + '&slot=' + slotFilter + '&select=slot,summary,image_url&order=created_at')
+  const res = await db('daily_news_log?' + since + '&slot=' + slotFilter + '&select=slot,summary,image_url,image_credit&order=created_at')
   const rows = res ? await res.json() : []
   return (Array.isArray(rows) ? rows : []).filter((r: any) => r && r.summary)
 }
-export async function logTopic(slot: string, summary: string, imageUrl = ''): Promise<void> {
-  await db('daily_news_log', { method: 'POST', body: JSON.stringify({ day: today(), slot, summary: summary.slice(0, 600), image_url: imageUrl || null }) })
+export async function logTopic(slot: string, summary: string, imageUrl = '', credit = ''): Promise<void> {
+  await db('daily_news_log', { method: 'POST', body: JSON.stringify({ day: today(), slot, summary: summary.slice(0, 600), image_url: imageUrl || null, image_credit: credit || null }) })
 }
 // Marque l'ENVOI REEL pour le rapport quotidien.
 export async function markSent(jobKey: string): Promise<void> {
@@ -69,6 +69,9 @@ export async function sendPhoto(token: string, chatId: number, photo: Photo, cap
   const sizes = r?.photo || []
   return { id: Number(r?.message_id) || 0, fileId: String(sizes[sizes.length - 1]?.file_id || '') }
 }
+// Credit photo (derniere ligne) : retire quand le message part sans la photo.
+export const withCredit = (text: string, credit?: string) => credit ? text + '\n\n' + credit : text
+const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
 // Publie (photo + legende, sinon texte seul) et enregistre EN/FR pour la bascule.
 export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number }): Promise<number> {
   const chatId = o.chatId ?? COOP_CHAT_ID, home = o.home || 'en', html = o.html !== false
@@ -79,7 +82,7 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   // Legende Telegram : 1024 caracteres max, dans LES DEUX langues.
   const fits = Math.max(stripTags(o.en).length, stripTags(o.fr).length) <= 1024
   let id = (o.photo && fits) ? (await sendPhoto(token, chatId, o.photo, text, extra)).id : 0
-  if (!id) id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text, disable_web_page_preview: true, ...extra }))?.message_id) || 0
+  if (!id) { o = { ...o, en: noCredit(o.en), fr: noCredit(o.fr) }; id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text: noCredit(text), disable_web_page_preview: true, ...extra }))?.message_id) || 0 }
   if (id) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
   return id
 }
@@ -117,7 +120,7 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const kb: any[][] = []
   if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier avec image', callback_data: 'pd:img:' + id }])
   if (!sent.fileId || !d.visual) kb.push([{ text: '📝 Publier sans image', callback_data: 'pd:txt:' + id }])
-  kb.push(xRow(d.xText || stripTags(d.en)))
+  kb.push(xRow(d.xText || stripTags(noCredit(d.en))))
   kb.push([{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const note = (!d.visual && !sent.fileId) ? '\n\n<i>Pas de photo d\'article exploitable cette fois.</i>' : ''
