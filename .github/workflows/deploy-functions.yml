@@ -3,7 +3,7 @@
 # La CLI Supabase compile depuis le disque = déploiement fiable.
 #
 # Fonctions concernées (celles versionnées dans ce repo) :
-#   bot-handler, breaking-news, racing, nightly-cleanup, retry-later,
+#   bot-handler, breaking-news, racing, retry-later, ai-check,
 #   daily-crypto, daily-world, daily-hot, daily-general, daily-pump, daily-report...
 # (les autres fonctions non versionnées ici ne sont pas touchées.)
 #
@@ -45,7 +45,7 @@ jobs:
       - name: Supprimer les fonctions retirées
         # Liste des fonctions abandonnées ; déjà supprimée = ignorée.
         run: |
-          for f in trump-news daily-fact-dyk dbg-models probe-tg; do
+          for f in trump-news daily-fact-dyk dbg-models probe-tg nightly-cleanup; do
             supabase functions delete "$f" --project-ref mubqtnqulpyehkgubhnh || true
           done
         env:
