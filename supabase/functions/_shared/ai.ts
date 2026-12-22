@@ -11,10 +11,12 @@ const NL = String.fromCharCode(10)
 
 const FLASH_LITE = 'gemini-2.5-flash-lite'
 const GEMMA = 'gemma-4-26b-a4b-it'
+const GEMMA_BACKUP = 'gemma-4-31b-it'   // dernier recours : le 26B est parfois surcharge (503)
+export const QUICK_SEARCH = [FLASH_LITE]   // recherche secondaire : jamais Gemma (trop lent)
 export type SearchMode = 'scheduled' | 'demand'
 const SEARCH_MODELS: Record<SearchMode, string[]> = {
-  scheduled: [FLASH_LITE, GEMMA],
-  demand: [GEMMA, FLASH_LITE],
+  scheduled: [FLASH_LITE, GEMMA, GEMMA_BACKUP],
+  demand: [GEMMA, FLASH_LITE, GEMMA_BACKUP],
 }
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
@@ -39,21 +41,23 @@ export interface SearchResult { text: string; sources: Source[]; model: string; 
 // citees par Google (sert a retrouver la photo de l'article).
 // La date du jour est toujours rappelee : sans elle, « dernieres 24 h » peut
 // remonter de vieux articles.
-export async function webSearch(request: string, mode: SearchMode, temperature = 0.4): Promise<SearchResult> {
+export async function webSearch(request: string, mode: SearchMode, temperature = 0.4, models = SEARCH_MODELS[mode]): Promise<SearchResult> {
   const now = new Date()
   const prompt = 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable. Rely ONLY on the search results, never on memory, and NEVER change the date of an event to make it look recent.' + NL + NL + request
   const trace: string[] = []
-  for (const model of SEARCH_MODELS[mode]) {
+  for (const model of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const t0 = Date.now()
       try {
         const res = await tfetch(geminiUrl(model), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature } }),
-        }, model === GEMMA ? 65000 : 40000)
+        }, model === FLASH_LITE ? 30000 : 50000)
         if (!res.ok) {
-          trace.push(model + ' HTTP ' + res.status)
-          console.warn('webSearch', model, res.status, (await res.text()).slice(0, 160))
+          const err = await res.text()
+          const quota = (err.match(/"quotaId"\s*:\s*"([^"]+)"/) || [])[1] || '', limit = (err.match(/"quotaValue"\s*:\s*"?(\d+)/) || [])[1] || ''
+          trace.push(model + ' HTTP ' + res.status + (quota ? ' ' + quota + ' (' + limit + ')' : ''))
+          console.warn('webSearch', model, res.status, quota, limit, err.slice(0, 160))
           // 5xx rapide = surcharge passagere : un seul re-essai. 429 = quota : modele suivant.
           if (res.status >= 500 && attempt === 0 && Date.now() - t0 < 15000) { await sleep(2500); continue }
           break
@@ -124,10 +128,12 @@ export function stripTags(s: string): string { return (s || '').replace(/<[^>]+>
 export function buildNews(p: NewsItem): string {
   return ['🚨 ' + esc(p.head), esc(p.summary)].filter((x) => x && x !== '🚨 ').join(NL + NL)
 }
-// Redige EN puis FR (sequentiel : evite les 429 en rafale).
+// Redige l'EN d'apres les faits, puis le FR d'apres l'EN : les faits peuvent
+// contenir plusieurs sujets, les deux langues doivent raconter LE MEME.
 export async function writeNews(topic: string, facts: string, extra: string[] = []): Promise<{ en: string; fr: string; item: NewsItem } | null> {
   const enP = parseNews(await formatCall(newsPrompt(topic, facts, 'English', extra)))
-  const frP = parseNews(await formatCall(newsPrompt(topic, facts, 'French', extra)))
+  const frFacts = enP.head ? enP.head + NL + enP.summary : facts
+  const frP = parseNews(await formatCall(newsPrompt(topic, frFacts, 'French', [...extra, '- Keep exactly the same story and the same facts: this is the French version of the text above.'])))
   if (!enP.head && !frP.head) return null
   const item = enP.head ? enP : frP
   return { en: buildNews(item), fr: buildNews(frP.head ? frP : enP), item }
