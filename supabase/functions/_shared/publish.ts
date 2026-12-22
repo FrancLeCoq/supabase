@@ -118,6 +118,7 @@ export interface Draft {
   xText?: string; label: string
   textOnly?: boolean                      // message sans photo par nature (/x)
   everywhere?: boolean                    // publie aussi sur Threads, X et Facebook
+  banner?: boolean                        // affiche : sur Telegram seulement, les reseaux recoivent le texte
 }
 export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const html = d.html !== false
@@ -131,7 +132,7 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   if (!id) { await dmOwner(token, '⚠️ ' + d.label + ' : brouillon non enregistré, réessaie.'); return false }
   const kb: any[][] = []
   const all = d.everywhere ? 'a' : '', where = d.everywhere ? ' partout' : ''   // pd:aimg / pd:atxt = tous les canaux
-  if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + all + 'img:' + id }])
+  if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + (d.banner && all ? 'b' : all) + 'img:' + id }])
   if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '🌐 Publier' + where : '📝 Publier' + where + ' sans image', callback_data: 'pd:' + all + 'txt:' + id }])
   kb.push(xRow(d.xText || stripTags(noCredit(d.en))))
   kb.push([{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])

@@ -10,15 +10,14 @@
 //
 //  Rubriques (pg_cron, corps {"kind":"..."}) :
 //    wr_morning, wr_eco, wr_midday, wr_tech, wr_evening  -> World Roost (EN)
-//    wr_night                                            -> recap du jour
 //    fr_morning, fr_eu, fr_evening                       -> French Coop (FR)
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { buildNews, esc, formatCall, stripTags } from '../_shared/ai.ts'
+import { buildNews } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Next, readCarry, relay } from '../_shared/news.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
-import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, sendDraft, type Topic, withCredit } from '../_shared/publish.ts'
+import { logTopic, markSent, type Photo, postI18n, recentTopics, sendDraft, withCredit } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
 
 const NL = String.fromCharCode(10)
@@ -87,46 +86,6 @@ async function generateNews(slot: string, carry: Carry, dry: boolean): Promise<P
   return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review, credit: s.picture?.credit || '' }
 }
 
-// == RECAP DU JOUR (wr_night, sans recherche) ==================
-function dayReviewPrompt(lang: 'English' | 'French', topics: Topic[]): string {
-  return [
-    'You are a reliable news editor. Write the end-of-day news recap IN ' + lang.toUpperCase() + ' for a general audience, in plain, natural language.',
-    '', "Today's stories:",
-    topics.map((t, i) => (i + 1) + '. ' + t.summary).join(NL),
-    '',
-    'Output EXACTLY these two lines (nothing else):',
-    'TOP: <number of the biggest story> | <that story in ONE short sentence, no emoji>',
-    'BRIEF: <flag or emoji> <other story, one short clause> | <flag or emoji> <other story> | ...',
-    '',
-    'RULES:',
-    '- BRIEF = the OTHER stories only (2 to 5 items), separated by " | ". Name the country concerned.',
-    '- Use ONLY the stories above. NEVER invent. Neutral: no opinion, no commentary.',
-    '- Keep the markers TOP: and BRIEF: in English.',
-  ].join(NL)
-}
-function parseReview(s: string): { num: number; text: string } | null {
-  let num = 0, big = '', briefs: string[] = []
-  for (const raw of (s || '').split(NL)) {
-    const line = raw.trim()
-    const top = line.match(/^TOP\s*:\s*#?(\d+)\s*[|.:-]\s*(.+)$/i)
-    if (top) { num = Number(top[1]); big = top[2].trim() }
-    else if (/^BRIEF\s*:/i.test(line)) briefs = line.replace(/^BRIEF\s*:/i, '').split('|').map((x) => x.trim()).filter(Boolean)
-  }
-  if (!big) return null
-  return { num, text: '🚨 ' + esc(big) + (briefs.length ? NL + NL + briefs.map(esc).join(NL) : '') }
-}
-async function generateNight(): Promise<Post> {
-  const topics = await recentTopics('like.wr_*')
-  if (!topics.length) return fail('aucune actu du jour')
-  const en = parseReview(await formatCall(dayReviewPrompt('English', topics)))
-  const fr = parseReview(await formatCall(dayReviewPrompt('French', topics)))
-  const main = en || fr
-  if (!main) return fail('recap: structure vide')
-  // Photo : celle deja trouvee pour l'actu principale (simple lien, relu par Telegram).
-  const top = topics[main.num - 1], imageUrl = top?.image_url || '', credit = imageUrl ? top?.image_credit || '' : ''
-  return { ok: true, en: withCredit(main.text, credit), fr: withCredit((fr || main).text, credit), photo: imageUrl ? { url: imageUrl } : null, imageUrl, logText: '', reason: '', trace: [] }
-}
-
 // -- Point d'entree --------------------------------------------
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('CRON_SECRET')
@@ -144,9 +103,8 @@ Deno.serve(async (req: Request) => {
     if (preview.send) await sendDraft(token, { en: withCredit(text(preview.en), photo?.credit), fr: withCredit(text(preview.fr), photo?.credit), threadId: preview.thread || WORLD_THREAD, photo, logSlot: '', label: 'essai photo', everywhere: true })
     return new Response(JSON.stringify({ url: photo?.url, credit: photo?.credit, kb: Math.round((photo?.bytes.length || 0) / 1024), trace }, null, 2), { status: 200 })
   }
-  const night = kind === 'wr_night'
-  if (!night && !SLOTS[kind]) return new Response('unknown kind', { status: 400 })
-  const generate = () => night ? generateNight() : generateNews(kind, carry, dryRun)
+  if (!SLOTS[kind]) return new Response('unknown kind', { status: 400 })
+  const generate = () => generateNews(kind, carry, dryRun)
 
   if (dryRun) {
     const { photo: _photo, ...r } = await generate()
@@ -167,9 +125,8 @@ Deno.serve(async (req: Request) => {
       const { id, fileId } = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }
       await queueNews(french ? r.fr : r.en, r.fr, fileId)   // 5 a 40 min plus tard
-      if (night) await dmOwnerCopy(token, stripTags(r.en).replace(/\n\n📷[^\n]*$/, ''))   // copie pour X
-      else await logTopic(kind, r.logText, r.imageUrl, r.credit)
-      await markSent(night ? 'world-night' : SLOTS[kind].job)
+      await logTopic(kind, r.logText, r.imageUrl, r.credit)
+      await markSent(SLOTS[kind].job)
       console.log('daily-world[' + kind + '] poste, photo:', !!r.photo, r.trace.join(' / '))
     } catch (e) { console.error('daily-world[' + kind + '] exception:', String(e)) }
   })()

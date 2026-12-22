@@ -664,7 +664,7 @@ Deno.serve(async (req) => {
       }
 
       // ── Brouillons d'actu : publier avec / sans image, ou annuler (OWNER) ──
-      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:no:<id>  (table publish_drafts)
+      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:bimg:<id> (idem, affiche sur Telegram seulement) | pd:no:<id>  (table publish_drafts)
       if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
         const [, action, draftId] = cb.data.split(':')
@@ -685,7 +685,7 @@ Deno.serve(async (req) => {
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
           // d.html = false : textes bruts, a proteger car les reseaux lisent du HTML.
           const safe = (s: string) => d.html === false ? esc(s) : s
-          if (action.startsWith('a') || action === 'thr') more = await publishEverywhere(safe(d.home === 'fr' ? d.fr : d.en), safe(d.fr), fileId)
+          if (/^[ab]/.test(action) || action === 'thr') more = await publishEverywhere(safe(d.home === 'fr' ? d.fr : d.en), safe(d.fr), action === 'bimg' ? '' : fileId)
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
         const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
@@ -1162,13 +1162,12 @@ Deno.serve(async (req) => {
         `16h10 — 🌍 World Roost · Tech\n` +
         `17h05 — 🚀 Cocorico Pump\n` +
         `18h00 — 🌍 World Roost · Soir\n` +
-        `18h05 — 🏁 Actu F1 ou MotoGP\n` +
-        `18h55 — 🌆 Crypto Evening\n` +
-        `19h50 — 🇫🇷 Le Cocorico du Soir\n` +
-        `20h45 — 📸 Photo du soir Hot Wings (NAS)\n` +
-        `21h40 — 🌍 World Roost · Nuit\n` +
+        `18h55 — 🏁 Actu F1 ou MotoGP (sans redite sur 72h)\n` +
+        `19h50 — 🌆 Crypto Evening\n` +
+        `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
+        `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum\n\n` +
+        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1828,7 +1827,7 @@ Deno.serve(async (req) => {
         `👉 13:10 — Hot midday\n` +
         `👉 14:20 — Hot picture of the day\n` +
         `👉 20:10 — Hot evening\n` +
-        `👉 20:45 — Good evening picture`,
+        `👉 21:40 — Good evening picture`,
         [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Rooster Universe', url: MENU_DEEPLINK }]]
       ,
         `🌶️ <b>Hot Wings</b>\n\n` +
@@ -1838,7 +1837,7 @@ Deno.serve(async (req) => {
         `👉 13:10 — Hot du midi\n` +
         `👉 14:20 — Photo hot du jour\n` +
         `👉 20:10 — Hot du soir\n` +
-        `👉 20:45 — Photo de la soirée`,
+        `👉 21:40 — Photo de la soirée`,
         [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]]
       )
       await sendMessage(token, chatId, tr('✅ Hot Wings publié et épinglé dans les deux groupes.', '✅ Hot Wings posted and pinned in both groups.'))
@@ -1859,7 +1858,7 @@ Deno.serve(async (req) => {
         `👉 09:45 — 📉 Cocorico Dump\n` +
         `👉 12:30 — Midday\n` +
         `👉 17:05 — 🚀 Cocorico Pump\n` +
-        `👉 18:55 — Evening wrap`,
+        `👉 19:50 — Evening wrap`,
         [
           [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }],
           [{ text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }]
@@ -1872,7 +1871,7 @@ Deno.serve(async (req) => {
         `👉 09:45 — 📉 Cocorico Dump\n` +
         `👉 12:30 — Midi\n` +
         `👉 17:05 — 🚀 Cocorico Pump\n` +
-        `👉 18:55 — Récap du soir`,
+        `👉 19:50 — Récap du soir`,
         [
           [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }],
           [{ text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }]
@@ -1896,8 +1895,7 @@ Deno.serve(async (req) => {
         `👉 10:40 — Cocorico Eco\n` +
         `👉 13:25 — Midday news\n` +
         `👉 16:10 — Cocorico Tech\n` +
-        `👉 18:00 — The World Tonight\n` +
-        `👉 21:40 — The Day in Review`,
+        `👉 18:00 — The World Tonight`,
         [
           [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }],
           [{ text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }]
@@ -1910,8 +1908,7 @@ Deno.serve(async (req) => {
         `👉 10:40 — Cocorico Éco\n` +
         `👉 13:25 — Actu Midi\n` +
         `👉 16:10 — Cocorico Tech\n` +
-        `👉 18:00 — Le Monde ce Soir\n` +
-        `👉 21:40 — L'actu du Jour en Bref`,
+        `👉 18:00 — Le Monde ce Soir`,
         [
           [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }],
           [{ text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }]
@@ -1934,7 +1931,7 @@ Deno.serve(async (req) => {
         `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
         `👉 11:35 — 🇫🇷 Meilleure actu France\n` +
         `👉 15:15 — 🇪🇺 Meilleure actu Union Européenne\n` +
-        `👉 19:50 — 🇫🇷 Meilleure actu France`,
+        `👉 20:45 — 🇫🇷 Meilleure actu France`,
         [
           [{ text: '🐓 All games & Rooster universe', url: MENU_DEEPLINK }],
           [{ text: '💎 $Franc on TON', url: BUY_FRANC_TON_URL }, { text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }],
@@ -1945,7 +1942,7 @@ Deno.serve(async (req) => {
         `🕒 <b>Posted every day (Paris time):</b>\n` +
         `👉 11:35 — 🇫🇷 Top French story\n` +
         `👉 15:15 — 🇪🇺 Top EU story\n` +
-        `👉 19:50 — 🇫🇷 Top French story`,
+        `👉 20:45 — 🇫🇷 Top French story`,
         [
           [{ text: '🐓 All games & Rooster universe', url: MENU_DEEPLINK }],
           [{ text: '💎 $Franc on TON', url: BUY_FRANC_TON_URL }, { text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }],

@@ -261,7 +261,12 @@ function buildEvening(lang: 'en' | 'fr', fng: { value: number; cls: string; emoj
   if (blurb) parts.push('', '📊 <b>' + L.snap + '</b>', esc(blurb))
   return parts.join(NL)
 }
-async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; threads?: string; reason: string; logText: string; next?: Next }> {
+// Version X : accroche, une crypto par ligne, puis la phrase du marche.
+function eveningX(fng: { value: number; cls: string } | null, cryptoLines: string[], snap: string): string {
+  return ['🏙️ Crypto Evening' + (fng ? ': Fear &amp; Greed Index at ' + fng.value + ' (' + esc(fng.cls) + ').' : ''),
+    cryptoLines.map((l) => l.replace(/^• (\S+) \S+ (?=[+-]?\d)/, '$1 ')).join(NL), esc(snap)].filter(Boolean).join(NL + NL)
+}
+async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; threads?: string; x?: string; reason: string; logText: string; next?: Next }> {
   const step = await extraFacts(searchPromptEveningMood(), carry)
   if (step.next) return { ok: false, en: '', fr: '', reason: 'evening: suite en relais', logText: '', next: step.next }
   const facts = step.facts
@@ -273,7 +278,7 @@ async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string;
   const chars = (t: string) => t.length
   const snap = isNone(facts) ? { en: '', fr: '', short: '' }
     : await writeSnapshot(facts, { en: room('en', chars), fr: room('fr', chars), short: room('en', size) })
-  return { ok: true, en: build('en', snap.en), fr: build('fr', snap.fr), threads: build('en', snap.short), reason: '', logText: snap.en || 'Markets & crypto mood update this evening.' }
+  return { ok: true, en: build('en', snap.en), fr: build('fr', snap.fr), threads: build('en', snap.short), x: eveningX(fng, cryptoLines, snap.en), reason: '', logText: snap.en || 'Markets & crypto mood update this evening.' }
 }
 
 // -- Point d'entrée --------------------------------------------
@@ -304,7 +309,7 @@ Deno.serve(async (req: Request) => {
   if (dryRun) {
     const r: any = await gen()
     const en = r.en || r.text || ''
-    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr, threads: r.threads }, null, 2),
+    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr, threads: r.threads, x: r.x }, null, 2),
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
@@ -318,15 +323,15 @@ Deno.serve(async (req: Request) => {
       const imgUrl = imageUrlFor(kind)
       if (!await closeJob(result.job)) return   // deja publie par une autre execution
       if (result.review) {
-        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider', everywhere: true })
+        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider', everywhere: true, banner: true })
         return
       }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
-      const { id, fileId } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, en, fr: frText })
+      const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, en, fr: frText })
       if (!id) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse'); return }
-      await queueNews(result.threads || en, frText, fileId)
+      await queueNews(result.threads || en, frText, '', result.x)   // l'affiche reste sur Telegram
       await logTopic(kind, result.logText || stripTags(en))
-      // Copie EN -> owner (pour X) pour le Crypto Evening (18h55).
+      // Copie EN -> owner (pour X) pour le Crypto Evening (19h50).
       if (kind === 'evening') await dmOwnerCopy(botToken, stripTags(en))
       await markSent(KIND_JOB[kind] || ('crypto-' + kind))
       console.log('daily-crypto[' + kind + '] posté:', (result.logText || stripTags(en)).slice(0, 80))

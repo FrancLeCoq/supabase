@@ -38,9 +38,10 @@ export async function queuePost(fn: Network, text: string, fileId = '', asked = 
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
 }
 // Actu automatique : Threads et X dans la langue de Telegram, Facebook en francais.
-export async function queueNews(home: string, fr: string, fileId: string): Promise<void> {
+// x : texte propre a X, si sa mise en page differe.
+export async function queueNews(home: string, fr: string, fileId: string, x = home): Promise<void> {
   await queuePost('threads', home, fileId)
-  await queuePost('buffer', home, fileId)
+  await queuePost('buffer', x, fileId)
   await queuePost('facebook', fr, fileId)
 }
 // Demande du owner (Breaking news perso, /humour) : part tout de suite sur chaque
