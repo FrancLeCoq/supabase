@@ -1,0 +1,56 @@
+// ================================================================
+//  ai-check — diagnostic : quels modeles la cle peut-elle utiliser, et
+//  lesquels savent chercher sur le web ? Appel manuel uniquement.
+//  Body : {}                              -> liste des modeles
+//         { "test": ["gemini-..."] }      -> recherche web, un appel chacun
+//         { "live": ["gemini-...live"] }  -> idem par l'API Live (WebSocket)
+//  Securite : header x-cron-secret == CRON_SECRET.
+// ================================================================
+const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
+const ASK = 'Use Google Search: give one important world news headline from today with its media source. One sentence.'
+
+async function test(model: string, key: string) {
+  const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000)
+  try {
+    const res = await fetch(BASE + 'models/' + model + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, signal: AbortSignal.timeout(100000),
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: ASK }] }], tools: [{ google_search: {} }] }),
+    })
+    const raw = await res.text()
+    if (!res.ok) return { model, http: res.status, secs: secs(), quota: (raw.match(/"quotaId"\s*:\s*"[^"]+"/g) || []).join(' '), message: (raw.match(/"message"\s*:\s*"([^"]{0,200})/) || [])[1] }
+    const c = JSON.parse(raw)?.candidates?.[0]
+    return { model, http: 200, secs: secs(), sources: c?.groundingMetadata?.groundingChunks?.length || 0, text: (c?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('').slice(0, 200) }
+  } catch (e) { return { model, secs: secs(), message: String(e) } }
+}
+function live(model: string, key: string): Promise<unknown> {
+  const t0 = Date.now(), out = { model, api: 'live', secs: 0, sources: 0, text: '', message: '' }
+  return new Promise((done) => {
+    const ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key)
+    const end = (message = '') => { clearTimeout(timer); out.message ||= message; out.secs = Math.round((Date.now() - t0) / 1000); try { ws.close() } catch { /* deja ferme */ } done(out) }
+    const timer = setTimeout(() => end('timeout'), 90000)
+    ws.onopen = () => ws.send(JSON.stringify({ setup: { model: 'models/' + model, generationConfig: { responseModalities: ['AUDIO'] }, outputAudioTranscription: {}, tools: [{ googleSearch: {} }] } }))
+    ws.onmessage = async (ev) => {
+      const m = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data instanceof Blob ? await ev.data.text() : new TextDecoder().decode(ev.data))
+      if (m.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: ASK }] }], turnComplete: true } }))
+      const s = m.serverContent
+      if (s?.outputTranscription?.text) out.text += s.outputTranscription.text
+      if (s?.groundingMetadata?.groundingChunks) out.sources = s.groundingMetadata.groundingChunks.length
+      if (s?.turnComplete) end()
+    }
+    ws.onclose = (ev) => end('ferme ' + ev.code + ' ' + ev.reason.slice(0, 200))
+    ws.onerror = () => { out.message ||= 'erreur websocket' }
+  })
+}
+
+Deno.serve(async (req: Request) => {
+  const secret = Deno.env.get('CRON_SECRET'), key = Deno.env.get('GEMINI_API_KEY')
+  if (!secret || !key || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
+  const body = await req.json().catch(() => ({}))
+  let r: unknown
+  if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key)), ...(body.live || []).map((m: string) => live(m, key))])
+  else {
+    const res = await fetch(BASE + 'models?pageSize=300', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) })
+    r = ((await res.json())?.models || []).map((m: any) => m.name.replace('models/', '') + ' [' + (m.supportedGenerationMethods || []).join(',') + ']')
+  }
+  return new Response(JSON.stringify(r, null, 1), { headers: { 'Content-Type': 'application/json' } })
+})
