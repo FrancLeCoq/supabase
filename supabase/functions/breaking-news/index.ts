@@ -9,8 +9,9 @@
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { esc, formatCall, isNone, webSearch, writeNews } from '../_shared/ai.ts'
+import { esc, formatCall, isNone, type SearchResult, writeNews } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
+import { type Carry, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { dmOwner, OWNER_ID, sendDraft, tg, xRow } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -55,16 +56,14 @@ function xPrompt(subject: string, facts: string): string {
   ].join(NL)
 }
 
-async function runX(token: string, subject: string): Promise<void> {
-  const { text: facts } = await webSearch(searchPrompt('news', subject), 'demand', 0.3)
+async function runX(token: string, subject: string, facts: string): Promise<void> {
   const post = await formatCall(xPrompt(subject, facts))
   if (isNone(post)) { await dmOwner(token, '📤 X — impossible de rédiger. Réessaie avec un sujet plus précis.'); return }
   await tg(token, 'sendMessage', { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true,
     text: '📤 <b>Annonce prête pour X</b>' + NL + NL + esc(post), reply_markup: { inline_keyboard: [xRow(post)] } })
 }
-async function prepare(category: string, subject: string) {
+async function prepare(category: string, subject: string, found: SearchResult) {
   const cat = CAT[category]
-  const found = await webSearch(searchPrompt(cat.topic, subject), 'demand', 0.3)
   const confirmed = !isNone(found.text)
   const news = await writeNews(cat.topic,
     (confirmed ? found.text : '(no online confirmation found)') + NL + "EDITOR'S TOPIC: " + subject,
@@ -73,9 +72,18 @@ async function prepare(category: string, subject: string) {
   const picture = news && confirmed ? (await checkSources(found, news)).picture : null
   return { cat, news, picture, trace: found.trace }
 }
-async function run(token: string, category: string, subject: string): Promise<void> {
-  if (category === 'x') { await runX(token, subject); return }
-  const { cat, news, picture, trace } = await prepare(category, subject)
+async function run(token: string, category: string, subject: string, carry: Carry): Promise<void> {
+  const step = await searchStep(searchPrompt(CAT[category]?.topic || 'news', subject), 'demand', carry)
+  if (!step.found) {
+    console.log('breaking[' + category + ']', step.trace.join(' / '))
+    const next = step.next
+    if (next && await relay('breaking-news', { category, subject }, next)) {
+      if (next.waitMs && next.carry.retry === 1) await dmOwner(token, '⏳ Gemma est très sollicité, je continue d\'essayer.')
+    } else await dmOwner(token, '🚨 Recherche indisponible pour le moment. Réessaie plus tard.')
+    return
+  }
+  if (category === 'x') { await runX(token, subject, step.found.text); return }
+  const { cat, news, picture, trace } = await prepare(category, subject, step.found)
   console.log('breaking[' + category + ']', trace.join(' / '))
   if (!news) { await dmOwner(token, '🚨 Impossible de rédiger. Réessaie avec un sujet plus précis.'); return }
   await sendDraft(token, { en: news.en, fr: news.fr, threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head, label: cat.label })
@@ -91,10 +99,12 @@ Deno.serve(async (req: Request) => {
   const category = String(body?.category || '').toLowerCase(), subject = String(body?.subject || '').trim()
   if ((!CAT[category] && category !== 'x') || !subject) return new Response(JSON.stringify({ error: 'bad request' }), { status: 400 })
   if (body?.dryRun === true && category !== 'x') {
-    const { news, picture, trace } = await prepare(category, subject)
+    const step = await searchStep(searchPrompt(CAT[category].topic, subject), 'demand', readCarry(null))
+    if (!step.found) return new Response(JSON.stringify(step), { status: 200 })
+    const { news, picture, trace } = await prepare(category, subject, step.found)
     return new Response(JSON.stringify({ en: news?.en, fr: news?.fr, image: picture?.url || '', trace }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
-  ;(globalThis as any).EdgeRuntime?.waitUntil?.(run(token, category, subject).catch(async (e) => {
+  ;(globalThis as any).EdgeRuntime?.waitUntil?.(run(token, category, subject, readCarry(body?.carry)).catch(async (e) => {
     console.error('breaking bg exception', String(e))
     await dmOwner(token, '🚨 Erreur inattendue, réessaie.')
   }))
