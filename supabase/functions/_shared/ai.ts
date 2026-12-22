@@ -46,7 +46,7 @@ export interface SearchResult { text: string; sources: Source[]; model: string; 
 // remonter de vieux articles.
 export async function webSearch(request: string, mode: SearchMode, temperature = 0.4, models = SEARCH_MODELS[mode], budgetMs = 100000): Promise<SearchResult> {
   const now = new Date()
-  const prompt = 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable. Rely ONLY on the search results, never on memory, and NEVER change the date of an event to make it look recent.' + NL + NL + request
+  const prompt = 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable. Rely ONLY on the search results, never on memory, and NEVER change the date of an event to make it look recent. If a first query returns nothing recent, run several other queries (add the date, or names of major media) before giving up.' + NL + NL + request
   const trace: string[] = []
   // Une fonction Supabase est coupee a 150 s : la recherche ne depasse pas son budget.
   const end = Date.now() + budgetMs

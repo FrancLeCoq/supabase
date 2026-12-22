@@ -19,7 +19,7 @@ export async function findStory(o: { mode: SearchMode; topic: string; covered: s
     const ban = rejected.length ? NL + 'REJECTED — outdated or already covered, do NOT return these:' + NL + rejected.map((r) => '- ' + r).join(NL) : ''
     const left = () => 110000 - (Date.now() - t0)
     const found = await webSearch(o.prompt(o.covered) + ban, o.mode, 0.3, undefined, left() - 15000)
-    if (isNone(found.text)) { trace.push(...found.trace); return fail('recherche: aucune actu') }
+    if (isNone(found.text)) { trace.push(...found.trace, found.text ? 'reponse NONE' : 'aucune reponse'); if (found.text) continue; return fail('recherche: modeles indisponibles') }
     const news = await writeNews(o.topic, found.text, o.extra)
     if (!news) { trace.push(...found.trace); return fail('redaction: structure vide') }
     const { theme, head } = news.item
@@ -29,5 +29,5 @@ export async function findStory(o: { mode: SearchMode; topic: string; covered: s
     if (outdated) { trace.push('PERIME: ' + head); rejected.push(head); continue }
     return { ok: true, reason: '', facts: found.text, en: news.en, fr: news.fr, item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
   }
-  return fail('uniquement des sujets perimes ou deja publies')
+  return fail('aucune actu recente et inedite')
 }
