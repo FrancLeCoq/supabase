@@ -20,7 +20,7 @@ import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, EN_TOPIC, FR_TOPIC, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
 import { logTopic, postI18n, tg } from '../_shared/publish.ts'
 import { esc } from '../_shared/ai.ts'
-import { connectX, xAccount } from '../_shared/buffer.ts'
+import { connectBuffer, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
 import { isClip, publishEverywhere } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
@@ -1031,7 +1031,7 @@ Deno.serve(async (req) => {
           await supabase.from('admin_pending').upsert({ owner_id: userId, action: 'post:' + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
           await sendMessage(token, chatId, media
             ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou publie sans texte.'
-            : '📣 <b>Nouveau post</b>\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, Threads, X et Facebook (en français).',
+            : '📣 <b>Nouveau post</b>\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, Threads, X, Facebook (en français) et Instagram (photos seulement).',
             media ? { reply_markup: { inline_keyboard: [[{ text: '✅ Publier sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
           return new Response('ok')
         }
@@ -1136,8 +1136,8 @@ Deno.serve(async (req) => {
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce $FRANC\n` +
-        `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook)</i>\n\n` +
-        `<b>📣 Post libre</b>\n/post — Photo, vidéo ou rien, avec ou sans texte, publié partout : General, Threads, X, Facebook\n\n` +
+        `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n\n` +
+        `<b>📣 Post libre</b>\n/post — Photo, vidéo ou rien, avec ou sans texte, publié partout : General, Threads, X, Facebook, Instagram (photos)\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
@@ -1151,7 +1151,7 @@ Deno.serve(async (req) => {
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
         `/buystars · /cashback — Stars & cashback\n/en · /fr — langue · /play · /skip — jeux\n\n` +
-        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
+        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/instagram — Relier le compte Instagram (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
       return new Response('ok')
     }
 
@@ -1178,7 +1178,7 @@ Deno.serve(async (req) => {
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\n\n` +
+        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\n<b>📸 Instagram</b> (langue de Telegram) : seulement les actus avec photo\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1364,10 +1364,21 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
       await deleteMessage(token, chatId, messageId)
-      const r = await connectX(key)
+      const r = await connectBuffer(key)
       await sendMessage(token, chatId, r.name
-        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin.`
+        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin.${r.ig ? `\n\n📸 Instagram relié aussi : <b>${esc(r.ig)}</b> (actus avec photo).` : ''}`
         : '❌ Buffer refuse : ' + esc(r.error) + '.')
+      return new Response('ok')
+    }
+    // /instagram (OWNER, prive) : relie le compte Instagram ajoute dans Buffer.
+    if (text.split(/\s+/)[0] === '/instagram') {
+      if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
+      const x = await xAccount()
+      const r = x ? await connectBuffer(x.token) : null
+      await sendMessage(token, chatId, !r ? '📸 Relie d\'abord Buffer avec <code>/buffer CLE_API</code>.'
+        : r.error ? '❌ ' + esc(r.error) + '.'
+        : r.ig ? `✅ Instagram relié : <b>${esc(r.ig)}</b>\n\nLes prochaines actus avec photo, tes breaking news et tes /post avec photo y seront publiés.`
+        : '📸 Aucun compte Instagram dans ton Buffer.\n\nAjoute-le sur publish.buffer.com (<b>Channels</b> → <b>Connect</b> → <b>Instagram</b>), puis renvoie /instagram.')
       return new Response('ok')
     }
     if (text.split(/\s+/)[0] === '/franc') {
