@@ -23,16 +23,12 @@
 //  Sécurité : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
-import { formatCall } from '../_shared/ai.ts'
+import { esc, formatCall, isNone, stripTags } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { sendDraft } from '../_shared/publish.ts'
+import { dmOwnerCopy, logTopic, markSent, postI18n, recentTopics, sendDraft } from '../_shared/publish.ts'
+import { queueThreads, size } from '../_shared/threads.ts'
 
 const NL = String.fromCharCode(10)
-
-// -- Modèles ---------------------------------------------------
-// Étape B (mise en forme / vérif / traduction) : quota large, pas de grounding.
-// Mise en forme/traduction : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
-const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
 // -- Telegram : groupes & topics -------------------------------
 const CRYPTO_THREAD_EN = 1490       // topic EN " Crypto Coop "
@@ -57,91 +53,11 @@ async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promis
   return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
 }
 
-function geminiUrl(model: string): string {
-  const key = Deno.env.get('GEMINI_API_KEY') || ''
-  return 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + key
-}
-
-function extractText(data: any): string {
-  const cand = data && data.candidates ? data.candidates[0] : null
-  const parts = cand && cand.content && cand.content.parts ? cand.content.parts : []
-  return parts.map((p: any) => (p && p.text) ? p.text : '').join('').trim()
-}
-
 // -- Recherche web : 2.5 Flash-Lite, repli Gemma (_shared/ai.ts) --
 
 // -- Journal anti-doublon (daily_news_log) ---------------------
 // sinceHours: fenêtre glissante (ex. 36h) pour l'anti-doublon ; sans argument,
 // on garde la JOURNÉE civile (utilisé par le récap du soir).
-async function fetchTodayTopics(sinceHours?: number): Promise<string[]> {
-  const url = Deno.env.get('SUPABASE_URL')
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key) return []
-  try {
-    const filter = (sinceHours && sinceHours > 0)
-      ? 'created_at=gte.' + encodeURIComponent(new Date(Date.now() - sinceHours * 3600 * 1000).toISOString())
-      : 'day=eq.' + new Date().toISOString().slice(0, 10)
-    const res = await tfetch(
-      url + '/rest/v1/daily_news_log?' + filter + '&slot=in.(morning,midday,evening)&select=summary&order=created_at',
-      { headers: { apikey: key, Authorization: 'Bearer ' + key } },
-    )
-    if (!res.ok) return []
-    const rows = await res.json()
-    return (Array.isArray(rows) ? rows : []).map((r: any) => String((r && r.summary) || '')).filter(Boolean)
-  } catch { return [] }
-}
-
-async function logDailyTopic(slot: string, summary: string): Promise<void> {
-  const url = Deno.env.get('SUPABASE_URL')
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key) return
-  try {
-    const today = new Date().toISOString().slice(0, 10)
-    await tfetch(url + '/rest/v1/daily_news_log', {
-      method: 'POST',
-      headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-      body: JSON.stringify({ day: today, slot, summary }),
-    })
-  } catch { /* best-effort */ }
-}
-
-// Copie EN -> owner uniquement (pour coller sur X). Plus de CTA/lien dans le
-// message lui-meme (le lien t.me dans un post X provoque un shadowban) : le
-// lien se met desormais EN COMMENTAIRE via les commandes /x… du bot.
-const OWNER_DM_ID = 6593812300
-// Boutons sous la copie owner : 📋 Copier (copy_text natif, si <=256 car) +
-// 📤 Publier sur X (ouvre X avec le texte deja pre-rempli).
-function xShareKeyboard(fullText: string) {
-  const xBtn = { text: '📤 Publier sur X', url: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(fullText) }
-  const row = (fullText.length <= 256)
-    ? [{ text: '📋 Copier', copy_text: { text: fullText } }, xBtn]
-    : [xBtn]
-  return { inline_keyboard: [row] }
-}
-// Copie owner en TEXTE seul + boutons (sans lien ; l'owner ajoute l'image).
-async function dmOwnerCopy(token: string, enText: string): Promise<void> {
-  try {
-    await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: OWNER_DM_ID, text: enText, disable_web_page_preview: true, reply_markup: xShareKeyboard(enText) }),
-    })
-  } catch (e) { console.error('dmOwnerCopy:', String(e)) }
-}
-
-// Marque l'ENVOI REEL (apres publication Telegram OK) pour le rapport 22h20.
-async function markSent(jobKey: string): Promise<void> {
-  const url = Deno.env.get('SUPABASE_URL')
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key) return
-  try {
-    const today = new Date().toISOString().slice(0, 10)
-    await tfetch(url + '/rest/v1/automation_sent', {
-      method: 'POST',
-      headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ day: today, job_key: jobKey }),
-    })
-  } catch { /* best-effort */ }
-}
 const KIND_JOB: Record<string, string> = { morning: 'franc-gm', midday: 'franc-crypto-midi', evening: 'franc-news' }
 
 // Émoticône associée à l'état de l'indice (classification alternative.me).
@@ -192,7 +108,7 @@ async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string
 // Crypto Morning / Midday : format epure (accroche + explication). Le titre est
 // deja dans le bandeau image de la rubrique.
 async function generateNews(carry: Carry, job?: Job): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next; job?: number; review?: boolean }> {
-  const covered = await fetchTodayTopics(36)   // anti-doublon sur 36h glissantes
+  const covered = (await recentTopics('in.(morning,midday,evening)', 36)).map((t) => t.summary)   // anti-doublon sur 36h glissantes
   const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered, prompt: searchPromptNews, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
   if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
   return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next, job: s.job, review: s.review }
@@ -294,22 +210,39 @@ function searchPromptEveningMood(): string {
     'If you truly cannot tell, reply with exactly: NONE',
   ].join(NL)
 }
-function formatPromptEveningBlurb(facts: string): string {
-  return [
+// Apercu du marche : ~100 caracteres. TOTAL = plafond de tout le message.
+const SNAP_MAX = 100, TOTAL_MAX = 500
+interface Snap { en: string; fr: string; short: string }
+// Garde le texte s'il tient, sinon coupe a la derniere phrase ou au dernier mot.
+function fit(text: string, max: number): string {
+  if (max < 25 || !text) return ''
+  if (text.length <= max) return text
+  const cut = text.slice(0, max - 1), end = cut.lastIndexOf('. ') + 1
+  return end > 25 ? cut.slice(0, end) : cut.replace(/[\s,;:]+\S*$/, '') + '…'
+}
+// max.short : place restante sur Threads, ou les emojis comptent plus cher.
+async function writeSnapshot(facts: string, max: { en: number; fr: number; short: number }): Promise<Snap> {
+  const prompt = [
     'You are a clear, reliable markets writer. Plain, natural language.',
-    'Below are VERIFIED FACTS about today market and crypto mood (already researched):',
-    '---', facts, '---',
-    'Write a SHORT "laius": 2 to 4 sentences IN ENGLISH explaining, simply and clearly, why classic markets AND crypto are up or down today. Connect the two.',
+    'VERIFIED FACTS about today\'s markets and crypto:', '---', facts, '---',
+    'Sum up in ONE short complete sentence why markets AND crypto moved today (main driver only).',
+    'Write it three times:',
+    'EN: <English, ' + max.en + ' characters MAXIMUM>',
+    'FR: <natural French, ' + max.fr + ' characters MAXIMUM>',
+    'SHORT: <natural French, ultra short, ' + max.short + ' characters MAXIMUM>',
     '',
-    'HARD RULES:',
-    '- 500 CHARACTERS MAXIMUM.',
-    '- Plain text, no title, no hook, no bullet, no emoji. Begin directly with the explanation.',
-    '- Base it ONLY on the facts above. NEVER invent numbers, names or events. Stay factual and NEUTRAL.',
-    '- NO financial advice, never say "moon/pump/buy/sell".',
-    '- If the facts say NONE or are empty, reply with exactly: NONE',
-    '',
-    'Output ONLY the laius text (or NONE), nothing else.',
+    'RULES: count the characters, the limits are strict. No title, no emoji. ONLY the facts above, never invent. Neutral, no financial advice. If the facts are empty, reply NONE.',
+    'Output ONLY the three lines.',
   ].join(NL)
+  let best: Snap = { en: '', fr: '', short: '' }
+  for (let i = 0; i < 2; i++) {
+    const out = await formatCall(prompt)
+    const get = (k: string) => (out.match(new RegExp('^\\W*' + k + '\\W*:\\s*(.+)$', 'm'))?.[1] || '').replace(/\*+/g, '').trim()
+    const s = { en: get('EN'), fr: get('FR'), short: get('SHORT') }
+    if (s.en && s.fr) best = s
+    if (s.en && s.fr && s.short && s.en.length <= max.en && s.fr.length <= max.fr && s.short.length <= max.short) break
+  }
+  return { en: fit(best.en, max.en), fr: fit(best.fr, max.fr), short: fit(best.short, max.short) }
 }
 
 // Assemble le Crypto Evening (HTML) dans une langue donnée. Données (Top 6,
@@ -331,100 +264,19 @@ function buildEvening(lang: 'en' | 'fr', fng: { value: number; cls: string; emoj
   if (blurb) parts.push('', '📊 <b>' + L.snap + '</b>', esc(blurb))
   return parts.join(NL)
 }
-async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; reason: string; logText: string; next?: Next }> {
+async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; threads?: string; reason: string; logText: string; next?: Next }> {
   const step = await extraFacts(searchPromptEveningMood(), carry)
   if (step.next) return { ok: false, en: '', fr: '', reason: 'evening: suite en relais', logText: '', next: step.next }
   const facts = step.facts
   const [stock, cryptoLines, fng] = await Promise.all([fetchStockLines(), fetchCryptoLines(), fetchFngPiece()])
-  let blurbEn = ''
-  if (facts && facts.toUpperCase().indexOf('NONE') !== 0) {
-    const b = await formatCall(formatPromptEveningBlurb(facts))
-    if (b && b.toUpperCase().indexOf('NONE') !== 0) blurbEn = b.trim()
-  }
-  if (!blurbEn && !stock.lines.length && !cryptoLines.length) return { ok: false, en: '', fr: '', reason: 'evening: ni laius ni donnees marche', logText: '' }
-  const blurbFr = blurbEn ? await translatePiece(blurbEn) : ''
-  const en = buildEvening('en', fng, cryptoLines, stock, blurbEn)
-  const fr = buildEvening('fr', fng, cryptoLines, stock, blurbFr)
-  return { ok: true, en, fr, reason: '', logText: blurbEn || 'Markets & crypto mood update this evening.' }
-}
-
-// -- Traduction FR (3.5-flash-lite, repli 3.1) -----------------
-// Vrai si `out` est une traduction PLAUSIBLE de `src` : ni vide, ni tronquée
-// (< 40 %), ni un écho, ni SOUS-TRADUITE (trop de lignes restées identiques).
-function translationLooksValid(src: string, out: string): boolean {
-  if (!out) return false
-  const norm = (s: string) => s.toLowerCase().replace(/[^a-zà-ÿ]/gi, '')
-  const ns = norm(src), no = norm(out)
-  if (no.length < ns.length * 0.4) return false
-  const lines = src.split(NL).map((l) => l.trim()).filter((l) => norm(l).length >= 12)
-  if (lines.length >= 3) {
-    const outSet = new Set(out.split(NL).map((l) => l.trim()))
-    let same = 0; for (const l of lines) if (outSet.has(l)) same++
-    if (same / lines.length > 0.5) return false   // contenu resté en anglais
-  }
-  return true
-}
-// Traduction fiable : essaie chaque modèle (3.5-lite puis 3.1-lite) et renvoie la
-// PREMIÈRE sortie réellement traduite ; à défaut, la meilleure disponible.
-async function translateReliable(prompt: string, src: string, temperature = 0.3): Promise<string> {
-  let best = ''
-  for (let attempt = 0; attempt < 2; attempt++) {
-    for (const model of FORMAT_MODELS) {
-      try {
-        const res = await tfetch(geminiUrl(model), {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, maxOutputTokens: 2048 } }),
-        }, 25000)
-        if (!res.ok) continue
-        const out = extractText(await res.json())
-        if (out && out.length > best.length) best = out
-        if (translationLooksValid(src, out)) return out
-      } catch (e) { console.error('translateReliable', model, String(e)) }
-    }
-    if (attempt === 0) await new Promise((r) => setTimeout(r, 7000))
-  }
-  return best
-}
-function esc(s: string): string { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }
-function stripTags(s: string): string { return (s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>') }
-// Traduit un COURT texte (laius / puce) en français fiable ; renvoie la source si échec.
-async function translatePiece(text: string): Promise<string> {
-  if (!text) return ''
-  const prompt = 'Translate this short text into natural, fluent French. Keep tickers ($X), numbers, %, prices and proper names unchanged. Translate EVERYTHING else. Output ONLY the French translation.' + NL + NL + text
-  const out = await translateReliable(prompt, text, 0.3)
-  return translationLooksValid(text, out) ? out : text
-}
-
-// -- Telegram --------------------------------------------------
-// ── Bascule de langue PRÉ-ENREGISTRÉE (bouton 🇬🇧/🇫🇷 instantané) ──
-const NLANG_BTN = { inline_keyboard: [[{ text: 'Translate in French 🇫🇷', callback_data: 'nlang:fr' }]] }
-async function storeI18n(chatId: number, messageId: number, en: string, fr: string, html = false): Promise<void> {
-  const url = Deno.env.get('SUPABASE_URL'); const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key || !messageId) return
-  try {
-    await tfetch(url + '/rest/v1/news_i18n', {
-      method: 'POST',
-      headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ chat_id: chatId, message_id: messageId, en, fr, html }),
-    })
-  } catch (e) { console.error('storeI18n', String(e)) }
-}
-// Poste dans la langue par défaut du groupe + bouton, et pré-enregistre les DEUX
-// versions pour la bascule instantanée. imgUrl='' -> message texte. html=true ->
-// parse_mode HTML (gras) + mémorisé pour que la bascule FR reste en gras.
-async function postI18n(token: string, chatId: number, threadId: number, imgUrl: string, defaultLang: 'en' | 'fr', en: string, fr: string, html = false): Promise<void> {
-  const text = (defaultLang === 'fr') ? fr : en
-  const base: any = { chat_id: chatId, disable_web_page_preview: true, reply_markup: NLANG_BTN }
-  if (html) base.parse_mode = 'HTML'
-  if (threadId) base.message_thread_id = threadId
-  let messageId = 0
-  if (imgUrl) {
-    try { const r = await tfetch('https://api.telegram.org/bot' + token + '/sendPhoto', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...base, photo: imgUrl, caption: text }) }); const d = await r.json(); if (d && d.ok) messageId = Number(d.result?.message_id) || 0 } catch (e) { console.error('postI18n photo', String(e)) }
-  }
-  if (!messageId) {
-    try { const r = await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...base, text }) }); const d = await r.json(); if (d && d.ok) messageId = Number(d.result?.message_id) || 0 } catch (e) { console.error('postI18n text', String(e)) }
-  }
-  await storeI18n(chatId, messageId, en, fr, html)
+  if (!stock.lines.length && !cryptoLines.length) return { ok: false, en: '', fr: '', reason: 'evening: aucune donnee de marche', logText: '' }
+  const build = (lang: 'en' | 'fr', snap: string) => buildEvening(lang, fng, cryptoLines, stock, snap)
+  // Place restante = 500 - (partie fixe + titre de l'apercu).
+  const room = (lang: 'en' | 'fr', count: (s: string) => number) => Math.min(SNAP_MAX, TOTAL_MAX - count(stripTags(build(lang, '.'))) + 1)
+  const chars = (t: string) => t.length
+  const snap = isNone(facts) ? { en: '', fr: '', short: '' }
+    : await writeSnapshot(facts, { en: room('en', chars), fr: room('fr', chars), short: room('fr', size) })
+  return { ok: true, en: build('en', snap.en), fr: build('fr', snap.fr), threads: build('fr', snap.short), reason: '', logText: snap.en || 'Markets & crypto mood update this evening.' }
 }
 
 // -- Point d'entrée --------------------------------------------
@@ -434,7 +286,6 @@ Deno.serve(async (req: Request) => {
 
   const geminiKey = Deno.env.get('GEMINI_API_KEY')
   const botToken = Deno.env.get('BOT_TOKEN')
-  const chatId = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104')
   if (!geminiKey || !botToken) return new Response('missing config', { status: 500 })
 
   let kind: 'morning' | 'midday' | 'evening' = 'morning'
@@ -456,7 +307,7 @@ Deno.serve(async (req: Request) => {
   if (dryRun) {
     const r: any = await gen()
     const en = r.en || r.text || ''
-    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr }, null, 2),
+    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr, threads: r.threads }, null, 2),
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
@@ -464,21 +315,20 @@ Deno.serve(async (req: Request) => {
     try {
       const result: any = await gen()
       if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); if (result.next) await relay('daily-crypto', { kind, ownerOnly }, result.next); return }
-      // Toutes les rubriques (morning / midday / evening) = format
-      // STRUCTURÉ HTML (EN + FR déjà construits, jamais de balise traduite).
-      const structured = true
       const en = result.en, frText = result.fr
       // Mode "ownerOnly" : uniquement la copie owner (pour X), AUCUN post groupe.
       if (ownerOnly) { await dmOwnerCopy(botToken, stripTags(en)); console.log('daily-crypto[' + kind + '] ownerOnly envoyé'); return }
       const imgUrl = imageUrlFor(kind)
       if (!await closeJob(result.job)) return   // deja publie par une autre execution
       if (result.review) {
-        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider' })
+        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider', threads: true })
         return
       }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
-      await postI18n(botToken, chatId, CRYPTO_THREAD_EN, imgUrl, 'en', en, frText, structured)
-      await logDailyTopic(kind, result.logText || stripTags(en))
+      const { id, fileId } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, en, fr: frText })
+      if (!id) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse'); return }
+      await queueThreads(result.threads || frText, fileId)
+      await logTopic(kind, result.logText || stripTags(en))
       // Copie EN -> owner (pour X) pour le Crypto Evening (18h55).
       if (kind === 'evening') await dmOwnerCopy(botToken, stripTags(en))
       await markSent(KIND_JOB[kind] || ('crypto-' + kind))

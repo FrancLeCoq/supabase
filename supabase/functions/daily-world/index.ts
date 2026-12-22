@@ -166,7 +166,7 @@ Deno.serve(async (req: Request) => {
       }
       const { id, fileId } = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }
-      await queueThreads(r.fr, fileId)   // Threads : toujours en francais, sans effet tant que le compte n'est pas relie
+      await queueThreads(r.fr, fileId)   // Threads : en francais, 5 a 40 min plus tard
       if (night) await dmOwnerCopy(token, stripTags(r.en).replace(/\n\n📷[^\n]*$/, ''))   // copie pour X
       else await logTopic(kind, r.logText, r.imageUrl, r.credit)
       await markSent(night ? 'world-night' : SLOTS[kind].job)
