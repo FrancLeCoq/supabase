@@ -29,49 +29,28 @@ import { mediaOf, publishPost } from './post.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
 // ══════════════════════════════════════════════════════════════
-//  SPICY (18+) — accès GRATUIT au groupe privé (HOLDERS_GROUP_ID),
-//  réservé aux MEMBRES de The Chicken Coop 🇬🇧 OU du Poulailler 🇫🇷.
-//  Plus AUCUNE condition de détention $FRANC. Parcours : rejoindre un
-//  groupe -> vérifier -> certifier 18 ans -> recevoir le lien d'invitation.
-//  Le recheck quotidien (daily-recheck) expulse ceux qui quittent les
-//  deux groupes et les réinvite gratuitement.
+//  SPICY (18+) — accès GRATUIT au groupe privé « Golden Rooster »
+//  (HOLDERS_GROUP_ID), ouvert à toute personne majeure. Un seul bouton : il
+//  certifie les 18 ans ET fait entrer (lien personnel, à usage unique, 1 h).
 // ══════════════════════════════════════════════════════════════
-function spicyWelcomeText(isFR: boolean): string {
-  return isFR
-    ? `🔞 <b>Bienvenue dans l'espace Spicy (« Golden Rooster »).</b>\n\nL'accès est <b>gratuit</b>, mais réservé aux <b>membres de The Chicken Coop 🇬🇧🇫🇷</b> (le groupe bilingue de Francis) et aux personnes <b>majeures (18+)</b>.\n\n1️⃣ Rejoins The Chicken Coop\n2️⃣ Certifie tes 18 ans → tu reçois ton lien 🔥\n\n⚠️ <b>Reste membre</b> de The Chicken Coop : le bot vérifie chaque jour et retire l'accès à ceux qui l'ont quitté.`
-    : `🔞 <b>Welcome to the Spicy space ("Golden Rooster").</b>\n\nAccess is <b>free</b>, but reserved for <b>members of The Chicken Coop 🇬🇧🇫🇷</b> (Francis' bilingual group) and <b>adults (18+)</b> only.\n\n1️⃣ Join The Chicken Coop\n2️⃣ Certify you're 18+ → you get your link 🔥\n\n⚠️ <b>Stay a member</b> of The Chicken Coop: the bot checks daily and removes access from anyone who leaves it.`
-}
-function spicyWelcomeKeyboard(isFR: boolean) {
-  return { inline_keyboard: [
-    [{ text: '🇬🇧 The Chicken Coop 🇫🇷', url: CHICKEN_COOP_URL }],
-    [{ text: isFR ? '🔞 Je certifie avoir 18 ans' : "🔞 I certify I'm 18+", callback_data: 'spicy_18' }],
-  ] }
-}
-// Membre de The Chicken Coop ? (getChatMemberStatus renvoie 'member' en cas
-// d'échec réseau → fail-open : on n'empêche pas l'accès sur une erreur ponctuelle.)
-async function isCoopMember(token: string, userId: number): Promise<boolean> {
-  const ok = (s: string) => s === 'member' || s === 'administrator' || s === 'creator' || s === 'restricted'
-  const coop = await getChatMemberStatus(token, CHICKEN_COOP, userId)
-  return ok(coop)
-}
-async function sendSpicyInvite(token: string, userId: number, isFR: boolean): Promise<void> {
+async function sendSpicy(token: string, userId: number, isFR: boolean): Promise<void> {
   const invite = await createOneTimeInvite(token, HOLDERS_GROUP_ID)
   if (!invite) {
     await sendMessage(token, userId, isFR
       ? `⚠️ Impossible de générer ton lien pour le moment. Réessaie dans un instant 🐔`
-      : `⚠️ Couldn't generate your link right now. Try again in a moment 🐔`)
+      : `⚠️ Couldn't generate your link right now. Try again in a moment 🐔`,
+      { reply_markup: { inline_keyboard: [[{ text: isFR ? '🔄 Réessayer' : '🔄 Try again', callback_data: 'spicy_open' }]] } })
     return
   }
   await sendMessage(token, userId, isFR
-    ? `🔞 <b>Accès Spicy débloqué !</b>\n\n⏳ Ton lien est <b>personnel</b>, valable <b>15 min</b> et <b>à usage unique</b>. Ne le partage pas. 🔥`
-    : `🔞 <b>Spicy access unlocked!</b>\n\n⏳ Your link is <b>personal</b>, valid for <b>15 min</b> and <b>single-use</b>. Don't share it. 🔥`,
-    { reply_markup: { inline_keyboard: [[{ text: isFR ? '🔥 Entrer dans Spicy' : '🔥 Enter Spicy', url: invite }]] } })
+    ? `🔞 <b>Bienvenue dans l'espace Spicy (« Golden Rooster »)</b>\n\nL'accès est <b>gratuit</b> et réservé aux <b>adultes</b>. En touchant le bouton, tu certifies avoir <b>18 ans ou plus</b> et tu entres directement. 🔥\n\n<i>Ton lien est personnel et valable 1 heure.</i>`
+    : `🔞 <b>Welcome to the Spicy space ("Golden Rooster")</b>\n\nAccess is <b>free</b> and for <b>adults only</b>. By tapping the button, you certify that you are <b>18 or older</b> and you go straight in. 🔥\n\n<i>Your link is personal and valid for 1 hour.</i>`,
+    { reply_markup: { inline_keyboard: [[{ text: isFR ? "🔞 J'ai 18 ans ou plus, j'entre" : "🔞 I'm 18 or older, let me in", url: invite }]] } })
 }
 
 // ══════════════════════════════════════════════════════════════
 //  MESSAGES DE BIENVENUE (nouveaux arrivants, postés DANS le groupe)
-//   • Golden Rooster : version adaptée selon que la personne est déjà
-//     membre de The Chicken Coop (vérif individuelle à l'arrivée).
+//   • Golden Rooster : à l'arrivée.
 //   • The Chicken Coop : accueil + accès au bot (au 1er GM/hi).
 // ══════════════════════════════════════════════════════════════
 const ALL_GAMES_BTN = { text: 'All games & Rooster universe', url: MENU_DEEPLINK }
@@ -90,24 +69,8 @@ function isGreeting(raw: string): boolean {
   return /^(gm+|g\s?m|good\s?morning|good\s?evening|hi+|hii+|hey+|hello+|helo+|yo+|hola|wagmi|salut|slt|bonjour|bjr|coucou|cc|bonsoir|bsr)\b/.test(t)
 }
 
-// Golden Rooster — NON membre de The Chicken Coop.
-function grWelcomeNotMember(m: string) {
-  return {
-    text:
-      `🤩 <b>Bienvenue ${m} dans Golden Rooster !</b> 🐓\n\n` +
-      `Préparez-vous à découvrir un espace rempli de contenu exclusif 🔞.\n\n` +
-      `🔓 Pour conserver votre accès à <b>Golden Rooster</b>, pensez à rejoindre <b>The Chicken Coop</b> 🇬🇧🇫🇷 (le groupe bilingue de Francis). Notre bot vérifie automatiquement votre adhésion.\n\n` +
-      `🇬🇧 The Chicken Coop 🇫🇷\n👉 t.me/LeCoqFrancis\n\n` +
-      `Amusez-vous bien et bienvenue dans l'univers de <b>Francis Le Coq</b> ! 🔥🐓`,
-    reply_markup: { inline_keyboard: [
-      [ { text: '🇬🇧 The Chicken Coop 🇫🇷', url: CHICKEN_COOP_URL } ],
-      [ ALL_GAMES_BTN ],
-    ] },
-  }
-}
-
-// Golden Rooster — DÉJÀ membre.
-function grWelcomeMember(m: string) {
+// Golden Rooster.
+function grWelcome(m: string) {
   return {
     text:
       `🤩 <b>Bienvenue ${m} dans Golden Rooster !</b> 🐓\n\n` +
@@ -331,7 +294,7 @@ Deno.serve(async (req) => {
 
     // ── Suivi des membres du groupe holders (entrées/sorties) ──
     // Telegram ne liste pas les membres à un bot : on maintient notre
-    // propre table group_members via cet événement, pour le recheck quotidien.
+    // propre table group_members via cet événement.
     if (update.chat_member) {
       const cm = update.chat_member
       const chatIdCm = cm.chat?.id
@@ -356,11 +319,10 @@ Deno.serve(async (req) => {
               status: 'member'
             }, { onConflict: 'telegram_id' })
             // Accueil public UNIQUEMENT sur une vraie nouvelle arrivée (pas une
-            // promotion). Vérif individuelle → version adaptée (membre ou non).
+            // promotion).
             if (!wasIn) {
               try {
-                const already = await isCoopMember(token, u.id)
-                const w = already ? grWelcomeMember(mention) : grWelcomeNotMember(mention)
+                const w = grWelcome(mention)
                 await sendMessage(token, HOLDERS_GROUP_ID, w.text, { reply_markup: w.reply_markup })
               } catch (e) { console.error('GR welcome:', String(e)) }
             }
@@ -555,35 +517,6 @@ Deno.serve(async (req) => {
         }
       }
 
-      // ── Rappel Golden Rooster : bouton 🇬🇧/🇫🇷 (rendu natif, déterministe) ──
-      // Réédite le message dans la langue choisie via le mode "render" de
-      // daily-recheck (pas de traduction IA : wording + heure exacts).
-      if (cb.data === 'grtr:en' || cb.data === 'grtr:fr') {
-        const lang = cb.data.split(':')[1]
-        const m: any = cb.message
-        if (m) {
-          try {
-            const cronSecret = Deno.env.get('CRON_SECRET') || ''
-            const render = async (l: string) => {
-              const r = await fetch('https://mubqtnqulpyehkgubhnh.supabase.co/functions/v1/daily-recheck', {
-                method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-                body: JSON.stringify({ mode: 'render', lang: l, chat_id: m.chat.id, message_id: m.message_id }),
-              })
-              const j = await r.json(); return (j && j.text) ? String(j.text) : ''
-            }
-            const [enText, frText] = await Promise.all([render('en'), render('fr')])
-            const coopRow = [{ text: '🇬🇧 The Chicken Coop 🇫🇷', url: 'https://t.me/LeCoqFrancis' }]
-            if (enText) {
-              await handleFrToggle({
-                token: cbToken, chatId: m.chat.id, messageId: m.message_id, isCaption: false, html: true,
-                lang, enText, frText: frText || enText, enRows: [coopRow], frRows: [coopRow], frCb: 'grtr:fr', enCb: 'grtr:en',
-              })
-            }
-          } catch (e) { console.error('grtr:', String(e)) }
-        }
-        return new Response('ok')
-      }
-
       // ── News auto : bouton 🇬🇧/🇫🇷 (bascule pré-enregistrée, sans Gemini) ──
       // La news reste par DÉFAUT en anglais (le message est partagé par tout le
       // groupe). Un clic sur 🇫🇷 montre le français ~20 s AVEC un décompte dans
@@ -707,40 +640,9 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── Bouton "🔞 Spicy" (menu /start) → ouvre le parcours Spicy gratuit ──
-      if (cb.data === 'holders' || cb.data === 'spicy_open') {
-        const isFR = await getLang(cbSupa, cbUser.id.toString()) === 'fr'
-        await sendMessage(cbToken, cbUser.id, spicyWelcomeText(isFR), { reply_markup: spicyWelcomeKeyboard(isFR) })
-      }
-
-      // ── Spicy : "✅ J'ai rejoint le groupe" → vérifie l'appartenance ──
-      if (cb.data === 'spicy_check') {
-        const isFR = await getLang(cbSupa, cbUser.id.toString()) === 'fr'
-        const member = await isCoopMember(cbToken, cbUser.id)
-        if (member) {
-          await sendMessage(cbToken, cbUser.id,
-            isFR ? `✅ Parfait, tu es bien membre ! Dernière étape : certifie tes 18 ans 👇`
-                 : `✅ Great, you're a member! Last step: certify you're 18+ 👇`,
-            { reply_markup: { inline_keyboard: [[{ text: isFR ? '🔞 Je certifie avoir 18 ans' : "🔞 I certify I'm 18+", callback_data: 'spicy_18' }]] } })
-        } else {
-          await sendMessage(cbToken, cbUser.id,
-            isFR ? `❌ Tu n'es pas encore membre de The Chicken Coop. Rejoins-le, puis reclique sur ✅.`
-                 : `❌ You're not a member of The Chicken Coop yet. Join it, then tap ✅ again.`,
-            { reply_markup: spicyWelcomeKeyboard(isFR) })
-        }
-      }
-
-      // ── Spicy : "🔞 Je certifie avoir 18 ans" → envoie le lien si membre ──
-      if (cb.data === 'spicy_18') {
-        const isFR = await getLang(cbSupa, cbUser.id.toString()) === 'fr'
-        if (await isCoopMember(cbToken, cbUser.id)) {
-          await sendSpicyInvite(cbToken, cbUser.id, isFR)
-        } else {
-          await sendMessage(cbToken, cbUser.id,
-            isFR ? `❌ Tu dois d'abord être membre de The Chicken Coop 🇬🇧🇫🇷. Rejoins, puis reclique.`
-                 : `❌ You must first be a member of The Chicken Coop 🇬🇧🇫🇷. Join, then tap again.`,
-            { reply_markup: spicyWelcomeKeyboard(isFR) })
-        }
+      // ── Bouton "🔞 Spicy" (spicy_18 / spicy_check : boutons d'anciens messages) ──
+      if (['holders', 'spicy_open', 'spicy_18', 'spicy_check'].includes(cb.data)) {
+        await sendSpicy(cbToken, cbUser.id, await getLang(cbSupa, cbUser.id.toString()) === 'fr')
       }
 
       // ── Boutons inline langue (menu /start) ──
@@ -1184,7 +1086,7 @@ Deno.serve(async (req) => {
         `13h10 — 🌶️ Hot News · Midi\n` +
         `20h10 — 🌶️ Hot News · Soir\n` +
         `🖼️ Feed images : chaque heure (via le NAS)\n` +
-        `🔒 Vérif adhésion : rappel 08h00 · expulsion 10h00\n\n` +
+        `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
         `23h30 — 🧹 Grand nettoyage (mémoire, brouillons, journaux)`)
@@ -1521,8 +1423,7 @@ Deno.serve(async (req) => {
     }
 
     // ══════════════════════════════════════════════════════════
-    //  SPICY (18+) — accès GRATUIT au groupe privé, réservé aux membres
-    //  de The Chicken Coop 🇬🇧 OU du Poulailler 🇫🇷 (plus de condition $FRANC).
+    //  SPICY (18+) — accès GRATUIT au groupe privé, pour toute personne majeure.
     //  Deep-link ?start=spicy, bouton clavier 🔞, /holders (alias) et /spicy.
     // ══════════════════════════════════════════════════════════
     // NB : /only for holders/i capte les ANCIENS libellés du bouton Spicy encore
@@ -1533,7 +1434,7 @@ Deno.serve(async (req) => {
     if (text === '/start spicy' || text === '/spicy' || text === '/holders' || btnIs(text, 'holders')
         || /only for holders/i.test(rawText)) {
       if (msg.chat?.type !== 'private') return new Response('ok')
-      await sendMessage(token, chatId, spicyWelcomeText(isFR), { reply_markup: spicyWelcomeKeyboard(isFR) })
+      await sendSpicy(token, chatId, isFR)
       // Installe aussi le clavier de menu principal (jeux, wallet…) pour que
       // l'utilisateur arrivé par le deep-link ?start=spicy ne se retrouve pas
       // sans navigation une fois la procédure Spicy terminée.

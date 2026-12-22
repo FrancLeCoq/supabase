@@ -71,7 +71,7 @@ export async function createOneTimeInvite(token: string, chatId: number): Promis
       body: JSON.stringify({
         chat_id: chatId,
         member_limit: 1,
-        expire_date: Math.floor(Date.now()/1000) + 900,
+        expire_date: Math.floor(Date.now()/1000) + 3600,
         name: 'holder-access'
       })
     })
