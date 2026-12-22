@@ -4,6 +4,7 @@
 //  Body : {}                              -> liste des modeles
 //         { "test": ["gemini-..."] }      -> recherche web, un appel chacun
 //         { "live": ["gemini-...live"] }  -> idem par l'API Live (WebSocket)
+//                                            ("search": false = sans recherche)
 //         { "long": 0 }                 -> attente longue sur Gemma (0 = 26B, 1 = 31B)
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
@@ -26,13 +27,13 @@ async function test(model: string, key: string, ASK: string) {
     return { model, http: 200, secs: secs(), finish: c?.finishReason, queries: c?.groundingMetadata?.webSearchQueries, sources: (c?.groundingMetadata?.groundingChunks || []).map((x: any) => x?.web?.title + ' ' + String(x?.web?.uri || '').slice(0, 90)), text: (c?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('').slice(0, 1800) }
   } catch (e) { return { model, secs: secs(), message: String(e) } }
 }
-function live(model: string, key: string, ASK: string): Promise<unknown> {
+function live(model: string, key: string, ASK: string, search: boolean): Promise<unknown> {
   const t0 = Date.now(), out = { model, api: 'live', secs: 0, sources: [] as string[], queries: [] as string[], text: '', message: '' }
   return new Promise((done) => {
     const ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + key)
     const end = (message = '') => { clearTimeout(timer); out.message ||= message; out.secs = Math.round((Date.now() - t0) / 1000); try { ws.close() } catch { /* deja ferme */ } done(out) }
     const timer = setTimeout(() => end('timeout'), 90000)
-    ws.onopen = () => ws.send(JSON.stringify({ setup: { model: 'models/' + model, generationConfig: { responseModalities: ['AUDIO'] }, outputAudioTranscription: {}, tools: [{ googleSearch: {} }] } }))
+    ws.onopen = () => ws.send(JSON.stringify({ setup: { model: 'models/' + model, generationConfig: { responseModalities: ['AUDIO'] }, outputAudioTranscription: {}, ...(search ? { tools: [{ googleSearch: {} }] } : {}) } }))
     ws.onmessage = async (ev) => {
       const m = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data instanceof Blob ? await ev.data.text() : new TextDecoder().decode(ev.data))
       if (m.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: ASK }] }], turnComplete: true } }))
@@ -54,7 +55,7 @@ Deno.serve(async (req: Request) => {
   const ask = String(body.ask || DEFAULT_ASK)
   let r: unknown
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
-  else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask))])
+  else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask, body.search !== false))])
   else {
     const res = await fetch(BASE + 'models?pageSize=300', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) })
     r = ((await res.json())?.models || []).map((m: any) => m.name.replace('models/', '') + ' [' + (m.supportedGenerationMethods || []).join(',') + ']')
