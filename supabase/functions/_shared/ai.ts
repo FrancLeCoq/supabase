@@ -2,7 +2,8 @@
 //  _shared/ai.ts — appels Gemini / Gemma communs aux fonctions.
 //
 //  RECHERCHE WEB (Google Search grounding) :
-//    * actus programmees  -> Gemini 2.5 Flash-Lite, puis Gemma si quota
+//    * actus programmees  -> Gemini 2.5 Flash-Lite (20 requetes/jour en offre
+//                            gratuite), puis Gemma si quota
 //    * actus a la demande -> Gemma (le owner valide avant publication),
 //                            puis Gemini 2.5 Flash-Lite si Gemma est indispo
 //  REDACTION / TRADUCTION : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite.
@@ -11,12 +12,16 @@ const NL = String.fromCharCode(10)
 
 const FLASH_LITE = 'gemini-2.5-flash-lite'
 const GEMMA = 'gemma-4-26b-a4b-it'
-const GEMMA_BACKUP = 'gemma-4-31b-it'   // dernier recours : le 26B est parfois surcharge (503)
-export const QUICK_SEARCH = [FLASH_LITE]   // recherche secondaire : jamais Gemma (trop lent)
+// Ancien modele en voie d'arret, quota separe : dernier recours seulement. Le
+// jour ou il ne repond plus, il est simplement ignore.
+const FLASH = 'gemini-2.5-flash'
+// Recherche secondaire (date et photo) : n'entame pas les 20 requetes/jour de
+// 2.5 Flash-Lite, reservees aux actus programmees.
+export const QUICK_SEARCH = [FLASH]
 export type SearchMode = 'scheduled' | 'demand'
 const SEARCH_MODELS: Record<SearchMode, string[]> = {
-  scheduled: [FLASH_LITE, GEMMA, GEMMA_BACKUP],
-  demand: [GEMMA, FLASH_LITE, GEMMA_BACKUP],
+  scheduled: [FLASH_LITE, GEMMA, FLASH],
+  demand: [GEMMA, FLASH_LITE, FLASH],
 }
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
@@ -52,7 +57,7 @@ export async function webSearch(request: string, mode: SearchMode, temperature =
         const res = await tfetch(geminiUrl(model), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature } }),
-        }, model === FLASH_LITE ? 30000 : 50000)
+        }, model === GEMMA ? 50000 : 30000)
         if (!res.ok) {
           const err = await res.text()
           const quota = (err.match(/"quotaId"\s*:\s*"([^"]+)"/) || [])[1] || '', limit = (err.match(/"quotaValue"\s*:\s*"?(\d+)/) || [])[1] || ''
