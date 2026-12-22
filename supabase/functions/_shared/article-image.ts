@@ -101,13 +101,13 @@ const MAX_AGE = 5 * 86400000
 // Controle une actu redigee. outdated = tous les articles dates qui en parlent
 // ont plus de 5 jours. picture = photo d'un article recent, ou null : mieux vaut
 // un post sans image qu'une image hors sujet.
-export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }): Promise<{ outdated: boolean; picture: Picture | null }> {
+export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000): Promise<{ outdated: boolean; picture: Picture | null }> {
   const wanted = keywords(stripTags(news.en + ' ' + news.fr)), now = Date.now(), trace = found.trace
   const recent = (c: Candidate) => c.published > now - MAX_AGE
   let pages = await survey(found.sources, wanted, trace)
   if (!pages.some((c) => c.image && recent(c))) {
     // Sources insuffisantes : seconde recherche, dediee aux articles du sujet.
-    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + news.item.head + ' ' + news.item.summary, 'scheduled', 0.2, QUICK_SEARCH)
+    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + news.item.head + ' ' + news.item.summary, 'scheduled', 0.2, QUICK_SEARCH, Math.min(leftMs, 55000))
     trace.push('2e recherche', ...more.trace)
     pages = pages.concat(await survey(more.sources, wanted, trace))
   }

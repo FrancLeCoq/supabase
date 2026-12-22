@@ -44,18 +44,21 @@ export interface SearchResult { text: string; sources: Source[]; model: string; 
 // citees par Google (sert a retrouver la photo de l'article).
 // La date du jour est toujours rappelee : sans elle, « dernieres 24 h » peut
 // remonter de vieux articles.
-export async function webSearch(request: string, mode: SearchMode, temperature = 0.4, models = SEARCH_MODELS[mode]): Promise<SearchResult> {
+export async function webSearch(request: string, mode: SearchMode, temperature = 0.4, models = SEARCH_MODELS[mode], budgetMs = 100000): Promise<SearchResult> {
   const now = new Date()
   const prompt = 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable. Rely ONLY on the search results, never on memory, and NEVER change the date of an event to make it look recent.' + NL + NL + request
   const trace: string[] = []
+  // Une fonction Supabase est coupee a 150 s : la recherche ne depasse pas son budget.
+  const end = Date.now() + budgetMs
   for (const model of models) {
     for (let attempt = 0; attempt < 4; attempt++) {
       const t0 = Date.now()
+      if (end - t0 < 8000) { trace.push('budget de temps epuise'); return { text: '', sources: [], model: '', trace } }
       try {
         const res = await tfetch(geminiUrl(model), {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature } }),
-        }, model === FLASH_LITE ? 30000 : 55000)
+        }, Math.min(model === FLASH_LITE ? 30000 : 55000, end - t0))
         if (!res.ok) {
           const err = await res.text()
           const quota = (err.match(/"quotaId"\s*:\s*"([^"]+)"/) || [])[1] || '', limit = (err.match(/"quotaValue"\s*:\s*"?(\d+)/) || [])[1] || ''
