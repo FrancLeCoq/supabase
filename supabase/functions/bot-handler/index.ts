@@ -1144,12 +1144,12 @@ Deno.serve(async (req) => {
       await sendMessage(token, chatId,
         `🤖 <b>Modèles Gemini par fonctionnalité</b>\n` +
         `<i>(sollicitations = passages programmés par jour)</i>\n\n` +
-        `<b>1️⃣ Gemini 2.5 Flash-Lite</b> — recherche web des actus programmées\n` +
-        `World Roost : 5/jour\nFrench Coop : 3/jour\nDaily-crypto : 4/jour\nDaily-pump : 2/jour\nActu F1/MotoGP de 18h05 : 1/jour\n` +
-        `<i>(repli automatique sur Gemma 26B si quota atteint)</i>\n\n` +
-        `<b>2️⃣ Gemma 4 26B</b> — recherche web des actus à la demande\n` +
-        `Racing (/F1… /GP…) et Breaking news\n<i>(repli sur 2.5 Flash-Lite si indisponible)</i>\n\n` +
-        `<b>3️⃣ Gemini 3.5 Flash-Lite</b> — toutes les rédactions & réponses du bot\n` +
+        `<b>1️⃣ Recherche web des actus</b> <i>(dans l'ordre)</i>\n` +
+        `Gemini 2.5 Flash-Lite <i>(20/jour, puis ignoré jusqu'à 9h)</i>\n` +
+        `Gemini Robotics ER 2\nGemini Live 1 <i>(20/jour)</i>\n` +
+        `Gemma 4 26B et 31B <i>(en alternance, jusqu'à 5 min)</i>\n\n` +
+        `<b>2️⃣ Actus à la demande</b>\nMême liste, en commençant par Robotics ER 2\n\n` +
+        `<b>3️⃣ Gemini 3.5 Flash-Lite</b> — rédactions, choix des photos & réponses du bot\n` +
         `<i>(repli automatique sur 3.1 Flash-Lite)</i>`)
       return new Response('ok')
     }

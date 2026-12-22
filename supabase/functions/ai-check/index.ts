@@ -4,9 +4,12 @@
 //  Body : {}                              -> liste des modeles
 //         { "test": ["gemini-..."] }      -> recherche web, un appel chacun
 //         { "live": ["gemini-...live"] }  -> idem par l'API Live (WebSocket)
+//         { "long": 0 }                 -> attente longue sur Gemma (0 = 26B, 1 = 31B)
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
+import { startLongSearch } from '../_shared/ai.ts'
+
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
 const DEFAULT_ASK = 'Use Google Search: give one important world news headline from today with its media source. One sentence.'
 
@@ -50,7 +53,8 @@ Deno.serve(async (req: Request) => {
   const body = await req.json().catch(() => ({}))
   const ask = String(body.ask || DEFAULT_ASK)
   let r: unknown
-  if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask))])
+  if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
+  else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask))])
   else {
     const res = await fetch(BASE + 'models?pageSize=300', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) })
     r = ((await res.json())?.models || []).map((m: any) => m.name.replace('models/', '') + ' [' + (m.supportedGenerationMethods || []).join(',') + ']')

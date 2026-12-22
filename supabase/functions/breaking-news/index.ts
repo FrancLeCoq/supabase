@@ -70,7 +70,6 @@ async function prepare(category: string, subject: string, found: SearchResult) {
     [confirmed ? '- Cover the editor\'s topic, using the verified facts.'
       : '- Nothing is confirmed online: HEAD must clearly say it is an unconfirmed rumour. Cite the source if the editor gives one. Add nothing else.'])
   const picture = news && confirmed ? (await checkSources(found, news)).picture : null
-  if (news && picture?.credit) { news.en += NL + NL + picture.credit; news.fr += NL + NL + picture.credit }
   return { cat, news, picture, trace: found.trace }
 }
 async function run(token: string, category: string, subject: string, carry: Carry): Promise<void> {
@@ -79,7 +78,7 @@ async function run(token: string, category: string, subject: string, carry: Carr
     console.log('breaking[' + category + ']', step.trace.join(' / '))
     const next = step.next
     if (next && await relay('breaking-news', { category, subject }, next)) {
-      if (next.waitMs && next.carry.retry === 1) await dmOwner(token, '⏳ Gemma est très sollicité, je continue d\'essayer.')
+      if (next.waitMs && next.carry.retry === 1 && !next.carry.wait) await dmOwner(token, '⏳ Les modèles de recherche sont saturés, je continue d\'essayer.')
     } else await dmOwner(token, '🚨 Recherche indisponible pour le moment. Réessaie plus tard.')
     return
   }

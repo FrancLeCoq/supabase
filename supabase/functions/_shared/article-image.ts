@@ -121,9 +121,9 @@ export async function checkSources(found: SearchResult, news: { en: string; fr: 
   const budget = Math.min(leftMs - 55000, 60000)   // garde de quoi choisir la photo ensuite
   if ((!pages.length || (wantPhoto && !pages.some((c) => c.image && recent(c)))) && budget > 25000) {
     // Sources insuffisantes : seconde recherche, dediee aux articles du sujet.
-    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + story, 'demand', 0.2, budget)
+    const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + story, 'demand', 0.2, budget, true)
     trace.push('2e recherche', ...more.trace)
-    if (more.text) busy = false
+    if (more.sources.length) busy = false
     pages = pages.concat(await survey(more.sources, wanted, trace))
   }
   const dated = pages.filter((c) => c.published), verified = pages.length > 0
