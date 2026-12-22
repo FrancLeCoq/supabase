@@ -1086,7 +1086,7 @@ Deno.serve(async (req) => {
         `<b>4️⃣ Textes pour X</b>\n` +
         `/xf1 — Post X F1\n/xmotogp — Post X MotoGP\n/xcrypto — Post X Crypto\n` +
         `/xnews — Post X actu internationale\n/xfranc — Post X $FRANC (CA + liens)\n\n` +
-        `<b>💰 $FRANC</b>\n/franc — Publier le market cap (TON puis SOL)\n\n` +
+        `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>5️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
         `/stopbotchickencoopuser — … dans The Chicken Coop\n` +
@@ -1253,48 +1253,48 @@ Deno.serve(async (req) => {
     // ══════════════════════════════════════════════════════════
     //  /franc (OWNER) — market cap $FRANC saisi à la main (voir franc.ts).
     // ══════════════════════════════════════════════════════════
-    const publishFranc = async (ton: number, sol: number) => {
-      const message = await francMessage(ton, sol)
+    const publishFranc = async (sol: number, ton: number) => {
+      const message = await francMessage(sol, ton)
       const sent = message ? await sendMessage(token, CHICKEN_COOP, message) : null
       if (!sent?.message_id) { await sendMessage(token, chatId, '❌ Publication impossible. Relance /franc.'); return }
-      const saved = await saveFranc(ton, sol)
+      const saved = await saveFranc(sol, ton)
       await sendMessage(token, chatId, `✅ <a href="https://t.me/LeCoqFrancis/${sent.message_id}">Publié dans The Chicken Coop</a>\n\n${message}` +
         (saved ? '' : '\n\n⚠️ Valeurs non enregistrées : le prochain % sera calculé sur les anciennes.'))
     }
     if (text.split(/\s+/)[0] === '/franc') {
       if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
-      const [ton, sol] = rawText.trim().split(/\s+/).slice(1, 3).map(parseUsd)
-      if (ton && sol) {
+      const [sol, ton] = rawText.trim().split(/\s+/).slice(1, 3).map(parseUsd)
+      if (sol && ton) {
         await supabase.from('admin_pending').delete().eq('owner_id', userId)
-        await publishFranc(ton, sol)
+        await publishFranc(sol, ton)
         return new Response('ok')
       }
       await supabase.from('admin_pending')
-        .upsert({ owner_id: userId, action: 'franc:ton', created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-      await sendMessage(token, chatId, '📊 <b>Market Cap $FRANC</b>\n\n🟦 Quel est le market cap sur <b>TON</b> ?\n<i>Exemples : 1300 ou 1.3K</i>')
+        .upsert({ owner_id: userId, action: 'franc:sol', created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+      await sendMessage(token, chatId, '📊 <b>Market Cap $FRANC</b>\n\n🟩 Quel est le market cap sur <b>SOL</b> ?\n<i>Exemples : 1300 ou 1.3K</i>')
       return new Response('ok')
     }
 
     // Owner répond au "quel utilisateur ?" ou "quel sujet ?" (en privé).
     if (msg.chat?.type === 'private' && userId === OWNER_ID && rawText.length > 0 && !rawText.startsWith('/')) {
       const { data: pend } = await supabase.from('admin_pending').select('action,created_at').eq('owner_id', userId).maybeSingle()
-      // Réponses à /franc : TON, puis SOL, puis publication (valable 30 min).
+      // Réponses à /franc : SOL, puis TON, puis publication (valable 30 min).
       if (pend?.action && String(pend.action).startsWith('franc:') && Date.now() - Date.parse(pend.created_at) < 1800000) {
-        const [, step, tonValue] = String(pend.action).split(':')
+        const [, step, solValue] = String(pend.action).split(':')
         const value = parseUsd(rawText)
         if (!value) {
-          await sendMessage(token, chatId, `❌ Je n'ai pas compris ce montant. Envoie juste le chiffre pour <b>${step === 'ton' ? 'TON' : 'SOL'}</b>, par exemple 1300 ou 1.3K.`)
+          await sendMessage(token, chatId, `❌ Je n'ai pas compris ce montant. Envoie juste le chiffre pour <b>${step === 'sol' ? 'SOL' : 'TON'}</b>, par exemple 1300 ou 1.3K.`)
           return new Response('ok')
         }
-        if (step === 'ton') {
+        if (step === 'sol') {
           await supabase.from('admin_pending')
-            .upsert({ owner_id: userId, action: 'franc:sol:' + value, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-          await sendMessage(token, chatId, '🟩 Et sur <b>SOL</b> ?')
+            .upsert({ owner_id: userId, action: 'franc:ton:' + value, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+          await sendMessage(token, chatId, '🟦 Et sur <b>TON</b> ?')
           return new Response('ok')
         }
         // Suppression = réservation : une réponse rejouée ne publie pas deux fois.
         const { data: mine } = await supabase.from('admin_pending').delete().eq('owner_id', userId).eq('action', pend.action).select('action')
-        if (mine?.length) await publishFranc(Number(tonValue), value)
+        if (mine?.length) await publishFranc(Number(solValue), value)
         return new Response('ok')
       }
       // Sujet d'une breaking news perso (/f1 /motogp /worldroost /crypto).
