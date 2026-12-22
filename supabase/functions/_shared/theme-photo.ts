@@ -4,14 +4,15 @@
 //    1. photo d'un article qui raconte l'actu (candidates deja trouvees) ;
 //    2. sinon photo de THEME libre de droits : Gemini 3.5 Flash-Lite propose
 //       des articles Wikipedia (lieu, institution, personne au coeur du sujet)
-//       et on prend leurs images hebergees par Wikimedia Commons ;
+//       et on prend leurs images (Wikimedia Commons), plus celles d'Openverse ;
 //    3. sinon rien.
 //  A chaque etape le modele REGARDE les images et peut toutes les refuser.
-//  Rien n'est stocke. Une licence qui l'exige est creditee dans le message.
+//  Rien n'est stocke. Uniquement des images SANS credit obligatoire (domaine
+//  public, CC0) : aucune mention n'apparait sous les publications.
 // ================================================================
-import { esc, formatCall, isNone, stripTags, tfetch, visionCall } from './ai.ts'
+import { formatCall, isNone, stripTags, tfetch, visionCall } from './ai.ts'
 
-export interface Picture { url: string; bytes: Uint8Array; mime: string; page: string; credit?: string }
+export interface Picture { url: string; bytes: Uint8Array; mime: string; page: string }
 export interface Shot { bytes: Uint8Array; mime: string; note: string }
 
 const NL = String.fromCharCode(10)
@@ -27,7 +28,7 @@ export async function chooseShot(story: string, shots: Shot[]): Promise<number |
     ...shots.map((s, i) => (i + 1) + '. ' + s.note),
     'Pick the ONE picture that best illustrates this story: the event itself if possible, otherwise its place, institution, team or main person.',
     'REJECT any picture that: shows a DIFFERENT event, disaster, accident, race or conflict that readers could mistake for this one; is a portrait of a person who is NOT named in the story; is a site logo, banner, advert or text placeholder; is graphic or shocking; is a poor quality photo; shows a vintage or historic vehicle, building state or scene while the story is about today.',
-    'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. For a team, car or company, prefer the most recent date. If two are equally good, prefer the one marked "no credit needed".',
+    'A neutral photo of the right building, city or flag is fine. A real photo is better than an emblem. For a team, car or company, prefer the most recent date.',
     'Answer with the number only, or NONE if no picture is suitable.',
   ].join(NL), shots)
   if (!out) return null
@@ -49,8 +50,8 @@ async function wiki(query: string, trace: string[]): Promise<any[]> {
   }
   return []
 }
-const INFO = 'iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1280&iiextmetadatafilter=LicenseShortName%7CArtist%7CDateTimeOriginal'
-interface WikiImage { file: string; topic: string; url: string; small: string; credit: string; date: string }
+const INFO = 'iiprop=url%7Csize%7Cmime%7Cextmetadata&iiurlwidth=1280&iiextmetadatafilter=LicenseShortName%7CDateTimeOriginal'
+interface WikiImage { file: string; topic: string; url: string; small: string; date: string }
 function readImage(p: any, topic: string, lead: boolean): WikiImage | null {
   const i = p?.imageinfo?.[0], m = i?.extmetadata || {}, file = String(p?.title || '').replace(/^File:/, '')
   // « shared » = Wikimedia Commons : uniquement des images libres.
@@ -58,13 +59,18 @@ function readImage(p: any, topic: string, lead: boolean): WikiImage | null {
   const ratio = i.width / i.height
   if (ratio < 0.6 || ratio > 2.6) return null
   if (!lead && (i.mime !== 'image/jpeg' || i.width < 900 || /logo|icon|map|signature|coat of arms|diagram|chart/i.test(file))) return null
-  const license = stripTags(String(m.LicenseShortName?.value || '')).trim()
-  if (!license) return null
-  const free = /public domain|cc0|no restrictions|^pd/i.test(license)
-  const artist = stripTags(String(m.Artist?.value || '')).replace(/\s+/g, ' ').trim().slice(0, 60) || 'Wikimedia Commons'
+  if (!/^(public domain|cc0|no restrictions|pd\b)/i.test(stripTags(String(m.LicenseShortName?.value || '')).trim())) return null
   const url = String(i.thumburl || i.url)
-  return { file, topic, url, small: url.replace('/1280px-', '/330px-'), date: stripTags(String(m.DateTimeOriginal?.value || '')).slice(0, 30),
-    credit: free ? '' : '📷 <a href="' + esc(String(i.descriptionurl || '')) + '">' + esc(artist + ', ' + license) + '</a>' }
+  return { file, topic, url, small: url.replace('/1280px-', '/330px-'), date: stripTags(String(m.DateTimeOriginal?.value || '')).slice(0, 30) }
+}
+// Openverse : photos libres de Flickr, musees, Commons... sans cle.
+async function openverse(topic: string, trace: string[]): Promise<WikiImage[]> {
+  try {
+    const res = await tfetch('https://api.openverse.org/v1/images/?license=cc0,pdm&page_size=10&q=' + encodeURIComponent(topic), { headers: UA }, 9000)
+    if (!res.ok) { trace.push('openverse: HTTP ' + res.status); await res.body?.cancel(); return [] }
+    return ((await res.json())?.results || []).filter((r: any) => !r.mature && r.width >= 900 && r.width / r.height > 0.6 && r.width / r.height < 2.6 && /^https:/.test(r.url || ''))
+      .map((r: any) => ({ file: String(r.title || '').slice(0, 140), topic, url: String(r.url), small: String(r.thumbnail || r.url), date: '' }))
+  } catch (e) { trace.push('openverse: ' + String(e).slice(0, 60)); return [] }
 }
 async function fetchImage(url: string, trace: string[]): Promise<{ bytes: Uint8Array; mime: string } | null> {
   try {
@@ -91,6 +97,7 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   trace.push('theme: ' + titles.join(' | '))
 
   // Image principale de chaque article + quelques photos des trois premiers.
+  const freePhotos = Promise.all(titles.slice(0, 3).map((t) => openverse(t, trace)))
   const [leads, ...lists] = await Promise.all([
     wiki('redirects=1&prop=pageimages&piprop=name&pilicense=free&titles=' + titles.map(encodeURIComponent).join('%7C'), trace),
     ...titles.slice(0, 3).map((t) => wiki('redirects=1&generator=images&gimlimit=40&prop=imageinfo&' + INFO + '&titles=' + encodeURIComponent(t), trace)),
@@ -101,11 +108,12 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   const images: WikiImage[] = []
   const add = (x: WikiImage | null) => { if (x && !images.some((y) => norm(y.file) === norm(x.file))) images.push(x) }
   for (const p of infos) add(readImage(p, files.find((f) => norm('File:' + f.file) === norm(String(p.title)))?.topic || '', true))
-  lists.forEach((list, k) => list.map((p: any) => readImage(p, titles[k], false)).filter(Boolean).slice(0, 9).forEach(add))
+  lists.forEach((list, k) => list.map((p: any) => readImage(p, titles[k], false)).filter(Boolean).slice(0, 6).forEach(add))
+  for (const list of await freePhotos) list.slice(0, 6).forEach(add)
 
   // Tri sur les noms de fichiers : jamais une personne absente de l'actu
   // (ancien pilote, ancien dirigeant). Plus fiable a part qu'avec les images.
-  const list = images.slice(0, 26)
+  const list = images.slice(0, 36)
   const named = list.length ? await formatCall([
     'Today is ' + new Date().toISOString().slice(0, 10) + '.', 'NEWS STORY:', '---', story, '---', 'Image files:', ...list.map((im, i) => (i + 1) + '. ' + im.file + (im.date ? ' (dated ' + im.date + ')' : '')),
     'Which of these files must be excluded? Exclude a file if:',
@@ -118,14 +126,14 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   if (banned.size) trace.push('theme: ecartes ' + [...banned].map((n) => list[n - 1]?.file).join(' | '))
   const kept = list.filter((_, i) => !banned.has(i + 1))
 
-  const loaded = await Promise.all(kept.slice(0, 10).map(async (im) => ({ im, img: await fetchImage(im.small, trace) })))
+  const loaded = await Promise.all(kept.slice(0, 12).map(async (im) => ({ im, img: await fetchImage(im.small, trace) })))
   const usable = loaded.filter((x) => x.img)
   trace.push('theme: ' + leads.length + ' articles, ' + lists.map((l) => l.length).join('+') + ' fichiers, ' + images.length + ' retenus, ' + usable.length + ' charges')
   if (!usable.length) { trace.push('theme: aucune image'); return null }
-  const pick = await chooseShot(story, usable.map(({ im, img }) => ({ ...img!, note: 'Wikipedia article "' + im.topic + '", file "' + im.file + '"' + (im.date ? ', dated ' + im.date : '') + (im.credit ? '' : ', no credit needed') })))
+  const pick = await chooseShot(story, usable.map(({ im, img }) => ({ ...img!, note: 'about "' + im.topic + '", file "' + im.file + '"' + (im.date ? ', dated ' + im.date : '') })))
   if (pick === null || pick < 0) { trace.push('theme: ' + usable.length + ' images, aucune retenue'); return null }
   const { im, img } = usable[pick]
   const full = await fetchImage(im.url, trace) || img!
   trace.push('theme: ' + im.file)
-  return { url: im.url, ...full, page: '', credit: im.credit }
+  return { url: im.url, ...full, page: '' }
 }

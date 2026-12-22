@@ -1,13 +1,12 @@
 // ================================================================
 //  _shared/ai.ts — appels Gemini / Gemma communs aux fonctions.
 //
-//  RECHERCHE WEB (Google Search grounding) :
-//    * actus programmees  -> Gemini 2.5 Flash-Lite (20 requetes/jour en offre
-//                            gratuite), puis Gemma
-//    * actus a la demande -> Gemma (le owner valide avant publication), puis
-//                            Flash-Lite seulement apres deux relances
-//    Gemma : 26B puis 31B en alternance, avec des pauses. Une reponse peut
-//    prendre plusieurs minutes : voir searchStep (news.ts) pour les relais.
+//  RECHERCHE WEB (Google Search), chaque modele ayant son propre quota gratuit :
+//    1. Gemini 2.5 Flash-Lite (20/jour) — en second pour les actus a la demande
+//    2. Gemini Robotics ER 2 (~10 s, sources completes)
+//    3. Gemini Live 1 (20/jour, sans liens)
+//    4. Gemma 26B / 31B en alternance, jusqu'a 5 minutes (startLongSearch)
+//  La fonction ai-check liste les modeles capables de chercher avec la cle.
 //  REDACTION / TRADUCTION : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite.
 // ================================================================
 import { db } from './publish.ts'
@@ -15,6 +14,8 @@ import { db } from './publish.ts'
 const NL = String.fromCharCode(10)
 
 const FLASH_LITE = 'gemini-2.5-flash-lite'
+const ROBOTICS = 'gemini-robotics-er-2-preview'
+const LIVE = 'gemini-live-1'
 const GEMMA = ['gemma-4-26b-a4b-it', 'gemma-4-31b-it']   // ancrage de recherche « Default »
 export type SearchMode = 'scheduled' | 'demand'
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
@@ -48,46 +49,110 @@ async function pauseUntilReset(model: string): Promise<void> {
 export interface Source { uri: string; title: string }
 export interface SearchResult { text: string; sources: Source[]; model: string; trace: string[] }
 
-// Recherche web. text = '' si tous les modeles echouent. sources = pages
-// citees par Google (sert a retrouver la photo de l'article).
 // La date du jour est toujours rappelee : sans elle, « dernieres 24 h » peut
 // remonter de vieux articles.
-// turn : numero de relance, pour commencer par l'autre Gemma d'une fois a l'autre.
-export async function webSearch(request: string, mode: SearchMode, temperature = 0.4, budgetMs = 75000, turn = 0): Promise<SearchResult> {
+function searchPrompt(request: string): string {
   const now = new Date()
-  const prompt = 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable. Rely ONLY on the search results, never on memory, and NEVER change the date of an event to make it look recent. If a first query returns nothing recent, run several other queries (add the date, or names of major media) before giving up.' + NL + NL + request
-  const trace: string[] = [], end = Date.now() + budgetMs
-  const ask = async (model: string, ms: number): Promise<SearchResult | null> => {
-    const t0 = Date.now()
-    try {
-      const res = await tfetch(geminiUrl(model), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature } }),
-      }, ms)
-      const secs = () => Math.round((Date.now() - t0) / 1000) + 's'
-      if (!res.ok) {
-        const quota = ((await res.text()).match(/"quotaId"\s*:\s*"([^"]+)"/) || [])[1] || ''
-        trace.push(model + ' HTTP ' + res.status + ' ' + secs() + (quota ? ' ' + quota : ''))
-        if (res.status === 429 && /PerDay/i.test(quota)) await pauseUntilReset(model)
-        return null
-      }
-      const data = await res.json(), text = extractText(data)
-      if (!text) { trace.push(model + ' vide ' + secs()); return null }
-      const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || []
-      const sources = chunks.map((c: any) => ({ uri: String(c?.web?.uri || ''), title: String(c?.web?.title || '') })).filter((s: Source) => s.uri)
-      trace.push(model + ' OK ' + secs())
-      return { text, sources, model, trace }
-    } catch (e) { trace.push(model + ' ' + Math.round((Date.now() - t0) / 1000) + 's ' + String(e).slice(0, 60)); return null }
+  return 'TODAY IS ' + now.toUTCString().slice(0, 16) + ' (' + now.toISOString().slice(11, 16) + ' UTC). Check the publication date of every source: a story whose key event is older than the requested period is NOT acceptable. Rely ONLY on the search results, never on memory, and NEVER change the date of an event to make it look recent. If a first query returns nothing recent, run several other queries (add the date, or names of major media) before giving up.' + NL + NL + request
+}
+const searchBody = (request: string, temperature: number) => ({ contents: [{ role: 'user', parts: [{ text: searchPrompt(request) }] }], tools: [{ google_search: {} }], generationConfig: { temperature } })
+// Lit une reponse (HTTP ou attente longue) et complete la trace. null = echec.
+async function readSearch(model: string, status: number, raw: string, secs: number, trace: string[]): Promise<SearchResult | null> {
+  if (status !== 200) {
+    const quota = (raw.match(/"quotaId"\s*:\s*"([^"]*PerDay[^"]*)"/) || raw.match(/"quotaId"\s*:\s*"([^"]+)"/) || [])[1] || ''
+    trace.push(model + ' HTTP ' + status + ' ' + secs + 's' + (quota ? ' ' + quota : ''))
+    if (status === 429 && /PerDay/i.test(quota)) await pauseUntilReset(model)
+    return null
   }
-  if ((mode === 'scheduled' || turn >= 2) && !await isPaused(FLASH_LITE)) { const r = await ask(FLASH_LITE, 30000); if (r) return r }
-  // Gemma : tout le temps restant pour repondre. En echec, on passe a l'AUTRE
-  // modele apres une pause croissante, sans marteler.
-  for (let i = 0; ; i++) {
-    const pause = i * 8000
-    // Un nouvel essai dispose d'au moins 70 s ; sinon, mieux vaut un relais.
-    if (end - Date.now() - pause < (i ? 70000 : 25000)) break
-    if (pause) await sleep(pause)
-    const r = await ask(GEMMA[(turn + i) % 2], end - Date.now())
+  let data: any
+  try { data = JSON.parse(raw) } catch { data = null }
+  const text = extractText(data)
+  if (!text) { trace.push(model + ' vide ' + secs + 's'); return null }
+  const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks || []
+  const sources = chunks.map((c: any) => ({ uri: String(c?.web?.uri || ''), title: String(c?.web?.title || '') })).filter((s: Source) => s.uri)
+  trace.push(model + ' OK ' + secs + 's, ' + sources.length + ' sources')
+  return { text, sources, model, trace }
+}
+async function ask(model: string, request: string, temperature: number, ms: number, trace: string[]): Promise<SearchResult | null> {
+  const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000)
+  try {
+    const res = await tfetch(geminiUrl(model), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(searchBody(request, temperature)) }, ms)
+    return await readSearch(model, res.status, await res.text(), secs(), trace)
+  } catch (e) { trace.push(model + ' ' + secs() + 's ' + String(e).slice(0, 60)); return null }
+}
+// API Live (WebSocket) : le modele parle, on ne garde que la transcription.
+// Il cherche sur Google mais ne donne pas les liens de ses sources.
+function askLive(model: string, request: string, ms: number, trace: string[]): Promise<SearchResult | null> {
+  const t0 = Date.now()
+  return new Promise((done) => {
+    let text = '', searched = false, over = false
+    const ws = new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=' + (Deno.env.get('GEMINI_API_KEY') || ''))
+    const end = (why: string) => {
+      if (over) return
+      over = true; clearTimeout(timer)
+      try { ws.close() } catch { /* deja ferme */ }
+      // Reponse sans recherche web = memoire du modele : refusee.
+      const ok = why === 'fini' && searched && text.trim()
+      trace.push(model + (ok ? ' OK ' : ' ' + (why === 'fini' ? 'sans recherche ' : why + ' ')) + Math.round((Date.now() - t0) / 1000) + 's')
+      done(ok ? { text: text.trim(), sources: [], model, trace } : null)
+    }
+    const timer = setTimeout(() => end('timeout'), ms)
+    ws.onopen = () => ws.send(JSON.stringify({ setup: { model: 'models/' + model, generationConfig: { responseModalities: ['AUDIO'] }, outputAudioTranscription: {}, tools: [{ googleSearch: {} }] } }))
+    ws.onmessage = async (ev) => {
+      try {
+        const m = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data instanceof Blob ? await ev.data.text() : new TextDecoder().decode(ev.data))
+        if (m.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: searchPrompt(request) }] }], turnComplete: true } }))
+        const c = m.serverContent
+        if (c?.outputTranscription?.text) text += c.outputTranscription.text
+        if (c?.groundingMetadata?.webSearchQueries?.length) searched = true
+        if (c?.turnComplete) end('fini')
+      } catch (e) { end(String(e).slice(0, 60)) }
+    }
+    ws.onclose = (ev) => end('ferme ' + ev.code + (/quota/i.test(ev.reason) ? ' quota' : ''))
+    ws.onerror = () => end('erreur')
+  })
+}
+
+// Modeles rapides (10 a 40 s), dans l'ordre. null = tous indisponibles.
+// links : exige des liens de sources (exclut l'API Live).
+export async function quickSearch(request: string, mode: SearchMode, temperature: number, turn: number, links: boolean, budgetMs: number, trace: string[]): Promise<SearchResult | null> {
+  const end = Date.now() + budgetMs
+  for (const model of (mode === 'scheduled' || turn >= 2) ? [FLASH_LITE, ROBOTICS] : [ROBOTICS, FLASH_LITE]) {
+    if (end - Date.now() < 15000) return null
+    if (await isPaused(model)) { trace.push(model + ' en pause (quota du jour)'); continue }
+    const r = await ask(model, request, temperature, Math.min(45000, end - Date.now()), trace)
+    if (r) return r
+  }
+  return links || end - Date.now() < 30000 ? null : await askLive(LIVE, request, Math.min(60000, end - Date.now()), trace)
+}
+
+// Attente longue confiee a la base (voir long_searches). 0 = non lancee.
+export async function startLongSearch(request: string, temperature: number, turn: number): Promise<number> {
+  const res = await db('rpc/start_long_search', { method: 'POST', body: JSON.stringify({ p_model: GEMMA[turn % 2], p_request: searchBody(request, temperature), p_key: Deno.env.get('GEMINI_API_KEY') || '' }) })
+  return res ? Number(await res.json()) || 0 : 0
+}
+// 'pending' = Gemma reflechit encore.
+export async function readLongSearch(id: number, trace: string[]): Promise<SearchResult | null | 'pending'> {
+  const res = await db('long_searches?id=eq.' + id + '&select=model,status,response,created_at,done_at')
+  const j = res ? (await res.json())?.[0] : null
+  if (!j) { trace.push('attente longue introuvable'); return null }
+  if (j.status === null) {
+    if (Date.now() - Date.parse(j.created_at) < 360000) return 'pending'
+    trace.push(j.model + ' sans reponse'); return null
+  }
+  return await readSearch(j.model, j.status, String(j.response || ''), Math.round((Date.parse(j.done_at) - Date.parse(j.created_at)) / 1000), trace)
+}
+
+// Recherche web complete dans une seule execution. text = '' si tout echoue.
+// sources = pages citees par Google (verification et photo de l'article).
+export async function webSearch(request: string, mode: SearchMode, temperature = 0.4, budgetMs = 75000, links = false): Promise<SearchResult> {
+  const trace: string[] = [], end = Date.now() + budgetMs
+  const quick = await quickSearch(request, mode, temperature, 0, links, budgetMs, trace)
+  if (quick) return quick
+  // Dernier recours, avec le temps restant : Gemma 26B puis 31B, en alternance.
+  for (let i = 0; end - Date.now() - i * 8000 > 25000; i++) {
+    if (i) await sleep(i * 8000)
+    const r = await ask(GEMMA[i % 2], request, temperature, end - Date.now(), trace)
     if (r) return r
   }
   return { text: '', sources: [], model: '', trace }

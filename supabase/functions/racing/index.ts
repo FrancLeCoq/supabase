@@ -178,7 +178,7 @@ async function runCommand(token: string, command: string, carry: Carry): Promise
   console.log('racing[' + command + ']', error || 'brouillon pret', trace.join(' / '))
   if (draft) { await sendDraft(token, draft); return }
   if (next && await relay('racing', { command }, next)) {
-    if (next.waitMs && next.carry.retry === 1) await dmOwner(token, '⏳ /' + command + ' : Gemma est très sollicité, je continue d\'essayer.')
+    if (next.waitMs && next.carry.retry === 1 && !next.carry.wait) await dmOwner(token, '⏳ /' + command + ' : les modèles de recherche sont saturés, je continue d\'essayer.')
     return
   }
   await dmOwner(token, '🏁 /' + command + ' : ' + error + '. Réessaie plus tard.')
