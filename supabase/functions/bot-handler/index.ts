@@ -1127,6 +1127,7 @@ Deno.serve(async (req) => {
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
+        `14h20 — 📸 Photo Hot Wings (NAS)\n` +
         `20h10 — 🌶️ Hot News · Soir\n` +
         `🖼️ Feed images : chaque heure (via le NAS)\n` +
         `🔒 Vérif adhésion : rappel 08h00 · expulsion 10h00\n\n` +
@@ -1680,6 +1681,7 @@ Deno.serve(async (req) => {
         `🕒 <b>Posted every day (Paris time):</b>\n` +
         `👉 10:10 — Hot morning\n` +
         `👉 13:10 — Hot midday\n` +
+        `👉 14:20 — Hot picture of the day\n` +
         `👉 20:10 — Hot evening`,
         [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Rooster Universe', url: MENU_DEEPLINK }]]
       ,
@@ -1688,6 +1690,7 @@ Deno.serve(async (req) => {
         `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
         `👉 10:10 — Hot du matin\n` +
         `👉 13:10 — Hot du midi\n` +
+        `👉 14:20 — Photo hot du jour\n` +
         `👉 20:10 — Hot du soir`,
         [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]]
       )
