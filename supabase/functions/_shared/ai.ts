@@ -10,6 +10,8 @@
 //    prendre plusieurs minutes : voir searchStep (news.ts) pour les relais.
 //  REDACTION / TRADUCTION : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite.
 // ================================================================
+import { db } from './publish.ts'
+
 const NL = String.fromCharCode(10)
 
 const FLASH_LITE = 'gemini-2.5-flash-lite'
@@ -29,6 +31,18 @@ function geminiUrl(model: string): string {
 function extractText(data: any): string {
   const parts = data?.candidates?.[0]?.content?.parts || []
   return parts.filter((p: any) => p && p.text && !p.thought).map((p: any) => p.text).join('').trim()
+}
+
+// Quota du JOUR epuise : le modele est mis de cote (table model_pause) jusqu'a
+// sa remise a zero par Google, a minuit heure du Pacifique (9h00 a Paris).
+async function isPaused(model: string): Promise<boolean> {
+  const res = await db('model_pause?model=eq.' + model + '&until=gt.' + encodeURIComponent(new Date().toISOString()) + '&select=model')
+  return !!res && (await res.json()).length > 0
+}
+async function pauseUntilReset(model: string): Promise<void> {
+  const [h, m, s] = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Los_Angeles', hour12: false }).split(':').map(Number)
+  const until = new Date(Date.now() + (86400 - (h % 24) * 3600 - m * 60 - s + 60) * 1000).toISOString()
+  await db('model_pause', { method: 'POST', body: JSON.stringify({ model, until }) }, 'resolution=merge-duplicates,return=minimal')
 }
 
 export interface Source { uri: string; title: string }
@@ -54,6 +68,7 @@ export async function webSearch(request: string, mode: SearchMode, temperature =
       if (!res.ok) {
         const quota = ((await res.text()).match(/"quotaId"\s*:\s*"([^"]+)"/) || [])[1] || ''
         trace.push(model + ' HTTP ' + res.status + ' ' + secs() + (quota ? ' ' + quota : ''))
+        if (res.status === 429 && /PerDay/i.test(quota)) await pauseUntilReset(model)
         return null
       }
       const data = await res.json(), text = extractText(data)
@@ -64,7 +79,7 @@ export async function webSearch(request: string, mode: SearchMode, temperature =
       return { text, sources, model, trace }
     } catch (e) { trace.push(model + ' ' + Math.round((Date.now() - t0) / 1000) + 's ' + String(e).slice(0, 60)); return null }
   }
-  if (mode === 'scheduled' || turn >= 2) { const r = await ask(FLASH_LITE, 30000); if (r) return r }
+  if ((mode === 'scheduled' || turn >= 2) && !await isPaused(FLASH_LITE)) { const r = await ask(FLASH_LITE, 30000); if (r) return r }
   // Gemma : tout le temps restant pour repondre. En echec, on passe a l'AUTRE
   // modele apres une pause croissante, sans marteler.
   for (let i = 0; ; i++) {
