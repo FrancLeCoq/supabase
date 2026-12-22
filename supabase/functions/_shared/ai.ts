@@ -104,6 +104,7 @@ export function newsPrompt(topic: string, facts: string, lang: 'English' | 'Fren
     'RULES:',
     '- Cover a SINGLE story: the most important one in the facts.',
     '- NEVER invent figures, names or outcomes. Neutral and factual: no opinion, no commentary, no hype, no financial advice.',
+    '- Never mention that details are missing or unknown.',
     '- SUMMARY adds information; it does not repeat HEAD.',
     ...extra,
     '- Keep the markers THEME:, HEAD:, SUMMARY: in English. Values in ' + lang.toUpperCase() + '.',
