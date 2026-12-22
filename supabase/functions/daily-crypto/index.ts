@@ -53,11 +53,7 @@ async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promis
   return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
 }
 
-// -- Recherche web : 2.5 Flash-Lite, repli Gemma (_shared/ai.ts) --
-
-// -- Journal anti-doublon (daily_news_log) ---------------------
-// sinceHours: fenêtre glissante (ex. 36h) pour l'anti-doublon ; sans argument,
-// on garde la JOURNÉE civile (utilisé par le récap du soir).
+// Cles du rapport quotidien.
 const KIND_JOB: Record<string, string> = { morning: 'franc-gm', midday: 'franc-crypto-midi', evening: 'franc-news' }
 
 // Émoticône associée à l'état de l'indice (classification alternative.me).
