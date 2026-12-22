@@ -1,7 +1,7 @@
 // ================================================================
 //  news.ts — actu F1 / MotoGP.
 //    * /F1news et /GPnews : brouillon envoye au owner pour validation
-//    * 18h05 (cron)       : la plus forte des deux, publiee directement
+//    * 18h55 (cron)       : la plus forte des deux, publiee directement
 //  Les deux partagent le meme historique (daily_news_log) : une actu
 //  publiee ces 72 dernieres heures n'est jamais reprise.
 // ================================================================
@@ -31,22 +31,22 @@ export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carr
   const covered = (await recentTopics(slots, DEDUP_HOURS)).map((t) => t.summary)
   const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered, prompt: (c) => prompt(sport, c),
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
-  // 18h05 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
+  // 18h55 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')
   const { ok, reason, en, fr, logText, picture, trace, next, review } = s
   return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace, next, review, job: s.job }
 }
 export async function publishDailyRacingNews(token: string, carry: Carry): Promise<void> {
   const n = await makeRacingNews('any', carry, { fn: 'racing', body: { action: 'daily_news' } })
-  if (!n.ok) { console.error('racing-news 18h05:', n.reason, n.trace.join(' / ')); await relay('racing', { action: 'daily_news' }, n.next); return }
+  if (!n.ok) { console.error('racing-news 18h55:', n.reason, n.trace.join(' / ')); await relay('racing', { action: 'daily_news' }, n.next); return }
   if (!await closeJob(n.job)) return   // deja publie par une autre execution
   if (n.review) {
     await sendDraft(token, { en: n.en, fr: n.fr, threadId: racingThread(n.isF1), photo: n.picture, logSlot: newsSlot(n.isF1), logText: n.logText, label: '⚠️ ' + (n.isF1 ? 'F1' : 'MotoGP') + ' — aucun article retrouvé, à toi de valider' })
     return
   }
   const { id } = await postI18n(token, { threadId: racingThread(n.isF1), photo: n.picture, en: n.en, fr: n.fr })
-  if (!id) { console.error('racing-news 18h05: envoi Telegram refuse'); return }
+  if (!id) { console.error('racing-news 18h55: envoi Telegram refuse'); return }
   await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '', n.picture?.credit || '')
   await markSent('racing-news')
-  console.log('racing-news 18h05 poste', n.isF1 ? 'F1' : 'MotoGP', n.trace.join(' / '))
+  console.log('racing-news 18h55 poste', n.isF1 ? 'F1' : 'MotoGP', n.trace.join(' / '))
 }

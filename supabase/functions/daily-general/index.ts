@@ -10,6 +10,7 @@
 //  Chaque message est genere NATIVEMENT dans chaque langue (pas une
 //  traduction) pour que la blague reste drole : gemini-3.5-flash-lite (repli 3.1)
 //  (500 RPD, pas de grounding = tres peu de quota).
+//  La bonne nuit change de mise en scene chaque soir et evite les idees recentes.
 //
 //  Diffusion : dans LES DEUX groupes, topic "General" (sans thread) :
 //    The Chicken Coop (General), EN + bouton « Translate in French ».
@@ -18,12 +19,9 @@
 // ================================================================
 
 import { formatCall } from '../_shared/ai.ts'
+import { logTopic, markSent, postI18n, recentTopics } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
-
-async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promise<Response> {
-  return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
-}
 
 // Redaction commune : 3.5 Flash-Lite, repli 3.1, 2 tours (temperature elevee pour varier).
 const generate = (prompt: string) => formatCall(prompt, 1.0)
@@ -34,10 +32,11 @@ const generate = (prompt: string) => formatCall(prompt, 1.0)
 //   joke -> petite blague du quotidien | games -> clin d'oeil aux mini-jeux
 //   community -> mot chaleureux pour la communaute (jamais de prix)
 type GmTheme = 'joke' | 'games' | 'community'
+// Numero du jour a Paris : fait tourner les themes.
+const parisDay = () => Math.floor(Date.parse(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date()) + 'T00:00:00Z') / 86400000)
 function pickGmTheme(): GmTheme {
-  const parisDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date())
   const themes: GmTheme[] = ['joke', 'games', 'community']
-  return themes[Math.floor(Date.parse(parisDay + 'T00:00:00Z') / 86400000) % 3]
+  return themes[parisDay() % 3]
 }
 const VOICE = [
   'You write as Francis, who runs a friendly Telegram community. He talks like a normal, relaxed person: simple words, natural tone, light humour.',
@@ -59,59 +58,39 @@ function gmPrompt(lang: 'English' | 'French', theme: GmTheme): string {
     '- Output ONLY the message.',
   ].join(NL)
 }
-function gnPrompt(lang: 'English' | 'French'): string {
+// Une mise en scene par soir : le message la joue a fond.
+const GN_SCENES = [
+  'a dead-serious BREAKING NEWS flash about something ridiculous happening in a bedroom',
+  'an F1 team radio exchange where the pit wall orders the driver to box, box for bed',
+  'a flight captain announcing the departure to Dreamland (turbulence, seat belts, snacks)',
+  'a weather forecast for the night (snoring gusts, blanket shortage, pillow warnings)',
+  'the award ceremony of the day, with two or three absurd prizes for the group members',
+  'the sheep you count are on strike and present their demands',
+  'a live sports commentary of someone trying to plug in their phone in the dark',
+  'the terms and conditions of the night, that nobody ever reads',
+  'a nature documentary narrator observing a human who says "just one last video"',
+  'a very bad negotiation between the reader and the fridge at midnight',
+  'a customer review of the bed, five stars, with one petty complaint',
+  'a MotoGP race start where the riders are all in pyjamas',
+  'a recipe for the perfect night, with silly quantities',
+  'the pillow finally speaks up and has a few things to say',
+  'a lost and found notice for the hours of sleep that went missing',
+]
+function gnPrompt(lang: 'English' | 'French', scene: string, recent: string[]): string {
   return [
     ...VOICE,
-    'Write a short, warm GOOD NIGHT message to the group, IN ' + lang.toUpperCase() + '.',
+    'Write the GOOD NIGHT message to the group, IN ' + lang.toUpperCase() + '. It must be REALLY funny: playful, silly, full of energy, with a real punchline that makes people reply.',
+    "TONIGHT'S SCENE, play it fully: " + scene + '.',
     'RULES:',
-    '- 2 to 3 short lines, MAX 300 characters total. 0 to 2 emojis.',
-    '- No hashtags, no links, no financial talk.',
+    '- 3 to 6 short lines with line breaks, MAX 420 characters total. 3 to 5 well-placed emojis.',
+    '- Concrete, everyday, surprising details. No clichés, no motivational talk, no "sweet dreams everyone" filler.',
+    '- The LAST line wishes good night to the group, still in the joke.',
+    '- Clean humour, never mocking a person or a group. No real names or brands.',
+    ...(lang === 'French' ? ['- Think directly in French, with the humour and expressions French people really use. Speak to the group with "vous", or "tu" if you address one reader; never mix.'] : []),
+    '- No hashtags, no links, no markdown, no financial talk.',
+    ...(recent.length ? ['- Do not reuse the jokes of these recent messages:', ...recent.slice(-8).map((r) => '  * ' + r.replace(/\s+/g, ' '))] : []),
     '- Output ONLY the message.',
   ].join(NL)
-}
-
-// -- Telegram (topic General = pas de message_thread_id) -------
-// ── Bascule de langue PRÉ-ENREGISTRÉE (bouton 🇬🇧/🇫🇷 instantané) ──
-const NLANG_BTN = { inline_keyboard: [[{ text: 'Translate in French 🇫🇷', callback_data: 'nlang:fr' }]] }
-async function storeI18n(chatId: number, messageId: number, en: string, fr: string): Promise<void> {
-  const url = Deno.env.get('SUPABASE_URL'); const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key || !messageId) return
-  try {
-    await tfetch(url + '/rest/v1/news_i18n', {
-      method: 'POST',
-      headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ chat_id: chatId, message_id: messageId, en, fr }),
-    })
-  } catch (e) { console.error('storeI18n', String(e)) }
-}
-// Poste (texte seul) dans la langue par défaut du groupe + bouton, et
-// pré-enregistre les DEUX versions pour la bascule instantanée.
-async function postI18n(token: string, chatId: number, defaultLang: 'en' | 'fr', en: string, fr: string): Promise<void> {
-  const text = (defaultLang === 'fr') ? fr : en
-  let messageId = 0
-  try {
-    const r = await tfetch('https://api.telegram.org/bot' + token + '/sendMessage', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true, reply_markup: NLANG_BTN }),
-    })
-    const d = await r.json(); if (d && d.ok) messageId = Number(d.result?.message_id) || 0
-  } catch (e) { console.error('postI18n text', String(e)) }
-  await storeI18n(chatId, messageId, en, fr)
-}
-
-// Marque l'ENVOI REEL (apres publication Telegram OK) pour le rapport 22h20.
-async function markSent(jobKey: string): Promise<void> {
-  const url = Deno.env.get('SUPABASE_URL')
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  if (!url || !key) return
-  try {
-    const today = new Date().toISOString().slice(0, 10)
-    await tfetch(url + '/rest/v1/automation_sent', {
-      method: 'POST',
-      headers: { apikey: key, Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
-      body: JSON.stringify({ day: today, job_key: jobKey }),
-    })
-  } catch { /* best-effort */ }
 }
 
 // -- Point d'entree --------------------------------------------
@@ -121,7 +100,6 @@ Deno.serve(async (req: Request) => {
 
   const geminiKey = Deno.env.get('GEMINI_API_KEY')
   const botToken = Deno.env.get('BOT_TOKEN')
-  const enChatId = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104') // The Chicken Coop
   if (!geminiKey || !botToken) return new Response('missing config', { status: 500 })
 
   let kind: 'gm_joke' | 'gn' = 'gm_joke'
@@ -133,8 +111,10 @@ Deno.serve(async (req: Request) => {
     if (body && body.dryRun === true) dryRun = true
   } catch { /* corps vide -> gm_joke */ }
 
+  const recent = kind === 'gn' ? (await recentTopics('eq.gn', 240)).map((t) => t.summary) : []
+  const scene = GN_SCENES[parisDay() % GN_SCENES.length]
   const gmTheme = pickGmTheme()   // meme registre pour EN et FR le meme jour
-  const promptFor = (lang: 'English' | 'French') => (kind === 'gn') ? gnPrompt(lang) : gmPrompt(lang, gmTheme)
+  const promptFor = (lang: 'English' | 'French') => (kind === 'gn') ? gnPrompt(lang, scene, recent) : gmPrompt(lang, gmTheme)
 
   if (dryRun) {
     const en = await generate(promptFor('English'))
@@ -151,9 +131,11 @@ Deno.serve(async (req: Request) => {
       // EN (défaut) -> The Chicken Coop (General), bouton 🇬🇧/🇫🇷 pré-enregistré.
       // Poulailler supprimé : plus d'envoi FR séparé (FR via le bouton du Coop).
       if (!enText) { console.error('daily-general[' + kind + '] EN/FR vides'); return }
-      await postI18n(botToken, enChatId, 'en', enText, frText)
+      const { id } = await postI18n(botToken, { threadId: 0, photo: null, html: false, en: enText, fr: frText })
+      if (!id) { console.error('daily-general[' + kind + '] envoi Telegram refuse'); return }
+      if (kind === 'gn') await logTopic('gn', enText)
       await markSent(kind === 'gn' ? 'franc-gn' : 'franc-gm-joke')
-      console.log('daily-general[' + kind + '] poste')
+      console.log('daily-general[' + kind + '] poste', enText.slice(0, 500), '||', frText.slice(0, 500))
     } catch (e) { console.error('daily-general[' + kind + '] bg exception', String(e)) }
   })()
   ;(globalThis as any).EdgeRuntime?.waitUntil?.(bg)

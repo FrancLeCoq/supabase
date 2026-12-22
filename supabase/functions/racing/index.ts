@@ -6,10 +6,10 @@
 //  geres par bot-handler).
 //    essais, qualifs, qualifssprint, sprint, course, we, constructeurs,
 //    news (news.ts) et prog = calendrier restant (calendar.ts, sans IA)
-//  AUTOMATIQUE : {"action":"daily_news"} a 18h05, voir news.ts.
+//  AUTOMATIQUE : {"action":"daily_news"} a 18h55, voir news.ts.
 //
 //  Recherche : Gemma puis Gemini 2.5 Flash-Lite a la demande, l'inverse a
-//  18h05. Redaction : Gemini 3.5 Flash-Lite, repli 3.1 (_shared/ai.ts).
+//  18h55. Redaction : Gemini 3.5 Flash-Lite, repli 3.1 (_shared/ai.ts).
 //  Les images ne sont jamais stockees dans Supabase.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.

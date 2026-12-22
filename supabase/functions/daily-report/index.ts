@@ -28,7 +28,6 @@ const GROUPS: Group[] = [
       ['world-midday', '13:25 Actu Midi'],
       ['world-tech', '16:10 Cocorico Tech'],
       ['world-evening', '18:00 Le Monde ce Soir'],
-      ['world-night', "21:40 L'actu du Jour en Bref"],
     ],
   },
   {
@@ -36,7 +35,7 @@ const GROUPS: Group[] = [
     items: [
       ['fr-morning', '11:35 Le Coq de Midi'],
       ['fr-eu', '15:15 Le Cocorico Express'],
-      ['fr-evening', '19:50 Le Cocorico du Soir'],
+      ['fr-evening', '20:45 Le Cocorico du Soir'],
     ],
   },
   {
@@ -46,7 +45,7 @@ const GROUPS: Group[] = [
       ['daily-fact-pump-morning', '09:45 Dump'],
       ['franc-crypto-midi', '12:30 Midday'],
       ['daily-fact-pump', '17:05 Pump'],
-      ['franc-news', '18:55 Evening'],
+      ['franc-news', '19:50 Evening'],
     ],
   },
   {
@@ -56,13 +55,13 @@ const GROUPS: Group[] = [
       ['hot-midday', '13:10 Hot midi'],
       ['hot-evening', '20:10 Hot soir'],
       ['hot-wings-noon', '14:20 Photo Hot Wings'],
-      ['hot-wings-evening', '20:45 Photo du soir'],
+      ['hot-wings-evening', '21:40 Photo du soir'],
     ],
   },
   {
     title: '🏁 Racing',
     items: [
-      ['racing-news', '18:05 Actu F1 / MotoGP'],
+      ['racing-news', '18:55 Actu F1 / MotoGP'],
     ],
   },
   {

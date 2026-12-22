@@ -1,11 +1,11 @@
 // ================================================================
-//  hot-wings — photo de 14h20 et de 20h45 (topic Hot Wings, 1488).
+//  hot-wings — photo de 14h20 et de 21h40 (topic Hot Wings, 1488).
 //
 //  Le NAS choisit et telecharge la photo (Reddit bloque Supabase), puis
 //  l'envoie ici. L'IA ecrit un message different a chaque fois, EN + FR.
 //  Boutons : lien direct vers le Golden Rooster + traduction FR.
 //
-//  POST ?time=14:20|20:45[&test=1], corps = la photo.
+//  POST ?time=14:20|21:40[&test=1], corps = la photo.
 //  Securite : x-nas-time + x-nas-sign (HMAC du token du bot, que le NAS a
 //  deja), ou x-cron-secret. Avec x-cron-secret, corps JSON { photo: <url> }.
 //  Reponse : { ok, error? }.
@@ -31,7 +31,7 @@ const NOON: Slot = {
 }
 const EVENING: Slot = {
   job: 'hot-wings-evening',
-  goal: 'It is 8:45 pm. Wish the reader a lovely, sweet and gentle evening, then invite them to the private group for more comforting photos and videos (always name "photos and videos").',
+  goal: 'It is 9:40 pm. Wish the reader a lovely, sweet and gentle evening, then invite them to the private group for more comforting photos and videos (always name "photos and videos").',
   angles: ['the end of a long day', 'a soft blanket and dim lights', 'a candle or a glass of wine', 'the quiet of the evening', 'a tender little note', 'the night falling', 'a slow bath', 'music playing low', 'the sofa calling', 'letting go of the stress of the day'],
   buttons: ['🌙 More sweetness', '💋 Keep the evening going', '✨ More this way', '🕯️ Come unwind', '🌶️ A softer night'],
   backup: [['Have a lovely, gentle evening. More comforting photos and videos are waiting for you. 🌙', "Belle et douce soirée à toi. D'autres photos et vidéos réconfortantes t'attendent. 🌙"],
