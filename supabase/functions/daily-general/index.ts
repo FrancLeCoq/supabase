@@ -83,6 +83,7 @@ function gnPrompt(lang: 'English' | 'French', scene: string, recent: string[]): 
     "TONIGHT'S SCENE, play it fully: " + scene + '.',
     'RULES:',
     '- 3 to 6 short lines with line breaks, MAX 420 characters total. 3 to 5 well-placed emojis.',
+    '- Each line is ONE short spoken sentence, 90 characters at most: set-up first, funny word last. Never explain the joke.',
     '- Concrete, everyday, surprising details. No clichés, no motivational talk, no "sweet dreams everyone" filler.',
     '- The LAST line literally says ' + (lang === 'French' ? '"bonne nuit"' : '"good night"') + ' to the group, still in the joke.',
     '- Clean humour, never mocking a person or a group. No first names, real people or brands: use funny descriptions instead.',
