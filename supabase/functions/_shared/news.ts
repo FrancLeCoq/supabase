@@ -17,7 +17,7 @@ export function sameStory(a: string, b: string): boolean {
 // execution via retry-later : le resultat d'une recherche n'est jamais perdu.
 export interface Carry { retry: number; found?: SearchResult; rejected?: string[] }
 export interface Next { carry: Carry; waitMs: number }
-export const MAX_RETRY = 10
+export const MAX_RETRY = 15
 const LIFE = 120000          // duree utile d'une execution
 export const readCarry = (v: any): Carry => ({ retry: Number(v?.retry) || 0, found: v?.found?.text ? v.found : undefined, rejected: Array.isArray(v?.rejected) ? v.rejected : [] })
 
