@@ -49,7 +49,7 @@ function xPrompt(subject: string, facts: string): string {
     '- Punchy and engaging. English.',
     '- 1 to 3 relevant hashtags at the end (e.g. #FRANC #Solana #crypto). Keep $FRANC if relevant.',
     '- A couple of emojis max. NO markdown.',
-    '- NEVER include a t.me link or any URL (the link goes in a separate comment).',
+    '- NEVER include a link or any URL, and never mention one (no "link in replies", no "link in bio").',
     '- Base it on the topic; do not invent hard facts (numbers, dates) that are not given.',
     '',
     'Output ONLY the X post text, nothing else.',
