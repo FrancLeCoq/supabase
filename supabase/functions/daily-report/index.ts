@@ -13,6 +13,8 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
+import { bufferReport } from '../_shared/buffer.ts'
+
 const NL = String.fromCharCode(10)
 const REPORT_CHAT_ID = 6593812300
 
@@ -151,7 +153,8 @@ Deno.serve(async (req: Request) => {
 
   const status = await fetchStatus()
   if (!status) return new Response('status unavailable', { status: 500 })
-  const text = buildReport(status.day, status.crons)
+  const social = await bufferReport().catch((e) => { console.error('bufferReport', String(e)); return [] as string[] })
+  const text = buildReport(status.day, status.crons) + (social.length ? NL + NL + '🌐 Reseaux par Buffer' + NL + social.join(NL) : '')
 
   if (dryRun) {
     return new Response(JSON.stringify({ parisHour: h, text }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } })

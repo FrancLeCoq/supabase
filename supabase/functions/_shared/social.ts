@@ -1,5 +1,5 @@
 // ================================================================
-//  _shared/social.ts — socle commun Threads / Facebook / X (Buffer) : appels a Meta,
+//  _shared/social.ts — socle commun Threads / Facebook / X et Instagram (Buffer) : appels a Meta,
 //  comptes (coffre Supabase), file d'attente et lien photo.
 //
 //  La photo est relue chez Telegram par un lien signe et temporaire (servi par
@@ -9,6 +9,7 @@ import { tfetch } from './ai.ts'
 import { db } from './publish.ts'
 
 export type Network = 'threads' | 'facebook' | 'buffer'
+export const isPhoto = (fileId: string) => !!fileId && !isClip(fileId)
 export interface Reply { data: any; error: string; expired: boolean }
 
 export async function meta(url: string, params: Record<string, string>, method = 'GET', ms = 25000): Promise<Reply> {
@@ -33,24 +34,30 @@ export const saveAccount = async (name: Network, a: unknown) => !!await db('rpc/
 export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
 // asked : demande par le owner (bouton, /post) -> immediat, il recoit le resultat.
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
-export async function queuePost(fn: Network, text: string, fileId = '', asked = false): Promise<boolean> {
-  const body = { text, fileId, asked }
+export async function queuePost(fn: Network, text: string, fileId = '', asked = false, to = ''): Promise<boolean> {
+  const body = { text, fileId, asked, ...(to ? { to } : {}) }
   return !!await (asked
     ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: fn, p_body: body }) })
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
 }
-// Actu automatique : Threads et X dans la langue de Telegram, Facebook en francais.
+// Actu automatique : Threads, X et Instagram dans la langue de Telegram, Facebook en
+// francais. Instagram ne recoit que les actus avec photo.
 // x : texte propre a X, si sa mise en page differe.
 export async function queueNews(home: string, fr: string, fileId: string, x = home): Promise<void> {
   await queuePost('threads', home, fileId)
   await queuePost('buffer', x, fileId)
   await queuePost('facebook', fr, fileId)
+  if (isPhoto(fileId) && (await loadAccount('buffer'))?.ig) await queuePost('buffer', home, fileId, false, 'instagram')
 }
 // Demande du owner (Breaking news perso, /post) : part tout de suite sur chaque
 // reseau relie. Rend la phrase a ajouter a la confirmation.
 export async function publishEverywhere(home: string, fr: string, fileId: string): Promise<string> {
   const nets: [Network, string, string][] = [['threads', 'Threads', home], ['buffer', 'X', home], ['facebook', 'Facebook', fr]]
-  const state = await Promise.all(nets.map(async ([fn, , text]) => !await loadAccount(fn) ? 'off' : await queuePost(fn, text, fileId, true) ? 'ok' : 'ko'))
+  if (isPhoto(fileId)) nets.push(['buffer', 'Instagram', home])
+  const state = await Promise.all(nets.map(async ([fn, name, text]) => {
+    const acc = await loadAccount(fn), ig = name === 'Instagram'
+    return !acc || (ig && !acc.ig) ? 'off' : await queuePost(fn, text, fileId, true, ig ? 'instagram' : '') ? 'ok' : 'ko'
+  }))
   const list = (s: string) => nets.filter((_, i) => state[i] === s).map((n) => n[1]).join(', ')
   return (list('ok') ? '\n🌐 Envoi en cours : ' + list('ok') + '. Tu reçois chaque lien ici.' : '')
     + (list('ko') ? '\n⚠️ Envoi impossible cette fois : ' + list('ko') + '.' : '')
@@ -63,8 +70,8 @@ export async function sign(value: string): Promise<string> {
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode('threads-photo:' + value)))
   return [...mac].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
-export async function photoLink(fileId: string): Promise<string> {
+export async function photoLink(fileId: string, fit = false): Promise<string> {
   const until = String(Date.now() + 3600000), clip = isClip(fileId)
   fileId = fileId.replace(/^\w+:/, '')
-  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/' + (clip ? 'video.mp4?' : 'photo.jpg?') + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until) })
+  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/' + (clip ? 'video.mp4?' : 'photo.jpg?') + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until), ...(fit ? { fit: '1' } : {}) })
 }

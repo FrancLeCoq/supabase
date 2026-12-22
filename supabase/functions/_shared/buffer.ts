@@ -1,12 +1,14 @@
 // ================================================================
-//  _shared/buffer.ts — publication sur X par l'API de Buffer.
+//  _shared/buffer.ts — publication sur X et Instagram par l'API de Buffer.
 //  Compte X gratuit : 280 caracteres. Au-dela, l'IA ecrit une version courte.
+//  Buffer gratuit : 1000 appels par 30 jours. Une actu = un seul appel ; les
+//  echecs eventuels sont releves chaque soir en une fois (bufferReport).
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'
-import { isClip, loadAccount, photoLink, saveAccount } from './social.ts'
+import { isClip, isPhoto, loadAccount, photoLink, saveAccount } from './social.ts'
 
 const X_MAX = 280
-export interface XAccount { token: string; id: string; org: string; name: string }
+export interface XAccount { token: string; id: string; org: string; name: string; ig?: { id: string; name: string } }
 export const xAccount = (): Promise<XAccount | null> => loadAccount('buffer')
 
 async function call(url: string, token: string, body: unknown, headers: Record<string, string> = {}): Promise<{ data: any; error: string; lost: boolean }> {
@@ -22,17 +24,21 @@ const gql = async (token: string, query: string, variables: unknown = {}) => {
   return { ...r, data: r.data?.data ?? null }
 }
 
-export async function connectX(token: string): Promise<{ name: string; error: string }> {
-  const no = (error: string) => ({ name: '', error })
+export async function connectBuffer(token: string): Promise<{ name: string; ig: string; error: string }> {
+  const no = (error: string) => ({ name: '', ig: '', error })
   const a = await gql(token, '{ account { organizations { id } } }')
   if (!a.data) return no(a.error)
   for (const org of a.data.account.organizations) {
-    const c = await gql(token, 'query($id: OrganizationId!) { channels(input: { organizationId: $id }) { id name service isDisconnected } }', { id: org.id })
+    const c = await gql(token, 'query($id: OrganizationId!) { channels(input: { organizationId: $id }) { id name service type isDisconnected } }', { id: org.id })
     if (!c.data) return no(c.error)
-    const x = c.data.channels.find((v: any) => v.service === 'twitter')
+    const find = (service: string) => c.data.channels.find((v: any) => v.service === service)
+    const x = find('twitter'), ig = find('instagram')
     if (!x) continue
     if (x.isDisconnected) return no('ton compte X est déconnecté dans Buffer, reconnecte-le d\'abord')
-    return await saveAccount('buffer', { token, id: x.id, org: org.id, name: x.name }) ? { name: x.name, error: '' } : no('enregistrement impossible')
+    if (ig?.isDisconnected) return no('ton compte Instagram est déconnecté dans Buffer, reconnecte-le d\'abord')
+    if (ig?.type === 'profile') return no('ton compte Instagram est un compte personnel. Passe-le en compte professionnel (Créateur ou Entreprise), puis reconnecte-le dans Buffer')
+    const acc: XAccount = { token, id: x.id, org: org.id, name: x.name, ...(ig ? { ig: { id: ig.id, name: ig.name } } : {}) }
+    return await saveAccount('buffer', acc) ? { name: x.name, ig: ig?.name || '', error: '' } : no('enregistrement impossible')
   }
   return no('aucun compte X dans ce Buffer')
 }
@@ -93,32 +99,72 @@ export async function xPost(html: string, photo: boolean): Promise<{ text: strin
 const CREATE = `mutation($input: CreatePostInput!) { createPost(input: $input) {
   __typename ... on PostActionSuccess { post { id } } ... on MutationError { message } } }`
 
-export async function publishX(html: string, fileId = ''): Promise<{ link: string; error: string; connected: boolean }> {
-  const out = (link: string, error: string, connected = true) => ({ link, error, connected })
+interface Result { link: string; error: string; connected: boolean }
+const out = (link: string, error: string, connected = true): Result => ({ link, error, connected })
+
+// Envoie la photo ou la video a Buffer, qui la relit par notre lien signe.
+async function upload(acc: XAccount, fileId: string, fit = false): Promise<{ assets: any[]; error: string }> {
+  const clip = isClip(fileId), name = clip ? 'video.mp4' : 'photo.jpg'
+  const up = await call('https://uploads.buffer.com/uploads/url', acc.token, { url: await photoLink(fileId, fit), metadata: { title: name, filename: name, organizationId: acc.org } }, { Prefer: 'wait=30' })
+  const id = up.data?.id || up.data?.asset?.id || up.data?.data?.id
+  return id ? { assets: [{ [clip ? 'video' : 'image']: { id } }], error: '' } : { assets: [], error: up.error || JSON.stringify(up.data).slice(0, 200) }
+}
+const create = (acc: XAccount, channelId: string, text: string, assets: any[], metadata?: unknown) =>
+  gql(acc.token, CREATE, { input: { channelId, text, assets, mode: 'shareNow', schedulingType: 'automatic', ...(metadata ? { metadata } : {}) } })
+// asked : on attend le lien pour le donner au owner. Sinon un seul appel suffit.
+async function finish(acc: XAccount, r: Awaited<ReturnType<typeof gql>>, asked: boolean): Promise<Result> {
+  const id = r.data?.createPost?.post?.id
+  if (!id) return out('', r.error || r.data?.createPost?.message || 'refus sans explication')
+  for (let i = 0; asked && i < 3; i++) {
+    await new Promise((ok) => setTimeout(ok, 18000))
+    const s = (await gql(acc.token, 'query($id: PostId!) { post(input: { id: $id }) { status externalLink error { message } } }', { id })).data?.post
+    if (s?.status === 'sent') return out(s.externalLink || 'publié', '')
+    if (s?.status === 'error') return out('', s.error?.message || 'publication refusée')
+  }
+  return out('en cours d\'envoi (' + id + ')', '')
+}
+
+export async function publishX(html: string, fileId = '', asked = false): Promise<Result> {
   const acc = await xAccount()
   if (!acc) return out('', 'compte X non relié', false)
   const p = await xPost(html, !!fileId)
   if (!p.text && html) return out('', 'version courte impossible cette fois')
   let assets: any[] = []
-  const clip = isClip(fileId), name = clip ? 'video.mp4' : 'photo.jpg'
+  const clip = isClip(fileId)
   if (p.photo) {
-    const up = await call('https://uploads.buffer.com/uploads/url', acc.token, { url: await photoLink(fileId), metadata: { title: name, filename: name, organizationId: acc.org } }, { Prefer: 'wait=30' })
-    const id = up.data?.id || up.data?.asset?.id || up.data?.data?.id
-    if (id) assets = [{ [clip ? 'video' : 'image']: { id } }]
-    else if (clip || !html) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer' + (up.error ? ' (' + up.error + ')' : ''))
-    else console.error('buffer: photo refusee, texte seul', up.error || JSON.stringify(up.data).slice(0, 300))
+    const up = await upload(acc, fileId)
+    if (up.error && (clip || !html)) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer (' + up.error + ')')
+    if (up.error) console.error('buffer: photo refusee, texte seul', up.error)
+    assets = up.assets
   }
-  const create = (list: any[]) => gql(acc.token, CREATE, { input: { channelId: acc.id, text: list.length ? p.text : p.bare, assets: list, mode: 'shareNow', schedulingType: 'automatic' } })
-  let r = await create(assets)
+  let r = await create(acc, acc.id, assets.length ? p.text : p.bare, assets)
   // Nouvel essai sans photo seulement si Buffer a REFUSE (sans reponse, c'est peut-etre parti).
-  if (assets.length && !clip && html && !r.lost && !r.data?.createPost?.post) { console.error('buffer: avec photo', r.error || r.data?.createPost?.message); r = await create([]) }
-  const id = r.data?.createPost?.post?.id
-  if (!id) return out('', r.error || r.data?.createPost?.message || 'refus sans explication')
-  for (let i = 0; i < 4; i++) {
-    await new Promise((ok) => setTimeout(ok, 12000))
-    const s = (await gql(acc.token, 'query($id: PostId!) { post(input: { id: $id }) { status externalLink error { message } } }', { id })).data?.post
-    if (s?.status === 'sent') return out(s.externalLink || 'publié', '')
-    if (s?.status === 'error') return out('', s.error?.message || 'X a refusé la publication')
-  }
-  return out('en cours d\'envoi (' + id + ')', '')
+  if (assets.length && !clip && html && !r.lost && !r.data?.createPost?.post) { console.error('buffer: avec photo', r.error || r.data?.createPost?.message); r = await create(acc, acc.id, p.bare, []) }
+  return finish(acc, r, asked)
+}
+
+// Instagram : photo obligatoire, jamais de texte seul. Legende de 2200 caracteres au plus.
+export async function publishInstagram(html: string, fileId: string, asked = false): Promise<Result> {
+  const acc = await xAccount()
+  if (!acc?.ig) return out('', 'compte Instagram non relié', false)
+  if (!isPhoto(fileId)) return out('', 'photo obligatoire')
+  const up = await upload(acc, fileId, true)
+  if (up.error) return out('', 'photo refusée par Buffer (' + up.error + ')')
+  return finish(acc, await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: 'post', shouldShareToFeed: true } }), asked)
+}
+
+// Bilan du jour pour le rapport du soir : un seul appel pour tout.
+export async function bufferReport(): Promise<string[]> {
+  const acc = await xAccount()
+  if (!acc) return []
+  const r = await gql(acc.token, `query($i: PostsInput!, $c: ChannelsInput!) { posts(first: 60, input: $i) { edges { node { status channelId text error { message } } } } channels(input: $c) { id isDisconnected } }`,
+    { i: { organizationId: acc.org, filter: { createdAt: { start: new Date(Date.now() - 86400000).toISOString() } } }, c: { organizationId: acc.org } })
+  if (!r.data) return ['⚠️ Buffer : ' + r.error]
+  const posts = r.data.posts.edges.map((e: any) => e.node)
+  return [['X', acc.id], ...(acc.ig ? [['Instagram', acc.ig.id]] : [])].flatMap(([name, id]) => {
+    const mine = posts.filter((p: any) => p.channelId === id), bad = mine.filter((p: any) => p.status === 'error')
+    const off = r.data.channels.find((c: any) => c.id === id)?.isDisconnected !== false
+    return [(bad.length || off ? '⚠️ ' : '✅ ') + name + ' : ' + mine.filter((p: any) => p.status === 'sent').length + ' publies sur 24h' + (off ? ' - compte deconnecte dans Buffer' : ''),
+      ...bad.map((p: any) => '   ❌ ' + String(p.text).slice(0, 50) + '... : ' + (p.error?.message || 'refus'))]
+  })
 }
