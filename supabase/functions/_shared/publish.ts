@@ -84,6 +84,20 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   return id
 }
 
+// Creneau programme en echec (quota, Gemma surcharge...) : on la relance
+// une minute plus tard (relais retry-later), 5 fois au maximum.
+export async function retryLater(fn: string, body: Record<string, unknown>): Promise<void> {
+  const n = Number(body.retry) || 0
+  if (n >= 5) { console.error(fn, 'abandon apres 5 relances'); return }
+  try {
+    const res = await tfetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/retry-later', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': Deno.env.get('CRON_SECRET') || '' },
+      body: JSON.stringify({ fn, body: { ...body, retry: n + 1 } }),
+    }, 15000)
+    console.log(fn, 'relance', n + 1, 'HTTP', res.status)
+  } catch (e) { console.error(fn, 'relance impossible', String(e)) }
+}
+
 // -- Copie pour X (owner) ---------------------------------------
 export function xRow(text: string): any[] {
   const x = { text: '📤 Publier sur X', url: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) }
