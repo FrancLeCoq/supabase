@@ -1,11 +1,11 @@
 // ================================================================
 //  /humour (owner) — photo + texte publies tels quels, dans la langue
 //  d'origine : General de The Chicken Coop (bouton de traduction vers l'autre
-//  langue) et Threads.
+//  langue), Threads, X (raccourci si besoin) et Facebook (en francais).
 // ================================================================
 import { esc, formatCall } from '../_shared/ai.ts'
 import { dmOwner, type Lang, postI18n } from '../_shared/publish.ts'
-import { queuePost } from '../_shared/social.ts'
+import { publishEverywhere } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const MAX = 500   // limite de Threads
@@ -36,6 +36,6 @@ export async function publishHumour(token: string, text: string, fileId: string)
   const own = esc(text), other = esc(t.other), fr = t.lang === 'fr'
   const sent = await postI18n(token, { threadId: 0, home: t.lang, photo: fileId ? { url: fileId } : null, photoOnly: !!fileId, en: fr ? other : own, fr: fr ? own : other })
   if (!sent.id) { await dmOwner(token, '❌ Telegram a refusé la publication. Rien n\'a été publié.'); return }
-  const queued = await queuePost('threads', own, sent.fileId, true)
-  await dmOwner(token, '✅ Publié : https://t.me/LeCoqFrancis/1/' + sent.id + (queued ? '\nEnvoi sur Threads en cours…' : '\n⚠️ Threads : envoi impossible cette fois.'))
+  const more = await publishEverywhere(own, fr ? own : other, sent.fileId)
+  await dmOwner(token, '✅ Publié : https://t.me/LeCoqFrancis/1/' + sent.id + more)
 }

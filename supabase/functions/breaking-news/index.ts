@@ -4,7 +4,7 @@
 //
 //  Recherche (Gemma, repli Gemini 2.5 Flash-Lite) -> redaction EN + FR ->
 //  photo de l'article -> apercu envoye au owner, qui publie avec image,
-//  sans image, sur Telegram + Threads, ou annule (boutons pd:* geres par bot-handler).
+//  sans image sur tous les canaux (Telegram, Threads, X, Facebook), ou annule (boutons pd:* geres par bot-handler).
 //  Rien trouve en ligne -> le sujet est presente comme une rumeur.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
@@ -64,8 +64,8 @@ async function runX(token: string, subject: string, facts: string): Promise<void
     await dmOwner(token, '📤 Annonce prête pour X' + NL + NL + post, [xRow(post)])
     return
   }
-  // General de The Chicken Coop (threadId 0) ; Threads recoit la version francaise.
-  await sendDraft(token, { en: esc(post), fr: esc(fr.trim()), threadId: 0, photo: null, xText: post, label: '📤 Annonce X', textOnly: true, threads: true })
+  // General de The Chicken Coop (threadId 0) ; Threads et X en anglais, Facebook en francais.
+  await sendDraft(token, { en: esc(post), fr: esc(fr.trim()), threadId: 0, photo: null, xText: post, label: '📤 Annonce X', textOnly: true, everywhere: true })
 }
 async function prepare(category: string, subject: string, found: SearchResult) {
   const cat = CAT[category]
@@ -93,7 +93,7 @@ async function run(token: string, category: string, subject: string, carry: Carr
   const { cat, news, picture, trace } = await prepare(category, subject, step.found)
   console.log('breaking[' + category + ']', trace.join(' / '))
   if (!news) { await dmOwner(token, '🚨 Impossible de rédiger. Réessaie avec un sujet plus précis.'); return }
-  await sendDraft(token, { en: news.en, fr: news.fr, threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head, label: cat.label, threads: true })
+  await sendDraft(token, { en: news.en, fr: news.fr, threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head, label: cat.label, everywhere: true })
 }
 
 Deno.serve(async (req: Request) => {

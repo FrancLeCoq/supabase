@@ -318,7 +318,7 @@ Deno.serve(async (req: Request) => {
       const imgUrl = imageUrlFor(kind)
       if (!await closeJob(result.job)) return   // deja publie par une autre execution
       if (result.review) {
-        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider', threads: true })
+        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider', everywhere: true })
         return
       }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.

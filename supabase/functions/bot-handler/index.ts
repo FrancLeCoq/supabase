@@ -22,7 +22,7 @@ import { logTopic, postI18n, tg } from '../_shared/publish.ts'
 import { esc } from '../_shared/ai.ts'
 import { connectX, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
-import { queuePost } from '../_shared/social.ts'
+import { publishEverywhere } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { publishHumour } from './humour.ts'
@@ -664,7 +664,7 @@ Deno.serve(async (req) => {
       }
 
       // ── Brouillons d'actu : publier avec / sans image, ou annuler (OWNER) ──
-      //    pd:img:<id> | pd:txt:<id> | pd:thr:<id> (+ Threads) | pd:no:<id>  (table publish_drafts)
+      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:no:<id>  (table publish_drafts)
       if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
         const [, action, draftId] = cb.data.split(':')
@@ -672,9 +672,10 @@ Deno.serve(async (req) => {
         const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
         if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés chaque soir à 23h30).'); return new Response('ok') }
+        let more = ''
         if (action !== 'no') {
           const { id, fileId } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
-            photo: action !== 'txt' && d.photo_file_id ? { url: d.photo_file_id } : null })
+            photo: !action.endsWith('txt') && d.photo_file_id ? { url: d.photo_file_id } : null })
           if (!id) {
             await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', d.id)
             await sendMessage(cbToken, cbUser.id, '❌ Telegram a refusé la publication. Tu peux réessayer avec les mêmes boutons.')
@@ -682,13 +683,15 @@ Deno.serve(async (req) => {
           }
           if (d.pin) await pinMessage(cbToken, CHICKEN_COOP, id)
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
-          if (action === 'thr' && !await queuePost('threads', d.home === 'fr' ? d.fr : d.en, fileId, true)) await sendMessage(cbToken, cbUser.id, '⚠️ Threads : envoi impossible cette fois.')
+          // d.html = false : textes bruts, a proteger car les reseaux lisent du HTML.
+          const safe = (s: string) => d.html === false ? esc(s) : s
+          if (action.startsWith('a') || action === 'thr') more = await publishEverywhere(safe(d.home === 'fr' ? d.fr : d.en), safe(d.fr), fileId)
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
         const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
         if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: left } })
         await cbSupa.from('publish_drafts').delete().eq('id', d.id)
-        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.' + (action === 'thr' ? ' Envoi sur Threads en cours…' : ''))
+        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.' + more)
         return new Response('ok')
       }
 
@@ -997,7 +1000,7 @@ Deno.serve(async (req) => {
 
     // ══════════════════════════════════════════════════════════
     //  /humour (OWNER, prive) — photo + texte publies dans le General et sur
-    //  Threads. En une fois (« /humour texte » en legende) ou en reponse.
+    //  les reseaux relies. En une fois (« /humour texte » en legende) ou en reponse.
     // ══════════════════════════════════════════════════════════
     if (userId === OWNER_ID && msg.chat?.type === 'private') {
       const words = (msg.text || msg.caption || '').trim()
@@ -1021,7 +1024,7 @@ Deno.serve(async (req) => {
           await ask('humour:' + photoId)
           await sendMessage(token, chatId, photoId
             ? '😂 Photo reçue. Envoie maintenant le texte, en français ou en anglais.'
-            : '😂 <b>Humour</b>\n\nEnvoie ta photo avec le texte en légende, en français ou en anglais (ou juste un texte).\n\n⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop et Threads.')
+            : '😂 <b>Humour</b>\n\nEnvoie ta photo avec le texte en légende, en français ou en anglais (ou juste un texte).\n\n⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, Threads, X et Facebook (en français).')
           return new Response('ok')
         }
         if (isCmd) await supabase.from('admin_pending').delete().eq('owner_id', userId)
@@ -1121,9 +1124,9 @@ Deno.serve(async (req) => {
         `<i>(classements et calendriers en image)</i>\n\n` +
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
-        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce X (+ Telegram et Threads)\n` +
-        `<i>(aperçu, puis publier avec ou sans image, ou sur Telegram + Threads)</i>\n\n` +
-        `<b>😂 Humour</b>\n/humour — Photo + texte, publiés dans le General et sur Threads\n\n` +
+        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce $FRANC\n` +
+        `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook)</i>\n\n` +
+        `<b>😂 Humour</b>\n/humour — Photo + texte, publiés partout : General, Threads, X, Facebook\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
@@ -1165,7 +1168,7 @@ Deno.serve(async (req) => {
         `20h45 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `21h40 — 🌍 World Roost · Nuit\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères maximum\n\n` +
+        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1345,7 +1348,7 @@ Deno.serve(async (req) => {
       await deleteMessage(token, chatId, messageId)
       const r = await connectX(key)
       await sendMessage(token, chatId, r.name
-        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop de 280 caractères maximum y seront publiées.`
+        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin.`
         : '❌ Buffer refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
