@@ -1,39 +1,21 @@
 // ================================================================
-//  _shared/threads.ts — publication sur Threads (toujours en francais).
-//
-//  queueThreads() confie le post a la fonction "threads", qui a tout son temps
-//  (Meta demande d'attendre le traitement de la photo avant de publier).
-//  La photo est relue chez Telegram par un lien signe et temporaire :
-//  aucun stockage Supabase, et le token du bot n'est jamais expose.
+//  _shared/threads.ts — publication sur Threads, dans la langue du message
+//  Telegram. La fonction "threads" l'appelle : Meta demande d'attendre le
+//  traitement de la photo avant de publier.
 // ================================================================
-import { stripTags, tfetch } from './ai.ts'
-import { db } from './publish.ts'
+import { stripTags } from './ai.ts'
+import { loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
 const API = 'https://graph.threads.net/'
 const MAX = 500
 const RENEW_MS = 7 * 86400000
 
 export interface Account { token: string; id: string; username: string; renewed_at: string }
-type Reply = { data: any; error: string; expired: boolean }
-
-async function call(path: string, params: Record<string, string>, method = 'GET'): Promise<Reply> {
-  try {
-    const q = new URLSearchParams(params)
-    const res = method === 'GET' ? await tfetch(API + path + '?' + q, {}, 25000) : await tfetch(API + path, { method, body: q }, 25000)
-    const data = await res.json().catch(() => null)
-    if (res.ok && data) return { data, error: '', expired: false }
-    const e = data?.error || {}
-    return { data: null, error: String(e.error_user_msg || e.message || 'HTTP ' + res.status).slice(0, 200), expired: e.code === 190 }
-  } catch (_) { return { data: null, error: 'Threads ne répond pas', expired: false } }
-}
+const call = (path: string, params: Record<string, string>, method = 'GET') => meta(API + path, params, method)
 
 // -- Compte -----------------------------------------------------
-export async function account(): Promise<Account | null> {
-  const res = await db('rpc/threads_account', { method: 'POST', body: '{}' })
-  const a = res ? await res.json() : null
-  return a?.token && a?.id ? a : null
-}
-const save = async (a: Account) => !!await db('rpc/save_threads_account', { method: 'POST', body: JSON.stringify({ p_account: a }) })
+export const account = (): Promise<Account | null> => loadAccount('threads')
+const save = (a: Account) => saveAccount('threads', a)
 
 // Le jeton dure 60 jours : il est renouvele chaque semaine, au fil des posts.
 async function renew(a: Account): Promise<Account> {
@@ -86,18 +68,6 @@ export function threadsText(html: string, photo: boolean): string {
   return body.trim() + credit
 }
 
-// -- Photo : lien signe vers la fonction "threads" ----------------
-export async function sign(value: string): Promise<string> {
-  const enc = new TextEncoder()
-  const key = await crypto.subtle.importKey('raw', enc.encode(Deno.env.get('CRON_SECRET') || ''), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode('threads-photo:' + value)))
-  return [...mac].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
-export async function photoLink(fileId: string): Promise<string> {
-  const until = String(Date.now() + 3600000)
-  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads?' + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until) })
-}
-
 // -- Publication ------------------------------------------------
 async function container(a: Account, text: string, image: string): Promise<{ id: string; error: string; expired: boolean }> {
   const r = await call('v1.0/' + a.id + '/threads', { media_type: image ? 'IMAGE' : 'TEXT', text, ...(image ? { image_url: image } : {}), access_token: a.token }, 'POST')
@@ -127,13 +97,4 @@ export async function publish(html: string, fileId = ''): Promise<{ link: string
   if (!p.data?.id) return { link: '', error: p.error, connected: true }
   const m = await call('v1.0/' + p.data.id, { fields: 'permalink', access_token: a.token })
   return { link: String(m.data?.permalink || 'https://www.threads.net/@' + a.username), error: '', connected: true }
-}
-
-// asked : demande par le owner (bouton) -> envoi immediat, il recoit le resultat.
-// Sinon : file d'attente, publication 5 a 40 min plus tard (table threads_queue).
-export async function queueThreads(fr: string, fileId = '', asked = false): Promise<boolean> {
-  const body = { fr, fileId, asked }
-  return !!await (asked
-    ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: 'threads', p_body: body }) })
-    : db('threads_queue', { method: 'POST', body: JSON.stringify({ body }) }))
 }

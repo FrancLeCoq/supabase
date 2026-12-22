@@ -26,7 +26,8 @@
 import { esc, formatCall, isNone, stripTags } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { dmOwnerCopy, logTopic, markSent, postI18n, recentTopics, sendDraft } from '../_shared/publish.ts'
-import { queueThreads, size } from '../_shared/threads.ts'
+import { queueNews } from '../_shared/social.ts'
+import { size } from '../_shared/threads.ts'
 
 const NL = String.fromCharCode(10)
 
@@ -225,7 +226,7 @@ async function writeSnapshot(facts: string, max: { en: number; fr: number; short
     'Write it three times:',
     'EN: <English, ' + max.en + ' characters MAXIMUM>',
     'FR: <natural French, ' + max.fr + ' characters MAXIMUM>',
-    'SHORT: <natural French, ultra short, ' + max.short + ' characters MAXIMUM>',
+    'SHORT: <English, ultra short, ' + max.short + ' characters MAXIMUM>',
     '',
     'RULES: count the characters, the limits are strict. No title, no emoji. ONLY the facts above, never invent. Neutral, no financial advice. If the facts are empty, reply NONE.',
     'Output ONLY the three lines.',
@@ -271,8 +272,8 @@ async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string;
   const room = (lang: 'en' | 'fr', count: (s: string) => number) => Math.min(SNAP_MAX, TOTAL_MAX - count(stripTags(build(lang, '.'))) + 1)
   const chars = (t: string) => t.length
   const snap = isNone(facts) ? { en: '', fr: '', short: '' }
-    : await writeSnapshot(facts, { en: room('en', chars), fr: room('fr', chars), short: room('fr', size) })
-  return { ok: true, en: build('en', snap.en), fr: build('fr', snap.fr), threads: build('fr', snap.short), reason: '', logText: snap.en || 'Markets & crypto mood update this evening.' }
+    : await writeSnapshot(facts, { en: room('en', chars), fr: room('fr', chars), short: room('en', size) })
+  return { ok: true, en: build('en', snap.en), fr: build('fr', snap.fr), threads: build('en', snap.short), reason: '', logText: snap.en || 'Markets & crypto mood update this evening.' }
 }
 
 // -- Point d'entrée --------------------------------------------
@@ -323,7 +324,7 @@ Deno.serve(async (req: Request) => {
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
       const { id, fileId } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, en, fr: frText })
       if (!id) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse'); return }
-      await queueThreads(result.threads || frText, fileId)
+      await queueNews(result.threads || en, frText, fileId)
       await logTopic(kind, result.logText || stripTags(en))
       // Copie EN -> owner (pour X) pour le Crypto Evening (18h55).
       if (kind === 'evening') await dmOwnerCopy(botToken, stripTags(en))

@@ -19,8 +19,12 @@ import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, EN_TOPIC, FR_TOPIC, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
 import { logTopic, postI18n, tg } from '../_shared/publish.ts'
-import { account, connect, queueThreads } from '../_shared/threads.ts'
+import { esc } from '../_shared/ai.ts'
+import { connectPage, facebookPage } from '../_shared/facebook.ts'
+import { queuePost } from '../_shared/social.ts'
+import { account, connect } from '../_shared/threads.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
+import { publishHumour } from './humour.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
 // ══════════════════════════════════════════════════════════════
@@ -677,7 +681,7 @@ Deno.serve(async (req) => {
           }
           if (d.pin) await pinMessage(cbToken, CHICKEN_COOP, id)
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
-          if (action === 'thr' && !await queueThreads(d.fr, fileId, true)) await sendMessage(cbToken, cbUser.id, '⚠️ Threads : envoi impossible cette fois.')
+          if (action === 'thr' && !await queuePost('threads', d.home === 'fr' ? d.fr : d.en, fileId, true)) await sendMessage(cbToken, cbUser.id, '⚠️ Threads : envoi impossible cette fois.')
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
         const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
@@ -991,6 +995,41 @@ Deno.serve(async (req) => {
     const tr = (fr: string, en: string) => isFR ? fr : en
 
     // ══════════════════════════════════════════════════════════
+    //  /humour (OWNER, prive) — photo + texte publies dans le General et sur
+    //  Threads. En une fois (« /humour texte » en legende) ou en reponse.
+    // ══════════════════════════════════════════════════════════
+    if (userId === OWNER_ID && msg.chat?.type === 'private') {
+      const words = (msg.text || msg.caption || '').trim()
+      const isCmd = /^\/humour(@\w+)?(\s|$)/i.test(words)
+      let photoId = String(msg.photo?.[msg.photo.length - 1]?.file_id || ''), body = isCmd ? words.replace(/^\S+\s*/, '') : words
+      const ask = (action: string) => supabase.from('admin_pending')
+        .upsert({ owner_id: userId, action, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+      let go = isCmd
+      if (!isCmd && !words.startsWith('/')) {
+        const { data: pend } = await supabase.from('admin_pending').select('action,created_at').eq('owner_id', userId).like('action', 'humour:%').maybeSingle()
+        if (pend && Date.now() - Date.parse(pend.created_at) < 1800000) {
+          // Suppression = reservation : une reponse rejouee ne publie pas deux fois.
+          const { data: mine } = await supabase.from('admin_pending').delete().eq('owner_id', userId).eq('action', pend.action).select('action')
+          if (!mine?.length) return new Response('ok')
+          photoId = photoId || pend.action.slice(7)
+          go = true
+        }
+      }
+      if (go) {
+        if (!body) {
+          await ask('humour:' + photoId)
+          await sendMessage(token, chatId, photoId
+            ? '😂 Photo reçue. Envoie maintenant le texte, en français ou en anglais.'
+            : '😂 <b>Humour</b>\n\nEnvoie ta photo avec le texte en légende, en français ou en anglais (ou juste un texte).\n\n⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop et Threads.')
+          return new Response('ok')
+        }
+        if (isCmd) await supabase.from('admin_pending').delete().eq('owner_id', userId)
+        ;(globalThis as any).EdgeRuntime?.waitUntil?.(publishHumour(token, body, photoId).catch((e) => console.error('humour:', String(e))))
+        return new Response('ok')
+      }
+    }
+
+    // ══════════════════════════════════════════════════════════
     //  COCORICO RACING (F1 + MotoGP) — commandes OWNER, à la demande
     //  /F1essais /GPessais /F1qualifs /GPqualifs /F1sprint /GPsprint
     //  /F1course /GPcourse /F1we /GPwe /F1news /GPnews /F1prog /GPprog
@@ -1083,6 +1122,7 @@ Deno.serve(async (req) => {
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce X (+ Telegram et Threads)\n` +
         `<i>(aperçu, puis publier avec ou sans image, ou sur Telegram + Threads)</i>\n\n` +
+        `<b>😂 Humour</b>\n/humour — Photo + texte, publiés dans le General et sur Threads\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
@@ -1096,7 +1136,7 @@ Deno.serve(async (req) => {
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
         `/buystars · /cashback — Stars & cashback\n/en · /fr — langue · /play · /skip — jeux\n\n` +
-        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
+        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
       return new Response('ok')
     }
 
@@ -1124,7 +1164,7 @@ Deno.serve(async (req) => {
         `20h45 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `21h40 — 🌍 World Roost · Nuit\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard\n\n` +
+        `<b>🧵 Threads</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1272,8 +1312,24 @@ Deno.serve(async (req) => {
       await deleteMessage(token, chatId, messageId)
       const r = await connect(key, secret)
       await sendMessage(token, chatId, r.username
-        ? `✅ Compte Threads relié : <b>@${r.username}</b>\n\nLes prochaines actus World Roost et French Coop y seront publiées en français.`
+        ? `✅ Compte Threads relié : <b>@${r.username}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées.`
         : '❌ Threads refuse : ' + r.error + '.')
+      return new Response('ok')
+    }
+    // /facebook (OWNER, prive) : relie la page Facebook (memes precautions).
+    if (text.split(/\s+/)[0] === '/facebook') {
+      if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
+      const [key, appId, secret, pageId] = rawText.split(/\s+/).slice(1, 5)
+      if (key) await deleteMessage(token, chatId, messageId)
+      if (!key || !appId || !secret) {
+        const p = await facebookPage()
+        await sendMessage(token, chatId, (p ? `📘 Page Facebook reliée : <b>${esc(p.name)}</b>\n\nPour en changer : ` : '📘 Aucune page Facebook reliée.\n\nPour la relier : ') + '<code>/facebook JETON ID_APPLICATION CLE_SECRETE</code>')
+        return new Response('ok')
+      }
+      const r = await connectPage(key, appId, secret, pageId)
+      await sendMessage(token, chatId, r.name
+        ? `✅ Page Facebook reliée : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées en français.`
+        : '❌ Facebook refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
     if (text.split(/\s+/)[0] === '/franc') {
