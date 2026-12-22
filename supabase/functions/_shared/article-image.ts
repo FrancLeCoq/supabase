@@ -107,32 +107,35 @@ async function survey(sources: Source[], wanted: Set<string>, trace: string[]): 
   return found.filter((c): c is Candidate => !!c && c.score >= 3)   // 3 mots forts communs = meme sujet
 }
 const MAX_AGE = 5 * 86400000
-export interface Check { outdated: boolean; verified: boolean; picture: Picture | null }
+export interface Check { outdated: boolean; verified: boolean; busy: boolean; picture: Picture | null }
 // Controle une actu redigee puis choisit sa photo.
 //   outdated = tous les articles dates qui en parlent ont plus de 5 jours ;
-//   verified = au moins un article retrouve raconte bien cette actu.
-export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000, wantPhoto = true): Promise<Check> {
+//   verified = au moins un article retrouve raconte bien cette actu ;
+//   busy = verification impossible pour l'instant (recherche saturee).
+export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000, wantPhoto = true, needVerified = false): Promise<Check> {
   const wanted = keywords(stripTags(news.en + ' ' + news.fr)), now = Date.now(), trace = found.trace
   const recent = (c: Candidate) => c.published > now - MAX_AGE
   const story = news.item.head + '\n' + news.item.summary
   let pages = await survey(found.sources, wanted, trace)
+  let busy = !pages.length
   const budget = Math.min(leftMs - 55000, 60000)   // garde de quoi choisir la photo ensuite
   if ((!pages.length || (wantPhoto && !pages.some((c) => c.image && recent(c)))) && budget > 25000) {
     // Sources insuffisantes : seconde recherche, dediee aux articles du sujet.
     const more = await webSearch('Use Google Search to find 5 different news media articles (press websites, not videos or social networks) reporting this exact story, and give the publication date of each: ' + story, 'demand', 0.2, budget)
     trace.push('2e recherche', ...more.trace)
+    if (more.text) busy = false
     pages = pages.concat(await survey(more.sources, wanted, trace))
   }
   const dated = pages.filter((c) => c.published), verified = pages.length > 0
-  if (dated.length && !dated.some(recent)) return { outdated: true, verified, picture: null }
-  if (!wantPhoto) return { outdated: false, verified, picture: null }
+  if (dated.length && !dated.some(recent)) return { outdated: true, verified, busy, picture: null }
+  if (!wantPhoto || (needVerified && !verified)) return { outdated: false, verified, busy, picture: null }
   // Photos d'articles : le modele les regarde et ecarte logos et hors-sujet.
   const usable = pages.filter((c) => c.image && (!c.published || recent(c))).sort((a, b) => b.score - a.score).slice(0, 3)
   const shots = (await Promise.all(usable.map(download))).filter((p): p is Picture => !!p && p.bytes.length < 5 * 1024 * 1024)
   if (shots.length) {
     const pick = await chooseShot(story, shots.map((p) => ({ bytes: p.bytes, mime: p.mime, note: 'picture of the press article ' + new URL(p.page).hostname })))
-    if (pick === null || pick >= 0) { trace.push('photo article'); return { outdated: false, verified, picture: shots[pick || 0] } }
+    if (pick === null || pick >= 0) { trace.push('photo article'); return { outdated: false, verified, busy, picture: shots[pick || 0] } }
     trace.push('photos article refusees')
   }
-  return { outdated: false, verified, picture: await themePhoto(story, trace) }
+  return { outdated: false, verified, busy, picture: await themePhoto(story, trace) }
 }
