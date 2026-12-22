@@ -12,7 +12,7 @@
 import { esc, formatCall, isNone, type SearchResult, writeNews } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
 import { type Carry, closeJob, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { dmOwner, OWNER_ID, sendDraft, tg, xRow, withCredit } from '../_shared/publish.ts'
+import { dmOwner, sendDraft, xRow, withCredit } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 // logSlot : memes journaux que les actus programmees (pas de doublon ensuite).
@@ -59,8 +59,13 @@ function xPrompt(subject: string, facts: string): string {
 async function runX(token: string, subject: string, facts: string): Promise<void> {
   const post = await formatCall(xPrompt(subject, facts))
   if (isNone(post)) { await dmOwner(token, '📤 X — impossible de rédiger. Réessaie avec un sujet plus précis.'); return }
-  await tg(token, 'sendMessage', { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true,
-    text: '📤 <b>Annonce prête pour X</b>' + NL + NL + esc(post), reply_markup: { inline_keyboard: [xRow(post)] } })
+  const fr = await formatCall(['Translate this social media post into natural French. Keep the emojis, hashtags, $tickers, figures and line breaks. No markdown, no URL, 450 characters maximum.', 'Output ONLY the French text.', '', post].join(NL))
+  if (isNone(fr)) {   // pas de version francaise : texte pour X seulement
+    await dmOwner(token, '📤 Annonce prête pour X' + NL + NL + post, [xRow(post)])
+    return
+  }
+  // General de The Chicken Coop (threadId 0) ; Threads recoit la version francaise.
+  await sendDraft(token, { en: esc(post), fr: esc(fr.trim()), threadId: 0, photo: null, xText: post, label: '📤 Annonce X', textOnly: true, threads: true })
 }
 async function prepare(category: string, subject: string, found: SearchResult) {
   const cat = CAT[category]

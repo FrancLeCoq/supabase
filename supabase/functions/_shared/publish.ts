@@ -106,6 +106,7 @@ export interface Draft {
   logSlot?: string; logText?: string      // journal anti-doublon, ecrit a la publication
   visual?: boolean                        // image generee (classement) : fait partie du message
   xText?: string; label: string
+  textOnly?: boolean                      // message sans photo par nature (/x)
   threads?: boolean                       // propose aussi « Telegram + Threads »
 }
 export async function sendDraft(token: string, d: Draft): Promise<boolean> {
@@ -120,12 +121,12 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   if (!id) { await dmOwner(token, '⚠️ ' + d.label + ' : brouillon non enregistré, réessaie.'); return false }
   const kb: any[][] = []
   if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier avec image', callback_data: 'pd:img:' + id }])
-  if (!sent.fileId || !d.visual) kb.push([{ text: '📝 Publier sans image', callback_data: 'pd:txt:' + id }])
+  if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '📝 Publier sur Telegram' : '📝 Publier sans image', callback_data: 'pd:txt:' + id }])
   if (d.threads) kb.push([{ text: '🧵 Publier Telegram + Threads', callback_data: 'pd:thr:' + id }])
   kb.push(xRow(d.xText || stripTags(noCredit(d.en))))
   kb.push([{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const note = (!d.visual && !sent.fileId) ? '\n\n<i>Pas de photo d\'article exploitable cette fois.</i>' : ''
+  const note = (!d.visual && !d.textOnly && !sent.fileId) ? '\n\n<i>Pas de photo d\'article exploitable cette fois.</i>' : ''
   const ok = await tg(token, 'sendMessage', { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true,
     text: '<b>Aperçu — ' + d.label + '</b>\n\n🇬🇧 ' + plain(d.en) + '\n\n———\n\n🇫🇷 ' + plain(d.fr) + note, reply_markup: { inline_keyboard: kb } })
   return !!ok
