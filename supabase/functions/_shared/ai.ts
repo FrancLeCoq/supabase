@@ -99,6 +99,21 @@ export async function formatCall(prompt: string, temperature = 0.4): Promise<str
   return ''
 }
 
+// Question sur des images (3.5 Flash-Lite les voit). '' si les modeles echouent.
+export async function visionCall(prompt: string, images: { bytes: Uint8Array; mime: string }[]): Promise<string> {
+  const b64 = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
+  const body = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }, ...images.map((m) => ({ inline_data: { mime_type: m.mime, data: b64(m.bytes) } }))] }], generationConfig: { temperature: 0.1, maxOutputTokens: 1024 } })
+  for (const model of FORMAT_MODELS) {
+    try {
+      const res = await tfetch(geminiUrl(model), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }, 20000)
+      if (!res.ok) { console.warn('visionCall HTTP', res.status, model); await res.body?.cancel(); continue }
+      const out = extractText(await res.json())
+      if (out) return out
+    } catch (e) { console.error('visionCall', model, String(e)) }
+  }
+  return ''
+}
+
 // ── News au format epure : accroche + explication, rien d'autre ──
 export interface NewsItem { theme: string; head: string; summary: string }
 export function newsPrompt(topic: string, facts: string, lang: 'English' | 'French', extra: string[] = []): string {

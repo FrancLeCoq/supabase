@@ -25,16 +25,16 @@ export async function db(path: string, init: RequestInit = {}, prefer = 'return=
 }
 const today = () => new Date().toISOString().slice(0, 10)
 
-export interface Topic { slot: string; summary: string; image_url: string | null }
+export interface Topic { slot: string; summary: string; image_url: string | null; image_credit?: string | null }
 // slotFilter = filtre PostgREST ("like.wr_*", "in.(a,b)"...). Sans hours : jour en cours.
 export async function recentTopics(slotFilter: string, hours?: number): Promise<Topic[]> {
   const since = hours ? 'created_at=gte.' + encodeURIComponent(new Date(Date.now() - hours * 3600000).toISOString()) : 'day=eq.' + today()
-  const res = await db('daily_news_log?' + since + '&slot=' + slotFilter + '&select=slot,summary,image_url&order=created_at')
+  const res = await db('daily_news_log?' + since + '&slot=' + slotFilter + '&select=slot,summary,image_url,image_credit&order=created_at')
   const rows = res ? await res.json() : []
   return (Array.isArray(rows) ? rows : []).filter((r: any) => r && r.summary)
 }
-export async function logTopic(slot: string, summary: string, imageUrl = ''): Promise<void> {
-  await db('daily_news_log', { method: 'POST', body: JSON.stringify({ day: today(), slot, summary: summary.slice(0, 600), image_url: imageUrl || null }) })
+export async function logTopic(slot: string, summary: string, imageUrl = '', credit = ''): Promise<void> {
+  await db('daily_news_log', { method: 'POST', body: JSON.stringify({ day: today(), slot, summary: summary.slice(0, 600), image_url: imageUrl || null, image_credit: credit || null }) })
 }
 // Marque l'ENVOI REEL pour le rapport quotidien.
 export async function markSent(jobKey: string): Promise<void> {

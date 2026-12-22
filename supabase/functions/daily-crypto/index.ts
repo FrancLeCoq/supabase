@@ -25,7 +25,8 @@
 // ================================================================
 
 import { formatCall } from '../_shared/ai.ts'
-import { type Carry, findStory, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
+import { type Carry, closeJob, findStory, type Job, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
+import { sendDraft } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 
@@ -192,11 +193,11 @@ async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string
 
 // Crypto Morning / Midday : format epure (accroche + explication). Le titre est
 // deja dans le bandeau image de la rubrique.
-async function generateNews(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next }> {
+async function generateNews(carry: Carry, job?: Job): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next; job?: number; review?: boolean }> {
   const covered = await fetchTodayTopics(36)   // anti-doublon sur 36h glissantes
-  const s = await findStory({ carry, mode: 'scheduled', topic: 'crypto news', covered, prompt: searchPromptNews, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
+  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered, prompt: searchPromptNews, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
   if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
-  return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next }
+  return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next, job: s.job, review: s.review }
 }
 
 // == CRYPTO EVENING (laius marches + crypto, puis % en direct) ==
@@ -543,7 +544,7 @@ Deno.serve(async (req: Request) => {
 
   const gen = () => (kind === 'night')
     ? generateNight(carry)
-    : (kind === 'evening') ? generateEvening(carry) : generateNews(carry)
+    : (kind === 'evening') ? generateEvening(carry) : generateNews(carry, dryRun ? undefined : { fn: 'daily-crypto', body: { kind, ownerOnly } })
 
   if (dryRun) {
     const r: any = await gen()
@@ -563,6 +564,11 @@ Deno.serve(async (req: Request) => {
       // Mode "ownerOnly" : uniquement la copie owner (pour X), AUCUN post groupe.
       if (ownerOnly) { await dmOwnerCopy(botToken, stripTags(en)); console.log('daily-crypto[' + kind + '] ownerOnly envoyé'); return }
       const imgUrl = imageUrlFor(kind)
+      if (!await closeJob(result.job)) return   // deja publie par une autre execution
+      if (result.review) {
+        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider' })
+        return
+      }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
       await postI18n(botToken, chatId, CRYPTO_THREAD_EN, imgUrl, 'en', en, frText, structured)
       // Le soir on ne journalise QUE le laius (repris par le recap Night).
