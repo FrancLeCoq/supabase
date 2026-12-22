@@ -43,6 +43,16 @@ export async function queueNews(home: string, fr: string, fileId: string): Promi
   await queuePost('buffer', home, fileId)
   await queuePost('facebook', fr, fileId)
 }
+// Demande du owner (Breaking news perso, /humour) : part tout de suite sur chaque
+// reseau relie. Rend la phrase a ajouter a la confirmation.
+export async function publishEverywhere(home: string, fr: string, fileId: string): Promise<string> {
+  const nets: [Network, string, string][] = [['threads', 'Threads', home], ['buffer', 'X', home], ['facebook', 'Facebook', fr]]
+  const state = await Promise.all(nets.map(async ([fn, , text]) => !await loadAccount(fn) ? 'off' : await queuePost(fn, text, fileId, true) ? 'ok' : 'ko'))
+  const list = (s: string) => nets.filter((_, i) => state[i] === s).map((n) => n[1]).join(', ')
+  return (list('ok') ? '\n🌐 Envoi en cours : ' + list('ok') + '. Tu reçois chaque lien ici.' : '')
+    + (list('ko') ? '\n⚠️ Envoi impossible cette fois : ' + list('ko') + '.' : '')
+    + (list('off') ? '\n🔌 Pas encore relié : ' + list('off') + '.' : '')
+}
 
 export async function sign(value: string): Promise<string> {
   const enc = new TextEncoder()

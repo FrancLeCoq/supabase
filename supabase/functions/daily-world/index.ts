@@ -141,7 +141,7 @@ Deno.serve(async (req: Request) => {
   if (preview) {
     const trace: string[] = [], photo = await themePhoto(preview.en.join(NL), trace)
     const text = (t: string[]) => buildNews({ theme: '', head: t[0], summary: t[1] })
-    if (preview.send) await sendDraft(token, { en: withCredit(text(preview.en), photo?.credit), fr: withCredit(text(preview.fr), photo?.credit), threadId: preview.thread || WORLD_THREAD, photo, logSlot: '', label: 'essai photo', threads: true })
+    if (preview.send) await sendDraft(token, { en: withCredit(text(preview.en), photo?.credit), fr: withCredit(text(preview.fr), photo?.credit), threadId: preview.thread || WORLD_THREAD, photo, logSlot: '', label: 'essai photo', everywhere: true })
     return new Response(JSON.stringify({ url: photo?.url, credit: photo?.credit, kb: Math.round((photo?.bytes.length || 0) / 1024), trace }, null, 2), { status: 200 })
   }
   const night = kind === 'wr_night'
@@ -161,7 +161,7 @@ Deno.serve(async (req: Request) => {
       if (!await closeJob(r.job)) return   // deja publie par une autre execution
       const threadId = french ? FRENCH_COOP_THREAD : WORLD_THREAD
       if (r.review) {
-        await sendDraft(token, { en: r.en, fr: r.fr, threadId, home: french ? 'fr' : 'en', photo: r.photo, logSlot: kind, logText: r.logText, label: '⚠️ ' + (french ? 'French Coop' : 'World Roost') + ' — aucun article retrouvé, à toi de valider', threads: true })
+        await sendDraft(token, { en: r.en, fr: r.fr, threadId, home: french ? 'fr' : 'en', photo: r.photo, logSlot: kind, logText: r.logText, label: '⚠️ ' + (french ? 'French Coop' : 'World Roost') + ' — aucun article retrouvé, à toi de valider', everywhere: true })
         console.log('daily-world[' + kind + '] a valider par le owner', r.trace.join(' / ')); return
       }
       const { id, fileId } = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })

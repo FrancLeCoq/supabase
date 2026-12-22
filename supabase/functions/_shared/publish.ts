@@ -109,7 +109,7 @@ export interface Draft {
   visual?: boolean                        // image generee (classement) : fait partie du message
   xText?: string; label: string
   textOnly?: boolean                      // message sans photo par nature (/x)
-  threads?: boolean                       // propose aussi « Telegram + Threads »
+  everywhere?: boolean                    // publie aussi sur Threads, X et Facebook
 }
 export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const html = d.html !== false
@@ -122,9 +122,9 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const id = res ? (await res.json())?.[0]?.id : 0
   if (!id) { await dmOwner(token, '⚠️ ' + d.label + ' : brouillon non enregistré, réessaie.'); return false }
   const kb: any[][] = []
-  if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier avec image', callback_data: 'pd:img:' + id }])
-  if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '📝 Publier sur Telegram' : '📝 Publier sans image', callback_data: 'pd:txt:' + id }])
-  if (d.threads) kb.push([{ text: '🧵 Publier Telegram + Threads', callback_data: 'pd:thr:' + id }])
+  const all = d.everywhere ? 'a' : '', where = d.everywhere ? ' partout' : ''   // pd:aimg / pd:atxt = tous les canaux
+  if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + all + 'img:' + id }])
+  if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '🌐 Publier' + where : '📝 Publier' + where + ' sans image', callback_data: 'pd:' + all + 'txt:' + id }])
   kb.push(xRow(d.xText || stripTags(noCredit(d.en))))
   kb.push([{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
