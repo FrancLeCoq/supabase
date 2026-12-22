@@ -69,7 +69,8 @@ export async function webSearch(request: string, mode: SearchMode, temperature =
   // modele apres une pause croissante, sans marteler.
   for (let i = 0; ; i++) {
     const pause = i * 8000
-    if (end - Date.now() - pause < 25000) break
+    // Un nouvel essai dispose d'au moins 70 s ; sinon, mieux vaut un relais.
+    if (end - Date.now() - pause < (i ? 70000 : 25000)) break
     if (pause) await sleep(pause)
     const r = await ask(GEMMA[(turn + i) % 2], end - Date.now())
     if (r) return r
