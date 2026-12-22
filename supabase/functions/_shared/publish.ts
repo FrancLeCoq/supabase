@@ -73,7 +73,7 @@ export async function sendPhoto(token: string, chatId: number, photo: Photo, cap
 export const withCredit = (text: string, credit?: string) => credit ? text + '\n\n' + credit : text
 const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
 // Publie (photo + legende, sinon texte seul) et enregistre EN/FR pour la bascule.
-export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number }): Promise<number> {
+export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number }): Promise<Sent> {
   const chatId = o.chatId ?? COOP_CHAT_ID, home = o.home || 'en', html = o.html !== false
   const text = home === 'fr' ? o.fr : o.en
   const extra: Record<string, any> = { reply_markup: { inline_keyboard: [langRow(home)] } }
@@ -81,10 +81,10 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   if (o.threadId) extra.message_thread_id = o.threadId
   // Legende Telegram : 1024 caracteres max, dans LES DEUX langues.
   const fits = Math.max(stripTags(o.en).length, stripTags(o.fr).length) <= 1024
-  let id = (o.photo && fits) ? (await sendPhoto(token, chatId, o.photo, text, extra)).id : 0
-  if (!id) { o = { ...o, en: noCredit(o.en), fr: noCredit(o.fr) }; id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text: noCredit(text), disable_web_page_preview: true, ...extra }))?.message_id) || 0 }
+  let { id, fileId } = (o.photo && fits) ? await sendPhoto(token, chatId, o.photo, text, extra) : { id: 0, fileId: '' }
+  if (!id) { fileId = ''; o = { ...o, en: noCredit(o.en), fr: noCredit(o.fr) }; id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text: noCredit(text), disable_web_page_preview: true, ...extra }))?.message_id) || 0 }
   if (id) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
-  return id
+  return { id, fileId }
 }
 
 // -- Copie pour X (owner) ---------------------------------------
@@ -106,6 +106,7 @@ export interface Draft {
   logSlot?: string; logText?: string      // journal anti-doublon, ecrit a la publication
   visual?: boolean                        // image generee (classement) : fait partie du message
   xText?: string; label: string
+  threads?: boolean                       // propose aussi « Telegram + Threads »
 }
 export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const html = d.html !== false
@@ -120,6 +121,7 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const kb: any[][] = []
   if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier avec image', callback_data: 'pd:img:' + id }])
   if (!sent.fileId || !d.visual) kb.push([{ text: '📝 Publier sans image', callback_data: 'pd:txt:' + id }])
+  if (d.threads) kb.push([{ text: '🧵 Publier Telegram + Threads', callback_data: 'pd:thr:' + id }])
   kb.push(xRow(d.xText || stripTags(noCredit(d.en))))
   kb.push([{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

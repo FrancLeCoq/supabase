@@ -19,6 +19,7 @@ import { buildNews, esc, formatCall, stripTags } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Next, readCarry, relay } from '../_shared/news.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
 import { dmOwnerCopy, logTopic, markSent, type Photo, postI18n, recentTopics, sendDraft, type Topic, withCredit } from '../_shared/publish.ts'
+import { queueThreads } from '../_shared/threads.ts'
 
 const NL = String.fromCharCode(10)
 const WORLD_THREAD = 1489          // World Roost
@@ -140,7 +141,7 @@ Deno.serve(async (req: Request) => {
   if (preview) {
     const trace: string[] = [], photo = await themePhoto(preview.en.join(NL), trace)
     const text = (t: string[]) => buildNews({ theme: '', head: t[0], summary: t[1] })
-    if (preview.send) await sendDraft(token, { en: withCredit(text(preview.en), photo?.credit), fr: withCredit(text(preview.fr), photo?.credit), threadId: preview.thread || WORLD_THREAD, photo, logSlot: '', label: 'essai photo' })
+    if (preview.send) await sendDraft(token, { en: withCredit(text(preview.en), photo?.credit), fr: withCredit(text(preview.fr), photo?.credit), threadId: preview.thread || WORLD_THREAD, photo, logSlot: '', label: 'essai photo', threads: true })
     return new Response(JSON.stringify({ url: photo?.url, credit: photo?.credit, kb: Math.round((photo?.bytes.length || 0) / 1024), trace }, null, 2), { status: 200 })
   }
   const night = kind === 'wr_night'
@@ -160,11 +161,12 @@ Deno.serve(async (req: Request) => {
       if (!await closeJob(r.job)) return   // deja publie par une autre execution
       const threadId = french ? FRENCH_COOP_THREAD : WORLD_THREAD
       if (r.review) {
-        await sendDraft(token, { en: r.en, fr: r.fr, threadId, home: french ? 'fr' : 'en', photo: r.photo, logSlot: kind, logText: r.logText, label: '⚠️ ' + (french ? 'French Coop' : 'World Roost') + ' — aucun article retrouvé, à toi de valider' })
+        await sendDraft(token, { en: r.en, fr: r.fr, threadId, home: french ? 'fr' : 'en', photo: r.photo, logSlot: kind, logText: r.logText, label: '⚠️ ' + (french ? 'French Coop' : 'World Roost') + ' — aucun article retrouvé, à toi de valider', threads: true })
         console.log('daily-world[' + kind + '] a valider par le owner', r.trace.join(' / ')); return
       }
-      const id = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
+      const { id, fileId } = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }
+      await queueThreads(r.fr, fileId)   // Threads : toujours en francais, sans effet tant que le compte n'est pas relie
       if (night) await dmOwnerCopy(token, stripTags(r.en).replace(/\n\n📷[^\n]*$/, ''))   // copie pour X
       else await logTopic(kind, r.logText, r.imageUrl, r.credit)
       await markSent(night ? 'world-night' : SLOTS[kind].job)
