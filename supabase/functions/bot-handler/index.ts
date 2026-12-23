@@ -26,7 +26,11 @@ import { isClip, publishEverywhere } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, chosen, mediaOf, publishPost } from './post.ts'
+import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
+
+// Suite de chaque commande, selon l'action gardee dans admin_pending.
+const POST_KINDS: Record<string, (token: string, text: string, media: string) => Promise<unknown>> = { post: publishPost, postr: askPlaces, postp: askProg }
 
 // ══════════════════════════════════════════════════════════════
 //  SPICY (18+) — accès GRATUIT au groupe privé « Golden Rooster »
@@ -590,7 +594,13 @@ Deno.serve(async (req) => {
         const fresh = mine?.length && Date.now() - Date.parse(mine[0].created_at) < 1800000
         if (cb.data === 'post:no') await sendMessage(cbToken, cbUser.id, '❌ Post annulé.')
         else if (!fresh) await sendMessage(cbToken, cbUser.id, '⚠️ Déjà publié, ou trop ancien. Relance /post.')
-        else (globalThis as any).EdgeRuntime?.waitUntil?.((mine[0].action.startsWith('postr:') ? askPlaces : publishPost)(cbToken, '', mine[0].action.slice(mine[0].action.indexOf(':') + 1)).catch((e) => console.error('post:', String(e))))
+        else (globalThis as any).EdgeRuntime?.waitUntil?.(POST_KINDS[mine[0].action.split(':')[0]](cbToken, '', mine[0].action.slice(mine[0].action.indexOf(':') + 1)).catch((e) => console.error('post:', String(e))))
+        return new Response('ok')
+      }
+
+      // ── /postprog, /postlist (OWNER) ──
+      if (isProg(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(progButton(cbToken, cb.data, cb.message).catch((e) => console.error('postprog:', String(e))))
         return new Response('ok')
       }
 
@@ -931,34 +941,42 @@ Deno.serve(async (req) => {
 
     // ══════════════════════════════════════════════════════════
     //  /post (OWNER, prive) — photo, video ou rien, avec ou sans texte : General
-    //  et reseaux relies. /postrestreint : on choisit ou. En une fois (« /post texte » en legende) ou en reponse.
+    //  et reseaux relies. /postrestreint : on choisit ou ; /postprog : ou et quand
+    //  (/postlist pour voir, reprogrammer, annuler). En une fois (« /post texte » en legende) ou en reponse.
     // ══════════════════════════════════════════════════════════
     if (userId === OWNER_ID && msg.chat?.type === 'private') {
       const words = (msg.text || msg.caption || '').trim()
-      const isCmd = /^\/post(restreint)?(@\w+)?(\s|$)/i.test(words)
+      const isCmd = /^\/post(restreint|prog)?(@\w+)?(\s|$)/i.test(words)
       const body = isCmd ? words.replace(/^\S+\s*/, '') : words
-      let go = isCmd, kept = '', claimed = '', pick = /^\/postrestreint/i.test(words)
+      let go = isCmd, kept = '', claimed = '', kind = /^\/postr/i.test(words) ? 'postr' : /^\/postp/i.test(words) ? 'postp' : 'post'
+      if (/^\/postlist(@\w+)?$/i.test(words)) { await postList(token); return new Response('ok') }
       if (!isCmd && !words.startsWith('/')) {
-        const { data: pend } = await supabase.from('admin_pending').select('action,created_at').eq('owner_id', userId).like('action', 'post%').maybeSingle()
-        if (pend && Date.now() - Date.parse(pend.created_at) < 1800000) { go = true; claimed = pend.action; pick = claimed.startsWith('postr:'); kept = claimed.slice(claimed.indexOf(':') + 1) }
+        const { data: pend } = await supabase.from('admin_pending').select('action,created_at').eq('owner_id', userId).maybeSingle()
+        const fresh = pend && Date.now() - Date.parse(pend.created_at) < 1800000
+        // Date attendue par /postprog ou « Reprogrammer ».
+        if (fresh && pend.action.startsWith('when:') && msg.text && !isKeyboardButton(text)) {
+          if (await setWhen(token, Number(pend.action.slice(5)), words)) await supabase.from('admin_pending').delete().eq('owner_id', userId).eq('action', pend.action)
+          return new Response('ok')
+        }
+        if (fresh && /^post[rp]?:/.test(pend.action)) { go = true; claimed = pend.action; kind = claimed.split(':')[0]; kept = claimed.slice(claimed.indexOf(':') + 1) }
       }
       if (go) {
         const { media: own, error } = mediaOf(msg)
         if (error) { await sendMessage(token, chatId, error); return new Response('ok') }
         const media = own || kept
         if (!body) {
-          await supabase.from('admin_pending').upsert({ owner_id: userId, action: (pick ? 'postr:' : 'post:') + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+          await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':' + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
           await sendMessage(token, chatId, media
-            ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou ' + (pick ? 'continue' : 'publie') + ' sans texte.'
-            : (pick ? '🎯 <b>Nouveau post restreint</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (pick ? 'Tu choisiras ensuite où publier.' : '⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, puis en français sur Threads, X, Facebook, Instagram (photos) et TikTok (vidéos).'),
-            media ? { reply_markup: { inline_keyboard: [[{ text: pick ? '➡️ Continuer sans texte' : '✅ Publier sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
+            ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou ' + (kind === 'post' ? 'publie' : 'continue') + ' sans texte.'
+            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : kind === 'postr' ? '🎯 <b>Nouveau post restreint</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : kind === 'postr' ? 'Tu choisiras ensuite où publier.' : '⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, puis en français sur Threads, X, Facebook, Instagram (photos) et TikTok (vidéos).'),
+            media ? { reply_markup: { inline_keyboard: [[{ text: kind === 'post' ? '✅ Publier sans texte' : '➡️ Continuer sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
           return new Response('ok')
         }
         // Suppression = reservation : une reponse rejouee ne publie pas deux fois.
         const del = supabase.from('admin_pending').delete().eq('owner_id', userId)
         const { data: mine } = await (claimed ? del.eq('action', claimed) : del).select('action')
         if (claimed && !mine?.length) return new Response('ok')
-        ;(globalThis as any).EdgeRuntime?.waitUntil?.((pick ? askPlaces : publishPost)(token, body, media).catch((e) => console.error('post:', String(e))))
+        ;(globalThis as any).EdgeRuntime?.waitUntil?.(POST_KINDS[kind](token, body, media).catch((e) => console.error('post:', String(e))))
         return new Response('ok')
       }
     }
@@ -1056,7 +1074,7 @@ Deno.serve(async (req) => {
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce $FRANC\n` +
         `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
-        `/post — Photo, vidéo ou rien, avec ou sans texte, publié partout\n/postrestreint — Pareil, sur les plateformes que tu choisis\n\n` +
+        `/post — Photo, vidéo ou rien, avec ou sans texte, publié partout\n/postrestreint — Pareil, sur les plateformes que tu choisis\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
