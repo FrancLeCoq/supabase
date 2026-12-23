@@ -186,7 +186,7 @@ export async function formatCall(prompt: string, temperature = 0.4): Promise<str
 
 // Traduit un court texte en francais. Rend l'original si le modele echoue deux fois.
 export async function translateFr(text: string): Promise<string> {
-  const prompt = 'Translate this short text into natural, fluent French. Keep tickers ($X), numbers, % and proper names unchanged. Output ONLY the French translation.' + NL + NL + text
+  const prompt = 'Translate this short text into natural, fluent French. Be faithful: keep every fact, cause and nuance, never summarise. Keep tickers ($X), numbers, % and proper names unchanged. Output ONLY the French translation.' + NL + NL + text
   for (let i = 0; text && i < 2; i++) {
     const out = (await formatCall(prompt, 0.3)).trim()
     if (out.length > text.length * 0.4 && out !== text) return out
@@ -212,9 +212,9 @@ export async function visionCall(prompt: string, images: { bytes: Uint8Array; mi
 
 // ── News au format epure : accroche + explication, rien d'autre ──
 export interface NewsItem { theme: string; head: string; summary: string }
-export function newsPrompt(topic: string, facts: string, lang: 'English' | 'French', extra: string[] = []): string {
+export function newsPrompt(topic: string, facts: string, extra: string[] = []): string {
   return [
-    'You are a reliable news editor. Using ONLY the facts below, write ONE clear ' + topic + ' item IN ' + lang.toUpperCase() + ', in plain, natural language.',
+    'You are a reliable news editor. Using ONLY the facts below, write ONE clear ' + topic + ' item IN ENGLISH, in plain, natural language.',
     'FACTS:', '---', facts, '---',
     'Output EXACTLY these three lines (nothing before or after):',
     'THEME: <1 to 3 word category, internal use only>',
@@ -226,7 +226,7 @@ export function newsPrompt(topic: string, facts: string, lang: 'English' | 'Fren
     '- Never mention that details are missing or unknown.',
     '- SUMMARY adds information; it does not repeat HEAD.',
     ...extra,
-    '- Keep the markers THEME:, HEAD:, SUMMARY: in English. Values in ' + lang.toUpperCase() + '.',
+    '- Keep the markers THEME:, HEAD:, SUMMARY: in English. Values in ENGLISH.',
     '- If the facts are empty, output only: NONE',
   ].join(NL)
 }
@@ -243,13 +243,40 @@ export function stripTags(s: string): string { return (s || '').replace(/<[^>]+>
 export function buildNews(p: NewsItem): string {
   return ['🚨 ' + esc(p.head), esc(p.summary)].filter((x) => x && x !== '🚨 ').join(NL + NL)
 }
-// Redige l'EN d'apres les faits, puis le FR d'apres l'EN : les faits peuvent
-// contenir plusieurs sujets, les deux langues doivent raconter LE MEME.
+// Chiffres d'un texte, sans separateurs : "49,000" et "49 000" -> 49000, "7.2" et "7,2" -> 72.
+const digits = (s: string) => (s.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/[.,]/g, ''))
+// Traduction FIDELE de l'actu : on ne la reecrit pas, sinon le francais resume un
+// resume. Un oubli visible (chiffre absent, texte trop court) redonne un essai.
+export async function translateNews(en: NewsItem): Promise<NewsItem | null> {
+  const size = (n: NewsItem) => (n.head + n.summary).length
+  let best: NewsItem | null = null, fewest = Infinity, note = ''
+  for (let i = 0; i < 3; i++) {
+    const out = parseNews(await formatCall([
+      'Translate this news item from English into French, as a professional French news translator would.',
+      'HEAD: ' + en.head, 'SUMMARY: ' + en.summary, '',
+      'RULES:',
+      '- It is a TRANSLATION, not a rewrite: keep EVERY fact, figure, date, name, place, cause and consequence. Never summarise, merge, simplify or drop anything, never add anything.',
+      '- Keep the exact meaning of each link: "following the publication of a study" is "après la publication d\'une étude", not "après une étude".',
+      '- Natural, fluent French with correct grammar and spelling: rephrase the sentence structure when a word-for-word version would sound odd. Explain jargon with the usual French term (short squeeze = liquidation forcée de positions vendeuses).',
+      '- French number format: 49 000 dollars, 7,2 %, 1,6 milliard.',
+      '- At most 480 characters in total. If it is tight, choose shorter words, never drop a fact.',
+      'Output EXACTLY two lines, nothing else: HEAD: <French> then SUMMARY: <French>.' + note,
+    ].join(NL), 0.2))
+    if (!out.head || (en.summary && !out.summary)) continue
+    const have = digits(out.head + ' ' + out.summary)
+    const lost = digits(en.head + ' ' + en.summary).filter((n) => !have.includes(n))
+    const short = size(out) < size(en) * 0.9
+    const score = lost.length + (short ? 1 : 0)
+    if (score < fewest) { best = { ...out, theme: en.theme }; fewest = score }
+    if (!score) break
+    console.warn('translateNews: a refaire', lost.join(' '), size(out) + '/' + size(en))
+    note = NL + 'Your last attempt dropped information' + (lost.length ? ' (missing figures: ' + lost.join(', ') + ')' : '') + '. Translate every single detail this time.'
+  }
+  return best
+}
+// Redige l'EN d'apres les faits, puis le traduit : les deux langues disent la meme chose.
 export async function writeNews(topic: string, facts: string, extra: string[] = []): Promise<{ en: string; fr: string; item: NewsItem } | null> {
-  const enP = parseNews(await formatCall(newsPrompt(topic, facts, 'English', extra)))
-  const frFacts = enP.head ? enP.head + NL + enP.summary : facts
-  const frP = parseNews(await formatCall(newsPrompt(topic, frFacts, 'French', [...extra, '- Keep exactly the same story and the same facts: this is the French version of the text above.'])))
-  if (!enP.head && !frP.head) return null
-  const item = enP.head ? enP : frP
-  return { en: buildNews(item), fr: buildNews(frP.head ? frP : enP), item }
+  const item = parseNews(await formatCall(newsPrompt(topic, facts, extra)))
+  if (!item.head) return null
+  return { en: buildNews(item), fr: buildNews(await translateNews(item) || item), item }
 }
