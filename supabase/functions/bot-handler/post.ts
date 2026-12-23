@@ -2,7 +2,7 @@
 //  /post (owner) — photo, video (ou GIF) ou rien, avec ou sans texte. Publie
 //  la ou le owner le choisit : tel quel dans un sujet Telegram (bouton de
 //  traduction vers l'autre langue ; French Coop toujours en francais), et en francais sur Threads, X (raccourci si besoin),
-//  Facebook, Instagram (photo ou video) et TikTok (video). /postprog (prog.ts) : idem, a l'heure choisie.
+//  Facebook, Instagram (photo ou video), TikTok et YouTube (video). /postprog (prog.ts) : idem, a l'heure choisie.
 // ================================================================
 import { esc, formatCall } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'

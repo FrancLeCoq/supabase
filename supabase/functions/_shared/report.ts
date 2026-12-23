@@ -5,7 +5,7 @@
 import { esc, stripTags } from './ai.ts'
 import { postStates } from './buffer.ts'
 import { db, OWNER_ID, tg } from './publish.ts'
-import { hasInstagram, isClip, loadAccount, type Network, queuePost, saveResult } from './social.ts'
+import { hasInstagram, loadAccount, type Network, queuePost, saveResult } from './social.ts'
 
 export interface Report { id?: number; title: string; excerpt: string; telegram: { name: string; link: string } | null; nets: string[]; results: Record<string, { link?: string; error?: string }>; created_at: string }
 // Remplace les boutons d'un message une fois l'envoi parti.
@@ -13,9 +13,10 @@ export const SENT = { text: '🚀 C\'est parti, bilan dans 5 min', callback_data
 
 const NETS: [string, Network, string][] = [['Threads', 'threads', ''], ['X', 'buffer', ''], ['Facebook', 'facebook', ''], ['Instagram', 'buffer', 'instagram'], ['TikTok', 'buffer', 'tiktok'], ['YouTube', 'buffer', 'youtube']]
 
-// Envoie tout de suite sur chaque reseau (ou seulement ceux de only), en francais.
+// Envoie tout de suite sur les reseaux de only, en francais. Sans only (breaking news) :
+// tous, sauf TikTok et YouTube, reserves a /post et /postprog.
 export async function publishEverywhere(token: string, o: { title: string; telegram: Report['telegram']; fr: string; fileId: string; only?: string[] }): Promise<void> {
-  const nets = NETS.filter(([n]) => o.only ? o.only.includes(n) : n === 'Instagram' ? !!o.fileId : n === 'TikTok' || n === 'YouTube' ? isClip(o.fileId) : true)
+  const nets = NETS.filter(([n]) => o.only ? o.only.includes(n) : n === 'Instagram' ? !!o.fileId : n !== 'TikTok' && n !== 'YouTube')
   const line = stripTags(o.fr).trim().split('\n')[0]
   const report: Report = { title: o.title, telegram: o.telegram, nets: nets.map((n) => n[0]), results: {}, created_at: new Date().toISOString(), excerpt: line.length > 70 ? line.slice(0, 70).replace(/\s+\S*$/, '') + '…' : line }
   if (!nets.length) { await sendReport(token, report); return }   // Telegram seul : rien a attendre
