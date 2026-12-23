@@ -313,7 +313,7 @@ async function generateMove(kind: 'pump' | 'dump'): Promise<{ ok: boolean; en: s
   const en = buildPump('en', kind, coin, chainEn, projectEn, catalystEn, franc)
   const fr = buildPump('fr', kind, coin, chainFr, projectFr, catalystFr, franc)
   const dump = kind === 'dump'
-  const x = (dump ? '📉 Cocorico Dump: ' : '🚀 Cocorico Pump: ') + esc(coin.name) + ' ($' + esc(coin.symbol) + ') ' + (coin.change >= 0 ? '+' : '') + coin.change.toFixed(1) + '% in 24h, the Top 500\'s biggest ' + (dump ? 'loser.' : 'gainer.') + NL + NL + esc(catalystEn)
+  const x = (dump ? '📉 Cocorico Dump : ' : '🚀 Cocorico Pump : ') + esc(coin.name) + ' ($' + esc(coin.symbol) + ') ' + (coin.change >= 0 ? '+' : '') + coin.change.toFixed(1).replace('.', ',') + ' % en 24h, la plus forte ' + (dump ? 'baisse' : 'hausse') + ' du Top 500.' + NL + NL + esc(catalystFr)
   return { ok: true, en, fr, x, logText: coin.name + ' — ' + catalystEn, reason: '' }
 }
 
@@ -356,7 +356,7 @@ Deno.serve(async (req: Request) => {
       // EN (défaut) -> Crypto Coop, en HTML (gras). FR pré-enregistré (bouton 🇬🇧/🇫🇷).
       const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: img }, en: result.en, fr: result.fr })
       if (!id) { console.error('daily-pump: envoi Telegram refuse'); return }
-      await queueNews(result.en, result.fr, '', result.x)   // l'affiche reste sur Telegram
+      await queueNews(result.fr, '', result.x)   // l'affiche reste sur Telegram
       await dmOwnerCopy(botToken, stripTags(result.en))   // copie EN (texte brut) -> owner (pour X)
       await markSent(slot)
       console.log('daily-pump poste:', result.logText.slice(0, 80))

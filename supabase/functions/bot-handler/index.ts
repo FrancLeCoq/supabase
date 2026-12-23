@@ -647,7 +647,7 @@ Deno.serve(async (req) => {
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
           // d.html = false : textes bruts, a proteger car les reseaux lisent du HTML.
           const safe = (s: string) => d.html === false ? esc(s) : s
-          if (/^[ab]/.test(action) || action === 'thr') more = await publishEverywhere(safe(d.home === 'fr' ? d.fr : d.en), safe(d.fr), action === 'bimg' ? '' : fileId)
+          if (/^[ab]/.test(action) || action === 'thr') more = await publishEverywhere(safe(d.fr), action === 'bimg' ? '' : fileId)
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
         const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
@@ -950,7 +950,7 @@ Deno.serve(async (req) => {
           await supabase.from('admin_pending').upsert({ owner_id: userId, action: (pick ? 'postr:' : 'post:') + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
           await sendMessage(token, chatId, media
             ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou ' + (pick ? 'continue' : 'publie') + ' sans texte.'
-            : (pick ? '🎯 <b>Nouveau post restreint</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (pick ? 'Tu choisiras ensuite où publier.' : '⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, Threads, X, Facebook (en français) et Instagram (photos seulement).'),
+            : (pick ? '🎯 <b>Nouveau post restreint</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (pick ? 'Tu choisiras ensuite où publier.' : '⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, puis en français sur Threads, X, Facebook et Instagram (photos seulement).'),
             media ? { reply_markup: { inline_keyboard: [[{ text: pick ? '➡️ Continuer sans texte' : '✅ Publier sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
           return new Response('ok')
         }
@@ -1097,7 +1097,7 @@ Deno.serve(async (req) => {
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b> et <b>𝕏</b> (langue de Telegram) · <b>📘 Facebook</b> (français)\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\n<b>📸 Instagram</b> (langue de Telegram) : seulement les actus avec photo\n\n` +
+        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b>, toujours en français\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\nInstagram : seulement les actus avec photo\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +

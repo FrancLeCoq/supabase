@@ -1,6 +1,5 @@
 // ================================================================
-//  _shared/threads.ts — publication sur Threads, dans la langue du message
-//  Telegram. La fonction "threads" l'appelle : Meta demande d'attendre le
+//  _shared/threads.ts — publication sur Threads, en francais. La fonction "threads" l'appelle : Meta demande d'attendre le
 //  traitement de la photo avant de publier.
 // ================================================================
 import { stripTags } from './ai.ts'

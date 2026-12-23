@@ -1,8 +1,8 @@
 // ================================================================
 //  /post (owner) — photo, video (ou GIF) ou rien, avec ou sans texte. Publie
-//  tel quel, dans la langue d'origine : General de The Chicken Coop (bouton de
-//  traduction vers l'autre langue), Threads, X (raccourci si besoin) et
-//  Facebook (en francais). /postrestreint : idem, sur les plateformes choisies.
+//  tel quel dans le General de The Chicken Coop (bouton de traduction vers
+//  l'autre langue), et en francais sur Threads, X (raccourci si besoin),
+//  Facebook et Instagram. /postrestreint : idem, sur les plateformes choisies.
 // ================================================================
 import { esc, formatCall } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
@@ -10,6 +10,8 @@ import { isPhoto, loadAccount, publishEverywhere } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const MAX = 500   // limite de Threads
+// Texte visiblement francais : sans Telegram, aucun appel IA n'est alors utile.
+const isFrench = (t: string) => (t.match(/(?<![\p{L}])(le|la|les|un|une|des|du|et|est|pour|dans|avec|sur|que|qui|je|tu|il|on|nous|vous|ce|cette|mon|ton|son|pas|plus|au|aux)(?![\p{L}])/giu) || []).length >= 2
 
 async function translate(text: string): Promise<{ lang: Lang; other: string } | null> {
   const prompt = [
@@ -49,14 +51,18 @@ export async function publishPost(token: string, text: string, media: string, to
   const telegram = to.includes('Telegram')
   let lang: Lang = 'en', own = esc(text), other = own
   if (text) {
-    const over = size(text) - MAX
-    if (over > 0 && to.includes('Threads')) return no('Texte trop long pour Threads : retire environ ' + over + ' caractères et renvoie-le' + (to === PLACES ? '' : ', ou décoche Threads') + '.')
+    const tooLong = (t: string) => {
+      const over = to.includes('Threads') ? size(t) - MAX : 0
+      return over > 0 ? 'Texte ' + (t === text ? '' : 'traduit en français ') + 'trop long pour Threads : retire environ ' + over + ' caractères et renvoie-le' + (to === PLACES ? '' : ', ou décoche Threads') + '.' : ''
+    }
+    if (tooLong(text)) return no(tooLong(text))
     if (telegram && text.length > (media ? 900 : 3500)) return no('Texte trop long pour Telegram (' + (media ? '900 caractères avec une photo ou une vidéo' : '3500 caractères') + ').')
-    // X, Threads et Instagram gardent la langue d'origine : pas d'appel IA pour eux.
-    if (telegram || to.includes('Facebook')) {
+    if (!telegram && isFrench(text)) lang = 'fr'
+    else {
       const t = await translate(text)
       if (!t) return no('Traduction indisponible, réessaie dans un instant.')
       lang = t.lang; other = esc(t.other)
+      if (lang === 'en' && tooLong(t.other)) return no(tooLong(t.other))
     }
   }
   const fr = lang === 'fr' ? own : other
@@ -66,7 +72,7 @@ export async function publishPost(token: string, text: string, media: string, to
     if (!sent.id) return no('Telegram a refusé la publication.')
     link = ' : https://t.me/LeCoqFrancis/1/' + sent.id; fileId = sent.fileId
   }
-  const more = await publishEverywhere(own, fr, fileId, to)
+  const more = await publishEverywhere(fr, fileId, to)
   await dmOwner(token, telegram ? '✅ Publié' + link + more : more.trim())
   return true
 }
