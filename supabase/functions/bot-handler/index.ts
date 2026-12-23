@@ -22,7 +22,8 @@ import { logTopic, postI18n, tg } from '../_shared/publish.ts'
 import { esc } from '../_shared/ai.ts'
 import { connectBuffer, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
-import { isClip, publishEverywhere } from '../_shared/social.ts'
+import { publishEverywhere, SENT } from '../_shared/report.ts'
+import { isClip } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, mediaOf, publishPost } from './post.ts'
@@ -627,7 +628,11 @@ Deno.serve(async (req) => {
           return new Response('ok')
         }
         ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
-          if (await publishPost(cbToken, d.en, d.photo_file_id || '', mask)) { await cbSupa.from('publish_drafts').delete().eq('id', id); return }
+          if (await publishPost(cbToken, d.en, d.photo_file_id || '', mask)) {
+            await cbSupa.from('publish_drafts').delete().eq('id', id)
+            if (mask & ~1 & 255) await keyboard({ inline_keyboard: [[SENT]] })
+            return
+          }
           // Rien n'est parti : les cases reviennent pour changer le choix.
           await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', id)
           await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || ''))
@@ -644,7 +649,7 @@ Deno.serve(async (req) => {
         const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
         if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés chaque soir à 23h30).'); return new Response('ok') }
-        let more = ''
+        let nets = false
         if (action !== 'no') {
           const { id, fileId } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
             photo: !action.endsWith('txt') && d.photo_file_id ? { url: d.photo_file_id } : null })
@@ -657,13 +662,18 @@ Deno.serve(async (req) => {
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
           // d.html = false : textes bruts, a proteger car les reseaux lisent du HTML.
           const safe = (s: string) => d.html === false ? esc(s) : s
-          if (/^[ab]/.test(action) || action === 'thr') more = await publishEverywhere(safe(d.fr), action === 'bimg' ? '' : fileId)
+          if (/^[ab]/.test(action) || action === 'thr') {
+            nets = true
+            const link = 'https://t.me/LeCoqFrancis/' + (d.thread_id || 1) + '/' + id
+            await publishEverywhere(cbToken, { title: 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId: action === 'bimg' ? '' : fileId })
+          }
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
         const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
+        if (nets) left.push([SENT])   // un seul message suivra : le bilan
         if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: left } })
         await cbSupa.from('publish_drafts').delete().eq('id', d.id)
-        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.' + more)
+        if (!nets) await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.')
         return new Response('ok')
       }
 
@@ -968,7 +978,7 @@ Deno.serve(async (req) => {
           await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':' + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
           await sendMessage(token, chatId, media
             ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou continue sans texte.'
-            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : 'Tu choisiras ensuite où publier.'),
+            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte, de 480 caractères au plus. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : 'Tu choisiras ensuite où publier.'),
             media ? { reply_markup: { inline_keyboard: [[{ text: '➡️ Continuer sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
           return new Response('ok')
         }

@@ -6,7 +6,7 @@
 //  la fonction "threads") : aucun stockage, le token du bot n'est jamais expose.
 // ================================================================
 import { tfetch } from './ai.ts'
-import { db } from './publish.ts'
+import { db, dmOwner } from './publish.ts'
 
 export type Network = 'threads' | 'facebook' | 'buffer'
 export interface Reply { data: any; error: string; expired: boolean }
@@ -31,13 +31,24 @@ export const saveAccount = async (name: Network, a: unknown) => !!await db('rpc/
 
 // fileId : photo Telegram, ou "video:ID" / "animation:ID" (GIF, envoye comme une video).
 export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
-// asked : demande par le owner (bouton, /post) -> immediat, il recoit le resultat.
+// asked : demande du owner -> immediat, resultat note dans son bilan (report.ts).
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
-export async function queuePost(fn: Network, text: string, fileId = '', asked = false, to = ''): Promise<boolean> {
-  const body = { text, fileId, asked, ...(to ? { to } : {}) }
+export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number }, to = asked?.to): Promise<boolean> {
+  const body = { text, fileId, ...(to ? { to } : {}), ...(asked ? { asked: true, report: asked.report } : {}) }
   return !!await (asked
     ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: fn, p_body: body }) })
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
+}
+export const saveResult = (id: number, name: string, result: { link?: string; error?: string }) => db('rpc/post_result', { method: 'POST', body: JSON.stringify({ p_id: id, p_name: name, p_result: result }) })
+export interface Result { link: string; error: string; connected: boolean }
+// Publie, puis rend compte : dans le bilan si le owner l'a demande, sinon un
+// message seulement en cas d'echec (actu automatique).
+export async function deliver(token: string, name: string, body: any, run: () => Promise<Result>, text: string): Promise<void> {
+  let r: Result
+  try { r = await run() } catch (e) { console.error(name, 'exception', String(e)); r = { link: '', error: 'souci technique, vérifie avant de renvoyer', connected: false } }
+  console.log(name, r.link || r.error)
+  if (body?.report) await saveResult(Number(body.report), name, r.link ? { link: r.link } : { error: r.error })
+  else if (!r.link && (body?.asked || r.connected)) await dmOwner(token, '⚠️ ' + name + ' : ' + r.error + '.\n\n' + text)
 }
 // Actu automatique, TOUJOURS EN FRANCAIS sur les reseaux (la langue de Telegram ne
 // change rien). Instagram ne recoit que les actus avec photo.
@@ -46,23 +57,7 @@ export async function queueNews(fr: string, fileId = '', x = fr, threads = fr): 
   await queuePost('threads', threads, fileId)
   await queuePost('buffer', x, fileId)
   await queuePost('facebook', fr, fileId)
-  if (fileId && (await loadAccount('buffer'))?.ig) await queuePost('buffer', fr, fileId, false, 'instagram')
-}
-// Demande du owner (Breaking news perso, /post) : part tout de suite sur chaque
-// reseau relie (ou seulement ceux de "only"), en francais. Rend la phrase a ajouter a la confirmation.
-export async function publishEverywhere(fr: string, fileId: string, only?: string[]): Promise<string> {
-  let nets: [Network, string][] = [['threads', 'Threads'], ['buffer', 'X'], ['facebook', 'Facebook']]
-  if (fileId) nets.push(['buffer', 'Instagram'])
-  if (isClip(fileId)) nets.push(['buffer', 'TikTok'])
-  if (only) nets = nets.filter((n) => only.includes(n[1]))
-  const state = await Promise.all(nets.map(async ([fn, name]) => {
-    const acc = await loadAccount(fn), ig = name === 'Instagram', tt = name === 'TikTok'
-    return !acc || (ig && !acc.ig) || (tt && !acc.tt) ? 'off' : await queuePost(fn, fr, fileId, true, ig ? 'instagram' : tt ? 'tiktok' : '') ? 'ok' : 'ko'
-  }))
-  const list = (s: string) => nets.filter((_, i) => state[i] === s).map((n) => n[1]).join(', ')
-  return (list('ok') ? '\n🌐 Envoi en cours : ' + list('ok') + '. Tu reçois chaque lien ici.' : '')
-    + (list('ko') ? '\n⚠️ Envoi impossible cette fois : ' + list('ko') + '.' : '')
-    + (list('off') ? '\n🔌 Pas encore relié : ' + list('off') + '.' : '')
+  if (fileId && (await loadAccount('buffer'))?.ig) await queuePost('buffer', fr, fileId, undefined, 'instagram')
 }
 
 export async function sign(value: string): Promise<string> {
