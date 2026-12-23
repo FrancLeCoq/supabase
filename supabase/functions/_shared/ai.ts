@@ -225,6 +225,7 @@ export function newsPrompt(topic: string, facts: string, extra: string[] = []): 
     '- NEVER invent figures, names or outcomes. Neutral and factual: no opinion, no commentary, no hype, no financial advice.',
     '- Never mention that details are missing or unknown.',
     '- SUMMARY adds information; it does not repeat HEAD.',
+    '- HEAD and SUMMARY together: at most 400 characters.',
     ...extra,
     '- Keep the markers THEME:, HEAD:, SUMMARY: in English. Values in ENGLISH.',
     '- If the facts are empty, output only: NONE',
@@ -267,11 +268,13 @@ export async function translateNews(en: NewsItem): Promise<NewsItem | null> {
     const have = digits(out.head + ' ' + out.summary)
     const lost = digits(en.head + ' ' + en.summary).filter((n) => !have.includes(n))
     const short = size(out) < size(en) * 0.9
-    const score = lost.length + (short ? 1 : 0)
+    const long = size(out) > 480   // au-dela, Threads (500) couperait la fin
+    const score = lost.length + (short ? 1 : 0) + (long ? 1 : 0)
     if (score < fewest) { best = { ...out, theme: en.theme }; fewest = score }
     if (!score) break
     console.warn('translateNews: a refaire', lost.join(' '), size(out) + '/' + size(en))
-    note = NL + 'Your last attempt dropped information' + (lost.length ? ' (missing figures: ' + lost.join(', ') + ')' : '') + '. Translate every single detail this time.'
+    note = NL + (long ? 'Your last attempt was ' + size(out) + ' characters long: use tighter wording to stay under 480, without dropping any fact.' : '')
+      + (lost.length || short ? ' Your last attempt dropped information' + (lost.length ? ' (missing figures: ' + lost.join(', ') + ')' : '') + '. Translate every single detail this time.' : '')
   }
   return best
 }
