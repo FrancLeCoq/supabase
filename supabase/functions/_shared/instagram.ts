@@ -45,3 +45,14 @@ export async function publishDirect(a: Account, html: string, fileId: string): P
   const m = await meta(API + p.data.id, { fields: 'permalink', ...auth })
   return { link: String(m.data?.permalink || 'https://www.instagram.com/' + a.username), error: '', sure: false }
 }
+
+// Bilan du jour pour le rapport du soir (rien si Instagram passe par Buffer).
+export async function instagramReport(): Promise<string[]> {
+  const a = await instagram()
+  if (!a) return []
+  const r = await meta(API + a.id + '/media', { fields: 'timestamp,like_count,comments_count', limit: '50', access_token: a.token })
+  if (!r.data) return ['⚠️ Instagram : ' + (r.expired ? 'jeton expire, refais /facebook' : r.error)]
+  const day = (r.data.data || []).filter((m: any) => Date.now() - Date.parse(m.timestamp) < 86400000)
+  const sum = (k: string) => day.reduce((n: number, m: any) => n + (Number(m[k]) || 0), 0)
+  return ['✅ Instagram : ' + day.length + ' publies sur 24h (❤️ ' + sum('like_count') + ' - 💬 ' + sum('comments_count') + ')']
+}
