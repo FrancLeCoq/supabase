@@ -28,6 +28,7 @@ import { account, connect } from '../_shared/threads.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, mediaOf, publishPost } from './post.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
+import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
 // Suite de chaque commande, selon l'action gardee dans admin_pending.
@@ -268,6 +269,9 @@ Deno.serve(async (req) => {
 
   try {
     const update = await req.json()
+    const cron = Deno.env.get('CRON_SECRET')
+    if (cron && req.headers.get('x-cron-secret') === cron) return await webhookAdmin(String(update?.webhook || ''))
+    console.log('verrou', await fromTelegram(req) ? 'ok' : 'absent')
 
     // ══════════════════════════════════════════════════════════
     //  PONT CANAL → GROUPE — recopie les posts du Rooster channel
