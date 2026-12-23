@@ -94,6 +94,10 @@ export async function choiceKeyboard(id: number, mask: number, media: string, pr
     const bit = 1 << PLACES.indexOf(n)
     return [{ text: (mask & bit ? '✅ ' : '⬜ ') + n, callback_data: p + ':' + id + ':' + (mask ^ bit) }]
   })
+  if (prog) {
+    const all = list.reduce((m, n) => m | 1 << PLACES.indexOf(n), 0), full = (mask & all) === all
+    rows.unshift([{ text: full ? '↩️ Tout décocher' : '☑️ Tout sélectionner', callback_data: 'pp:' + id + ':' + (full ? 0 : all) }])
+  }
   if (mask) rows.push([{ text: (prog ? '🗓 Choisir la date : ' : '🚀 Publier : ') + chosen(mask).join(', '), callback_data: p + 'go:' + id + ':' + mask }])
   rows.push([{ text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
