@@ -217,7 +217,7 @@ function fit(text: string, max: number): string {
   const cut = text.slice(0, max - 1), end = cut.lastIndexOf('. ') + 1
   return end > 25 ? cut.slice(0, end) : cut.replace(/[\s,;:]+\S*$/, '') + '…'
 }
-// max.short : place restante sur Threads, ou les emojis comptent plus cher.
+// short : version francaise pour Threads. max.short : place restante, car les emojis comptent plus cher.
 async function writeSnapshot(facts: string, max: { en: number; fr: number; short: number }): Promise<Snap> {
   const prompt = [
     'You are a clear, reliable markets writer. Plain, natural language.',
@@ -226,7 +226,7 @@ async function writeSnapshot(facts: string, max: { en: number; fr: number; short
     'Write it three times:',
     'EN: <English, ' + max.en + ' characters MAXIMUM>',
     'FR: <natural French, ' + max.fr + ' characters MAXIMUM>',
-    'SHORT: <English, ultra short, ' + max.short + ' characters MAXIMUM>',
+    'SHORT: <natural French, ultra short, ' + max.short + ' characters MAXIMUM>',
     '',
     'RULES: count the characters, the limits are strict. No title, no emoji. ONLY the facts above, never invent. Neutral, no financial advice. If the facts are empty, reply NONE.',
     'Output ONLY the three lines.',
@@ -261,24 +261,27 @@ function buildEvening(lang: 'en' | 'fr', fng: { value: number; cls: string; emoj
   if (blurb) parts.push('', '📊 <b>' + L.snap + '</b>', esc(blurb))
   return parts.join(NL)
 }
-// Version X : accroche, une crypto par ligne, puis la phrase du marche.
+// Etat de l'indice, en francais pour les reseaux.
+const FNG_FR: Record<string, string> = { 'Extreme Fear': 'Peur extrême', 'Fear': 'Peur', 'Neutral': 'Neutre', 'Greed': 'Avidité', 'Extreme Greed': 'Avidité extrême' }
+// Version X, en francais : accroche, une crypto par ligne, puis la phrase du marche.
 function eveningX(fng: { value: number; cls: string } | null, cryptoLines: string[], snap: string): string {
-  return ['🏙️ Crypto Evening' + (fng ? ': Fear &amp; Greed Index at ' + fng.value + ' (' + esc(fng.cls) + ').' : ''),
+  return ['🏙️ Crypto Evening' + (fng ? ' : indice Fear &amp; Greed à ' + fng.value + ' (' + esc(fng.cls) + ').' : ''),
     cryptoLines.map((l) => l.replace(/^• (\S+) \S+ (?=[+-]?\d)/, '$1 ')).join(NL), esc(snap)].filter(Boolean).join(NL + NL)
 }
-async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; threads?: string; x?: string; reason: string; logText: string; next?: Next }> {
+async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string; fr: string; social?: string; threads?: string; x?: string; reason: string; logText: string; next?: Next }> {
   const step = await extraFacts(searchPromptEveningMood(), carry)
   if (step.next) return { ok: false, en: '', fr: '', reason: 'evening: suite en relais', logText: '', next: step.next }
   const facts = step.facts
   const [stock, cryptoLines, fng] = await Promise.all([fetchStockLines(), fetchCryptoLines(), fetchFngPiece()])
   if (!stock.lines.length && !cryptoLines.length) return { ok: false, en: '', fr: '', reason: 'evening: aucune donnee de marche', logText: '' }
   const build = (lang: 'en' | 'fr', snap: string) => buildEvening(lang, fng, cryptoLines, stock, snap)
+  const fngFr = fng && { ...fng, cls: FNG_FR[fng.cls] || fng.cls }
+  const social = (snap: string) => buildEvening('fr', fngFr, cryptoLines, stock, snap)
   // Place restante = 500 - (partie fixe + titre de l'apercu).
-  const room = (lang: 'en' | 'fr', count: (s: string) => number) => Math.min(SNAP_MAX, TOTAL_MAX - count(stripTags(build(lang, '.'))) + 1)
-  const chars = (t: string) => t.length
+  const room = (html: string, count = (t: string) => t.length) => Math.min(SNAP_MAX, TOTAL_MAX - count(stripTags(html)) + 1)
   const snap = isNone(facts) ? { en: '', fr: '', short: '' }
-    : await writeSnapshot(facts, { en: room('en', chars), fr: room('fr', chars), short: room('en', size) })
-  return { ok: true, en: build('en', snap.en), fr: build('fr', snap.fr), threads: build('en', snap.short), x: eveningX(fng, cryptoLines, snap.en), reason: '', logText: snap.en || 'Markets & crypto mood update this evening.' }
+    : await writeSnapshot(facts, { en: room(build('en', '.')), fr: room(build('fr', '.')), short: room(social('.'), size) })
+  return { ok: true, en: build('en', snap.en), fr: build('fr', snap.fr), social: social(snap.fr), threads: social(snap.short), x: eveningX(fngFr, cryptoLines, snap.fr), reason: '', logText: snap.en || 'Markets & crypto mood update this evening.' }
 }
 
 // -- Point d'entrée --------------------------------------------
@@ -309,7 +312,7 @@ Deno.serve(async (req: Request) => {
   if (dryRun) {
     const r: any = await gen()
     const en = r.en || r.text || ''
-    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr, threads: r.threads, x: r.x }, null, 2),
+    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr, social: r.social, threads: r.threads, x: r.x }, null, 2),
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
@@ -329,7 +332,7 @@ Deno.serve(async (req: Request) => {
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
       const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, en, fr: frText })
       if (!id) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse'); return }
-      await queueNews(result.threads || en, frText, '', result.x)   // l'affiche reste sur Telegram
+      await queueNews(result.social || frText, '', result.x, result.threads)   // l'affiche reste sur Telegram
       await logTopic(kind, result.logText || stripTags(en))
       // Copie EN -> owner (pour X) pour le Crypto Evening (19h50).
       if (kind === 'evening') await dmOwnerCopy(botToken, stripTags(en))

@@ -40,24 +40,24 @@ export async function queuePost(fn: Network, text: string, fileId = '', asked = 
     ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: fn, p_body: body }) })
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
 }
-// Actu automatique : Threads, X et Instagram dans la langue de Telegram, Facebook en
-// francais. Instagram ne recoit que les actus avec photo.
-// x : texte propre a X, si sa mise en page differe.
-export async function queueNews(home: string, fr: string, fileId: string, x = home): Promise<void> {
-  await queuePost('threads', home, fileId)
+// Actu automatique, TOUJOURS EN FRANCAIS sur les reseaux (la langue de Telegram ne
+// change rien). Instagram ne recoit que les actus avec photo.
+// x, threads : textes propres a ces reseaux, si leur mise en page differe.
+export async function queueNews(fr: string, fileId = '', x = fr, threads = fr): Promise<void> {
+  await queuePost('threads', threads, fileId)
   await queuePost('buffer', x, fileId)
   await queuePost('facebook', fr, fileId)
-  if (isPhoto(fileId) && (await loadAccount('buffer'))?.ig) await queuePost('buffer', home, fileId, false, 'instagram')
+  if (isPhoto(fileId) && (await loadAccount('buffer'))?.ig) await queuePost('buffer', fr, fileId, false, 'instagram')
 }
 // Demande du owner (Breaking news perso, /post) : part tout de suite sur chaque
-// reseau relie (ou seulement ceux de "only"). Rend la phrase a ajouter a la confirmation.
-export async function publishEverywhere(home: string, fr: string, fileId: string, only?: string[]): Promise<string> {
-  let nets: [Network, string, string][] = [['threads', 'Threads', home], ['buffer', 'X', home], ['facebook', 'Facebook', fr]]
-  if (isPhoto(fileId)) nets.push(['buffer', 'Instagram', home])
+// reseau relie (ou seulement ceux de "only"), en francais. Rend la phrase a ajouter a la confirmation.
+export async function publishEverywhere(fr: string, fileId: string, only?: string[]): Promise<string> {
+  let nets: [Network, string][] = [['threads', 'Threads'], ['buffer', 'X'], ['facebook', 'Facebook']]
+  if (isPhoto(fileId)) nets.push(['buffer', 'Instagram'])
   if (only) nets = nets.filter((n) => only.includes(n[1]))
-  const state = await Promise.all(nets.map(async ([fn, name, text]) => {
+  const state = await Promise.all(nets.map(async ([fn, name]) => {
     const acc = await loadAccount(fn), ig = name === 'Instagram'
-    return !acc || (ig && !acc.ig) ? 'off' : await queuePost(fn, text, fileId, true, ig ? 'instagram' : '') ? 'ok' : 'ko'
+    return !acc || (ig && !acc.ig) ? 'off' : await queuePost(fn, fr, fileId, true, ig ? 'instagram' : '') ? 'ok' : 'ko'
   }))
   const list = (s: string) => nets.filter((_, i) => state[i] === s).map((n) => n[1]).join(', ')
   return (list('ok') ? '\n🌐 Envoi en cours : ' + list('ok') + '. Tu reçois chaque lien ici.' : '')

@@ -124,7 +124,7 @@ Deno.serve(async (req: Request) => {
       }
       const { id, fileId } = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
       if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }
-      await queueNews(french ? r.fr : r.en, r.fr, fileId)   // 5 a 40 min plus tard
+      await queueNews(r.fr, fileId)   // 5 a 40 min plus tard
       await logTopic(kind, r.logText, r.imageUrl, r.credit)
       await markSent(SLOTS[kind].job)
       console.log('daily-world[' + kind + '] poste, photo:', !!r.photo, r.trace.join(' / '))
