@@ -16,6 +16,7 @@
 // ================================================================
 
 import { bufferReport } from '../_shared/buffer.ts'
+import { instagramReport } from '../_shared/instagram.ts'
 import { db, markSent } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -180,8 +181,8 @@ Deno.serve(async (req: Request) => {
 
   const status = await fetchStatus()
   if (!status) return new Response('status unavailable', { status: 500 })
-  const social = await bufferReport().catch((e) => { console.error('bufferReport', String(e)); return [] as string[] })
-  const text = buildReport(status.day, status.crons) + (social.length ? NL + NL + '🌐 Reseaux par Buffer' + NL + social.join(NL) : '')
+  const social = (await Promise.all([bufferReport, instagramReport].map((f) => f().catch((e) => { console.error('bilan reseaux', String(e)); return [] as string[] })))).flat()
+  const text = buildReport(status.day, status.crons) + (social.length ? NL + NL + '🌐 Reseaux' + NL + social.join(NL) : '')
 
   if (dryRun) {
     return new Response(JSON.stringify({ parisHour: h, text }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } })

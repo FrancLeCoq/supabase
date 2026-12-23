@@ -190,13 +190,13 @@ export async function publishYouTube(html: string, fileId: string): Promise<Resu
 
 // Bilan du jour pour le rapport du soir : un seul appel pour tout.
 export async function bufferReport(): Promise<string[]> {
-  const acc = await xAccount()
+  const [acc, direct] = await Promise.all([xAccount(), instagram()])
   if (!acc) return []
   const r = await gql(acc.token, `query($i: PostsInput!, $c: ChannelsInput!) { posts(first: 60, input: $i) { edges { node { status channelId text error { message } } } } channels(input: $c) { id isDisconnected } }`,
     { i: { organizationId: acc.org, filter: { createdAt: { start: new Date(Date.now() - 86400000).toISOString() } } }, c: { organizationId: acc.org } })
   if (!r.data) return ['⚠️ Buffer : ' + r.error]
   const posts = r.data.posts.edges.map((e: any) => e.node)
-  return [['X', acc.id], ...(acc.ig ? [['Instagram', acc.ig.id]] : []), ...(acc.tt ? [['TikTok', acc.tt.id]] : []), ...(acc.yt ? [['YouTube', acc.yt.id]] : [])].flatMap(([name, id]) => {
+  return [['X', acc.id], ...(acc.ig && !direct ? [['Instagram', acc.ig.id]] : []), ...(acc.tt ? [['TikTok', acc.tt.id]] : []), ...(acc.yt ? [['YouTube', acc.yt.id]] : [])].flatMap(([name, id]) => {
     const mine = posts.filter((p: any) => p.channelId === id), bad = mine.filter((p: any) => p.status === 'error')
     const off = r.data.channels.find((c: any) => c.id === id)?.isDisconnected !== false
     return [(bad.length || off ? '⚠️ ' : '✅ ') + name + ' : ' + mine.filter((p: any) => p.status === 'sent').length + ' publies sur 24h' + (off ? ' - compte deconnecte dans Buffer' : ''),
