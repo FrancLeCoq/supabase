@@ -25,6 +25,7 @@ import { connectPage, facebookPage } from '../_shared/facebook.ts'
 import { publishEverywhere, SENT } from '../_shared/report.ts'
 import { isClip } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
+import { connectInstagram, instagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, mediaOf, publishPost } from './post.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
@@ -271,7 +272,8 @@ Deno.serve(async (req) => {
     const update = await req.json()
     const cron = Deno.env.get('CRON_SECRET')
     if (cron && req.headers.get('x-cron-secret') === cron) return await webhookAdmin(String(update?.webhook || ''))
-    console.log('verrou', await fromTelegram(req) ? 'ok' : 'absent')
+    // Verrou : seuls les messages venus de Telegram sont lus.
+    if (!await fromTelegram(req)) { console.warn('verrou: refuse'); return new Response('forbidden', { status: 403 }) }
 
     // ══════════════════════════════════════════════════════════
     //  PONT CANAL → GROUPE — recopie les posts du Rooster channel
@@ -1321,18 +1323,31 @@ Deno.serve(async (req) => {
         : '❌ Buffer refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
-    // /instagram, /tiktok (OWNER, prive) : relie le compte ajoute dans Buffer.
-    if (['/instagram', '/tiktok'].includes(text.split(/\s+/)[0])) {
-      const tk = text.startsWith('/tiktok')
+    // /instagram [JETON], /tiktok, /youtube (OWNER, prive). Avec un jeton : Instagram
+    // en direct (memes precautions). Sinon : relie le compte ajoute dans Buffer.
+    if (['/instagram', '/tiktok', '/youtube'].includes(text.split(/\s+/)[0])) {
       if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
+      const cmd = text.split(/\s+/)[0], key = rawText.split(/\s+/)[1]
+      if (cmd === '/instagram' && key) {
+        await deleteMessage(token, chatId, messageId)
+        const c = await connectInstagram(key)
+        await sendMessage(token, chatId, c.username ? `✅ Instagram relié en direct : <b>@${esc(c.username)}</b>\n\nIl ne passe plus par Buffer. Fais un /post avec une photo pour vérifier, avant de retirer Instagram de Buffer.` : '❌ Instagram refuse : ' + esc(c.error) + '.')
+        return new Response('ok')
+      }
+      const direct = cmd === '/instagram' ? await instagram() : null
+      if (direct) {
+        await sendMessage(token, chatId, `📸 Instagram relié en direct : <b>@${esc(direct.username)}</b>\n\nPour changer le jeton : <code>/instagram JETON</code>`)
+        return new Response('ok')
+      }
       const x = await xAccount()
       const r = x ? await connectBuffer(x.token) : null
-      await sendMessage(token, chatId, !r ? '📸 Relie d\'abord Buffer avec <code>/buffer CLE_API</code>.'
+      const [icon, label, name, use] = cmd === '/tiktok' ? ['🎵', 'TikTok', r?.tt, 'Seules tes vidéos envoyées par /post ou /postprog y seront publiées.']
+        : cmd === '/youtube' ? ['▶️', 'YouTube', r?.yt, 'Seules tes vidéos envoyées par /post ou /postprog y seront publiées, en Shorts (verticales ou carrées, 3 minutes maximum).']
+        : ['📸', 'Instagram', r?.ig, 'Les prochaines actus avec photo, tes breaking news et tes /post avec photo ou vidéo y seront publiés.']
+      await sendMessage(token, chatId, !r ? icon + ' Relie d\'abord Buffer avec <code>/buffer CLE_API</code>.'
         : r.error ? '❌ ' + esc(r.error) + '.'
-        : tk && r.tt ? `✅ TikTok relié : <b>${esc(r.tt)}</b>\n\nSeules tes vidéos envoyées par /post ou /postprog y seront publiées.`
-        : tk ? '🎵 Aucun compte TikTok dans ton Buffer.\n\nAjoute-le sur publish.buffer.com (<b>Channels</b> → <b>Connect</b> → <b>TikTok</b>), puis renvoie /tiktok.'
-        : r.ig ? `✅ Instagram relié : <b>${esc(r.ig)}</b>\n\nLes prochaines actus avec photo, tes breaking news et tes /post avec photo ou vidéo y seront publiés.`
-        : '📸 Aucun compte Instagram dans ton Buffer.\n\nAjoute-le sur publish.buffer.com (<b>Channels</b> → <b>Connect</b> → <b>Instagram</b>), puis renvoie /instagram.')
+        : name ? `✅ ${label} relié : <b>${esc(name)}</b>\n\n${use}`
+        : `${icon} Aucun compte ${label} dans ton Buffer.\n\nAjoute-le sur publish.buffer.com (<b>Channels</b> → <b>Connect</b> → <b>${label}</b>), puis renvoie ${cmd}.`)
       return new Response('ok')
     }
     if (text.split(/\s+/)[0] === '/franc') {

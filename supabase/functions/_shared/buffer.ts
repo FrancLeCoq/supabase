@@ -1,14 +1,15 @@
 // ================================================================
-//  _shared/buffer.ts — publication sur X, Instagram et TikTok par l'API de Buffer.
+//  _shared/buffer.ts — publication sur X, TikTok, YouTube et Instagram par l'API de Buffer.
 //  Compte X gratuit : 280 caracteres. Au-dela, l'IA ecrit une version courte.
 //  Buffer gratuit : 1000 appels par 30 jours. Une actu = un seul appel ; les
 //  echecs eventuels sont releves chaque soir en une fois (bufferReport).
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'
+import { instagram, publishDirect } from './instagram.ts'
 import { isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
 
 const X_MAX = 280
-export interface XAccount { token: string; id: string; org: string; name: string; ig?: { id: string; name: string }; tt?: { id: string; name: string } }
+export interface XAccount { token: string; id: string; org: string; name: string; ig?: { id: string; name: string }; tt?: { id: string; name: string }; yt?: { id: string; name: string } }
 export const xAccount = (): Promise<XAccount | null> => loadAccount('buffer')
 
 async function call(url: string, token: string, body: unknown, headers: Record<string, string> = {}): Promise<{ data: any; error: string; lost: boolean }> {
@@ -24,22 +25,23 @@ const gql = async (token: string, query: string, variables: unknown = {}) => {
   return { ...r, data: r.data?.data ?? null }
 }
 
-export async function connectBuffer(token: string): Promise<{ name: string; ig: string; tt: string; error: string }> {
-  const no = (error: string) => ({ name: '', ig: '', tt: '', error })
+export async function connectBuffer(token: string): Promise<{ name: string; ig: string; tt: string; yt: string; error: string }> {
+  const no = (error: string) => ({ name: '', ig: '', tt: '', yt: '', error })
   const a = await gql(token, '{ account { organizations { id } } }')
   if (!a.data) return no(a.error)
   for (const org of a.data.account.organizations) {
     const c = await gql(token, 'query($id: OrganizationId!) { channels(input: { organizationId: $id }) { id name service type isDisconnected } }', { id: org.id })
     if (!c.data) return no(c.error)
     const find = (service: string) => c.data.channels.find((v: any) => v.service === service)
-    const x = find('twitter'), ig = find('instagram'), tt = find('tiktok')
+    const x = find('twitter'), ig = find('instagram'), tt = find('tiktok'), yt = find('youtube')
     if (!x) continue
     if (x.isDisconnected) return no('ton compte X est déconnecté dans Buffer, reconnecte-le d\'abord')
     if (ig?.isDisconnected) return no('ton compte Instagram est déconnecté dans Buffer, reconnecte-le d\'abord')
     if (tt?.isDisconnected) return no('ton compte TikTok est déconnecté dans Buffer, reconnecte-le d\'abord')
+    if (yt?.isDisconnected) return no('ta chaîne YouTube est déconnectée dans Buffer, reconnecte-la d\'abord')
     if (ig?.type === 'profile') return no('ton compte Instagram est un compte personnel. Passe-le en compte professionnel (Créateur ou Entreprise), puis reconnecte-le dans Buffer')
-    const acc: XAccount = { token, id: x.id, org: org.id, name: x.name, ...(ig ? { ig: { id: ig.id, name: ig.name } } : {}), ...(tt ? { tt: { id: tt.id, name: tt.name } } : {}) }
-    return await saveAccount('buffer', acc) ? { name: x.name, ig: ig?.name || '', tt: tt?.name || '', error: '' } : no('enregistrement impossible')
+    const acc: XAccount = { token, id: x.id, org: org.id, name: x.name, ...(ig ? { ig: { id: ig.id, name: ig.name } } : {}), ...(tt ? { tt: { id: tt.id, name: tt.name } } : {}), ...(yt ? { yt: { id: yt.id, name: yt.name } } : {}) }
+    return await saveAccount('buffer', acc) ? { name: x.name, ig: ig?.name || '', tt: tt?.name || '', yt: yt?.name || '', error: '' } : no('enregistrement impossible')
   }
   return no('aucun compte X dans ce Buffer')
 }
@@ -148,9 +150,15 @@ export async function publishX(html: string, fileId = ''): Promise<Result> {
 
 // Instagram : photo, ou video publiee en Reel (visible aussi sur le profil) ; jamais de texte seul. Legende de 2200 caracteres au plus.
 export async function publishInstagram(html: string, fileId: string): Promise<Result> {
-  const acc = await xAccount()
-  if (!acc?.ig) return out('', 'compte Instagram non relié', false)
   if (!fileId) return out('', 'photo ou vidéo obligatoire')
+  const [acc, direct] = await Promise.all([xAccount(), instagram()])
+  if (direct) {
+    const r = await publishDirect(direct, html, fileId)
+    // Buffer prend le relais seulement si rien n'a pu partir.
+    if (r.link || !r.sure || !acc?.ig) return out(r.link, r.error)
+    console.error('instagram: direct refuse, essai par Buffer', r.error)
+  }
+  if (!acc?.ig) return out('', 'compte Instagram non relié', false)
   const clip = isClip(fileId), up = await upload(acc, fileId, !clip)
   if (up.error) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer (' + up.error + ')')
   return finish(await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: clip ? 'reel' : 'post', shouldShareToFeed: true } }))
@@ -168,6 +176,18 @@ export async function publishTikTok(html: string, fileId: string): Promise<Resul
   return finish(await create(acc, acc.tt.id, text, up.assets, /\$franc\b/i.test(text) ? { tiktok: { isBrandOrganic: true } } : undefined))
 }
 
+// YouTube Shorts : videos de /post et /postprog seulement. Titre obligatoire : la premiere ligne.
+export async function publishYouTube(html: string, fileId: string): Promise<Result> {
+  const acc = await xAccount()
+  if (!acc?.yt) return out('', 'chaîne YouTube non reliée', false)
+  if (!isClip(fileId)) return out('', 'vidéo obligatoire')
+  const up = await upload(acc, fileId)
+  if (up.error) return out('', 'vidéo refusée par Buffer (' + up.error + ')')
+  const text = stripTags(html).replace(/[<>]/g, '').trim(), line = text.split('\n')[0].trim()
+  const title = line.length > 95 ? line.slice(0, 95).replace(/\s+\S*$/, '') + '…' : line
+  return finish(await create(acc, acc.yt.id, text, up.assets, { youtube: { title: title || 'Francis Le Coq 🐓', categoryId: '24', type: 'short', madeForKids: false } }))
+}
+
 // Bilan du jour pour le rapport du soir : un seul appel pour tout.
 export async function bufferReport(): Promise<string[]> {
   const acc = await xAccount()
@@ -176,7 +196,7 @@ export async function bufferReport(): Promise<string[]> {
     { i: { organizationId: acc.org, filter: { createdAt: { start: new Date(Date.now() - 86400000).toISOString() } } }, c: { organizationId: acc.org } })
   if (!r.data) return ['⚠️ Buffer : ' + r.error]
   const posts = r.data.posts.edges.map((e: any) => e.node)
-  return [['X', acc.id], ...(acc.ig ? [['Instagram', acc.ig.id]] : []), ...(acc.tt ? [['TikTok', acc.tt.id]] : [])].flatMap(([name, id]) => {
+  return [['X', acc.id], ...(acc.ig ? [['Instagram', acc.ig.id]] : []), ...(acc.tt ? [['TikTok', acc.tt.id]] : []), ...(acc.yt ? [['YouTube', acc.yt.id]] : [])].flatMap(([name, id]) => {
     const mine = posts.filter((p: any) => p.channelId === id), bad = mine.filter((p: any) => p.status === 'error')
     const off = r.data.channels.find((c: any) => c.id === id)?.isDisconnected !== false
     return [(bad.length || off ? '⚠️ ' : '✅ ') + name + ' : ' + mine.filter((p: any) => p.status === 'sent').length + ' publies sur 24h' + (off ? ' - compte deconnecte dans Buffer' : ''),

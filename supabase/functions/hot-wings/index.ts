@@ -11,6 +11,7 @@
 //  Reponse : { ok, error? }.
 // ================================================================
 import { esc, formatCall } from '../_shared/ai.ts'
+import { fromNas } from '../_shared/nas.ts'
 import { db, logTopic, markSent, OWNER_ID, type Photo, postI18n, recentTopics } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -63,21 +64,13 @@ async function write(slot: Slot): Promise<[string, string]> {
   return pick(slot.backup)
 }
 
-async function signed(req: Request, token: string, what: string): Promise<boolean> {
-  const time = req.headers.get('x-nas-time') || '', sign = req.headers.get('x-nas-sign') || ''
-  if (!/^[0-9a-f]{64}$/.test(sign) || !(Math.abs(Date.now() / 1000 - Number(time)) < 600)) return false
-  const enc = new TextEncoder()
-  const key = await crypto.subtle.importKey('raw', enc.encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify'])
-  return crypto.subtle.verify('HMAC', key, Uint8Array.from(sign.match(/../g)!, (h) => parseInt(h, 16)), enc.encode('hot-wings:' + time + ':' + what))
-}
-
 Deno.serve(async (req: Request) => {
   const reply = (body: unknown, status = 200) => Response.json(body, { status })
   const secret = Deno.env.get('CRON_SECRET'), token = Deno.env.get('BOT_TOKEN')
   if (!secret || !token) return reply({ ok: false, error: 'missing config' }, 500)
   const q = new URL(req.url).searchParams, time = q.get('time') || '', test = q.get('test') === '1'
   const internal = req.headers.get('x-cron-secret') === secret
-  if (!internal && !await signed(req, token, time + ':' + (test ? '1' : '0'))) return reply({ ok: false, error: 'forbidden' }, 403)
+  if (!internal && !await fromNas(req, token, 'hot-wings', time + ':' + (test ? '1' : '0'))) return reply({ ok: false, error: 'forbidden' }, 403)
   if (req.method !== 'POST' || !/^\d\d:\d\d$/.test(time)) return reply({ ok: false, error: 'bad request' }, 400)
 
   let photo: Photo = null
