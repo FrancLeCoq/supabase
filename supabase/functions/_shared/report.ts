@@ -5,22 +5,22 @@
 import { esc, stripTags } from './ai.ts'
 import { postStates } from './buffer.ts'
 import { db, OWNER_ID, tg } from './publish.ts'
-import { isClip, loadAccount, type Network, queuePost, saveResult } from './social.ts'
+import { hasInstagram, isClip, loadAccount, type Network, queuePost, saveResult } from './social.ts'
 
 export interface Report { id?: number; title: string; excerpt: string; telegram: { name: string; link: string } | null; nets: string[]; results: Record<string, { link?: string; error?: string }>; created_at: string }
 // Remplace les boutons d'un message une fois l'envoi parti.
 export const SENT = { text: '🚀 C\'est parti, bilan dans 5 min', callback_data: 'noop' }
 
-const NETS: [string, Network, string][] = [['Threads', 'threads', ''], ['X', 'buffer', ''], ['Facebook', 'facebook', ''], ['Instagram', 'buffer', 'instagram'], ['TikTok', 'buffer', 'tiktok']]
+const NETS: [string, Network, string][] = [['Threads', 'threads', ''], ['X', 'buffer', ''], ['Facebook', 'facebook', ''], ['Instagram', 'buffer', 'instagram'], ['TikTok', 'buffer', 'tiktok'], ['YouTube', 'buffer', 'youtube']]
 
 // Envoie tout de suite sur chaque reseau (ou seulement ceux de only), en francais.
 export async function publishEverywhere(token: string, o: { title: string; telegram: Report['telegram']; fr: string; fileId: string; only?: string[] }): Promise<void> {
-  const nets = NETS.filter(([n]) => o.only ? o.only.includes(n) : n === 'Instagram' ? !!o.fileId : n === 'TikTok' ? isClip(o.fileId) : true)
+  const nets = NETS.filter(([n]) => o.only ? o.only.includes(n) : n === 'Instagram' ? !!o.fileId : n === 'TikTok' || n === 'YouTube' ? isClip(o.fileId) : true)
   const line = stripTags(o.fr).trim().split('\n')[0]
   const report: Report = { title: o.title, telegram: o.telegram, nets: nets.map((n) => n[0]), results: {}, created_at: new Date().toISOString(), excerpt: line.length > 70 ? line.slice(0, 70).replace(/\s+\S*$/, '') + '…' : line }
   if (!nets.length) { await sendReport(token, report); return }   // Telegram seul : rien a attendre
   const ready = await Promise.all(nets.map(async ([name, fn]) => {
-    const acc = await loadAccount(fn), ok = !!acc && (name !== 'Instagram' || !!acc.ig) && (name !== 'TikTok' || !!acc.tt)
+    const acc = await loadAccount(fn), ok = name === 'Instagram' ? await hasInstagram() : !!acc && (name !== 'TikTok' || !!acc.tt) && (name !== 'YouTube' || !!acc.yt)
     if (!ok) report.results[name] = { error: 'pas encore relié' }
     return ok
   }))

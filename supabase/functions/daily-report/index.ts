@@ -10,10 +10,13 @@
 //  UNIQUEMENT apres une publication Telegram reussie. Un message est
 //  marque OK (✅) s'il a ete REELLEMENT envoye aujourd hui.
 //
+//  { watch: true } : alerte si un creneau n'est pas parti 30 min apres l'heure.
+//
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
 import { bufferReport } from '../_shared/buffer.ts'
+import { db, markSent } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 const REPORT_CHAT_ID = 6593812300
@@ -136,15 +139,39 @@ async function sendDM(token: string, text: string): Promise<boolean> {
   } catch (e) { console.error('sendDM exception', String(e)); return false }
 }
 
+// -- Alerte : creneau pas parti 30 minutes apres l'heure (cron "watch", toutes les
+//  10 min). Un seul message par creneau et par jour, rien si tout va bien.
+async function watch(token: string): Promise<string[]> {
+  const status = await fetchStatus()
+  if (!status) return []
+  const at = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
+  const [h, m] = at.slice(-5).split(':').map(Number), now = h * 60 + m
+  const alert = async (key: string, text: string) => { if (!status.crons.includes('alert-' + key) && await sendDM(token, text)) await markSent('alert-' + key) }
+  const late = GROUPS.flatMap((g) => g.items.map(([job, label]) => ({ job, label, title: g.title, since: now - Number(label.slice(0, 2)) * 60 - Number(label.slice(3, 5)) })))
+    .filter((s) => s.since >= 30 && s.since < 60 && !status.crons.includes(s.job))
+  for (const s of late) {
+    await alert(s.job, '🚨 Pas encore partie' + NL + NL + s.title + ' - ' + s.label + NL + NL + (s.job.startsWith('hot-wings') ? 'Cette photo vient du NAS : vérifie que le conteneur reddit-feed tourne. Il réessaie pendant 1 heure.' : 'Elle peut attendre ta validation plus haut dans ce chat, ou le bot réessaie encore. Le rapport de 22h40 te dira si elle est passée.'))
+  }
+  // Lundi matin : la copie du dimanche est-elle arrivee sur le NAS ?
+  if (at.startsWith('Mon') && now >= 540 && now < 570) {
+    const res = await db('automation_sent?job_key=eq.backup&day=gte.' + new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10) + '&select=day&limit=1')
+    if (res && !(await res.json()).length) await alert('backup', '🚨 Aucune sauvegarde cette semaine' + NL + NL + 'Vérifie que le conteneur reddit-feed tourne sur le NAS, avec le dernier feed.py.')
+  }
+  return late.map((s) => s.job)
+}
+
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('CRON_SECRET')
   if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
   const botToken = Deno.env.get('BOT_TOKEN')
   if (!botToken) return new Response('missing config', { status: 500 })
 
+  const input = await req.json().catch(() => null)
+  if (input?.watch) return Response.json({ late: await watch(botToken) })
   let force = false
   let dryRun = false
-  try { const body = await req.json(); if (body && body.force === true) force = true; if (body && body.dryRun === true) dryRun = true } catch { /* ok */ }
+  if (input?.force === true) force = true
+  if (input?.dryRun === true) dryRun = true
 
   const h = parisHour()
   if (!force && !dryRun && h !== 23) {

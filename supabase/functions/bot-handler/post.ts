@@ -7,7 +7,7 @@
 import { esc, formatCall } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
-import { isClip, loadAccount } from '../_shared/social.ts'
+import { hasInstagram, isClip, loadAccount } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const MAX = 480   // choix du owner, sous la limite de Threads (500)
@@ -47,7 +47,7 @@ export function mediaOf(msg: any): { media: string; error: string } {
   return { media: String(msg.photo?.[msg.photo.length - 1]?.file_id || ''), error: '' }
 }
 
-const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok']
+const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']
 export interface Ready { home: Lang; en: string; fr: string }
 // Verifie et traduit le texte pour les destinations choisies. Textes rendus en HTML.
 export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
@@ -101,8 +101,8 @@ const chosen = (mask: number) => PLACES.filter((_, i) => mask & 1 << i)
 export const placesText = (mask: number) => chosen(mask).map((n) => n === 'Telegram' ? 'Telegram ' + topic(mask).name : n).join(', ')
 
 async function networks(media: string): Promise<string[]> {
-  const [threads, buffer, facebook] = await Promise.all([loadAccount('threads'), loadAccount('buffer'), loadAccount('facebook')])
-  return [...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(buffer?.ig && media ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : [])]
+  const [threads, buffer, facebook, ig] = await Promise.all([loadAccount('threads'), loadAccount('buffer'), loadAccount('facebook'), hasInstagram()])
+  return [...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(ig && media ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : []), ...(buffer?.yt && isClip(media) ? ['YouTube'] : [])]
 }
 // pub : /post ; date : /postprog, la date vient ensuite ; edit : post deja programme.
 export type Mode = 'pub' | 'date' | 'edit'
@@ -123,7 +123,7 @@ export async function choiceKeyboard(id: number, mask: number, media: string, mo
   rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }
-export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (media ? '' : '\n\nInstagram et TikTok ne sont pas proposés pour un texte seul.')
+export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (media ? '' : '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.')
 export async function askPlaces(token: string, text: string, media: string): Promise<void> {
   if (tooLong(text)) { await dmOwner(token, '❌ ' + tooLong(text)); return }
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({ en: text, fr: '', html: false, thread_id: 0, photo_file_id: media || null }) }, 'return=representation')

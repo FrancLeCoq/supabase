@@ -1,5 +1,5 @@
 // ================================================================
-//  _shared/social.ts — socle commun Threads / Facebook / X, Instagram et TikTok (Buffer) : appels a Meta,
+//  _shared/social.ts — socle commun Threads / Facebook / Instagram, X, TikTok et YouTube (Buffer) : appels a Meta,
 //  comptes (coffre Supabase), file d'attente et lien photo.
 //
 //  La photo est relue chez Telegram par un lien signe et temporaire (servi par
@@ -9,6 +9,7 @@ import { tfetch } from './ai.ts'
 import { db, dmOwner } from './publish.ts'
 
 export type Network = 'threads' | 'facebook' | 'buffer'
+export type Vault = Network | 'instagram'
 export interface Reply { data: any; error: string; expired: boolean }
 
 export async function meta(url: string, params: Record<string, string>, method = 'GET', ms = 25000): Promise<Reply> {
@@ -22,12 +23,15 @@ export async function meta(url: string, params: Record<string, string>, method =
   } catch (_) { return { data: null, error: 'Meta ne répond pas', expired: false } }
 }
 
-export async function loadAccount(name: Network): Promise<any> {
+export async function loadAccount(name: Vault): Promise<any> {
   const res = await db('rpc/social_account', { method: 'POST', body: JSON.stringify({ p_name: name }) })
   const a = res ? await res.json() : null
   return a?.token && a?.id ? a : null
 }
-export const saveAccount = async (name: Network, a: unknown) => !!await db('rpc/save_social_account', { method: 'POST', body: JSON.stringify({ p_name: name, p_account: a }) })
+export const saveAccount = async (name: Vault, a: unknown) => !!await db('rpc/save_social_account', { method: 'POST', body: JSON.stringify({ p_name: name, p_account: a }) })
+
+// Instagram : en direct, sinon par Buffer.
+export const hasInstagram = async () => !!(await loadAccount('instagram') || (await loadAccount('buffer'))?.ig)
 
 // fileId : photo Telegram, ou "video:ID" / "animation:ID" (GIF, envoye comme une video).
 export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
@@ -57,7 +61,7 @@ export async function queueNews(fr: string, fileId = '', x = fr, threads = fr): 
   await queuePost('threads', threads, fileId)
   await queuePost('buffer', x, fileId)
   await queuePost('facebook', fr, fileId)
-  if (fileId && (await loadAccount('buffer'))?.ig) await queuePost('buffer', fr, fileId, undefined, 'instagram')
+  if (fileId && await hasInstagram()) await queuePost('buffer', fr, fileId, undefined, 'instagram')
 }
 
 export async function sign(value: string): Promise<string> {
