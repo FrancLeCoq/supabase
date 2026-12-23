@@ -25,7 +25,7 @@ import { connectPage, facebookPage } from '../_shared/facebook.ts'
 import { publishEverywhere, SENT } from '../_shared/report.ts'
 import { isClip } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
-import { connectInstagram, instagram } from '../_shared/instagram.ts'
+import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, mediaOf, publishPost } from './post.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
@@ -1302,8 +1302,9 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
       const r = await connectPage(key, appId, secret, pageId)
+      const page = r.name ? await facebookPage() : null, ig = page ? await linkInstagram(page) : null
       await sendMessage(token, chatId, r.name
-        ? `✅ Page Facebook reliée : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées en français.`
+        ? `✅ Page Facebook reliée : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées en français.\n\n${ig?.username ? `📸 Instagram relié en direct : <b>@${esc(ig.username)}</b>. Fais un /post avec une photo, sur Instagram seulement, pour vérifier avant de le retirer de Buffer.` : `📸 Instagram pas relié en direct : ${esc(ig?.error || 'page introuvable')}.`}`
         : '❌ Facebook refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
@@ -1323,20 +1324,14 @@ Deno.serve(async (req) => {
         : '❌ Buffer refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
-    // /instagram [JETON], /tiktok, /youtube (OWNER, prive). Avec un jeton : Instagram
-    // en direct (memes precautions). Sinon : relie le compte ajoute dans Buffer.
+    // /instagram, /tiktok, /youtube (OWNER, prive) : relie le compte ajoute dans Buffer.
+    // Instagram en direct se relie avec /facebook.
     if (['/instagram', '/tiktok', '/youtube'].includes(text.split(/\s+/)[0])) {
       if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
-      const cmd = text.split(/\s+/)[0], key = rawText.split(/\s+/)[1]
-      if (cmd === '/instagram' && key) {
-        await deleteMessage(token, chatId, messageId)
-        const c = await connectInstagram(key)
-        await sendMessage(token, chatId, c.username ? `✅ Instagram relié en direct : <b>@${esc(c.username)}</b>\n\nIl ne passe plus par Buffer. Fais un /post avec une photo pour vérifier, avant de retirer Instagram de Buffer.` : '❌ Instagram refuse : ' + esc(c.error) + '.')
-        return new Response('ok')
-      }
+      const cmd = text.split(/\s+/)[0]
       const direct = cmd === '/instagram' ? await instagram() : null
       if (direct) {
-        await sendMessage(token, chatId, `📸 Instagram relié en direct : <b>@${esc(direct.username)}</b>\n\nPour changer le jeton : <code>/instagram JETON</code>`)
+        await sendMessage(token, chatId, `📸 Instagram relié en direct : <b>@${esc(direct.username)}</b>\n\nIl suit le compte associé à ta page Facebook : pour refaire la liaison, renvoie /facebook avec un nouveau jeton.`)
         return new Response('ok')
       }
       const x = await xAccount()

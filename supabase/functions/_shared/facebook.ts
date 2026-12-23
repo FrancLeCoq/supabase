@@ -4,7 +4,7 @@
 import { stripTags } from './ai.ts'
 import { isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
-const API = 'https://graph.facebook.com/v26.0/'
+export const API = 'https://graph.facebook.com/v26.0/'
 export interface Page { token: string; id: string; name: string }
 export const facebookPage = (): Promise<Page | null> => loadAccount('facebook')
 
@@ -22,7 +22,9 @@ export async function connectPage(token: string, appId: string, secret: string, 
     return await saveAccount('facebook', { token: long.data.access_token, id: String(me.data.id), name: me.data.name }) ? { name: me.data.name, error: '' } : no('enregistrement impossible')
   }
   const pages = (r.data.data || []) as any[]
-  const page = want ? pages.find((p) => p.id === want) : pages.length === 1 ? pages[0] : null
+  // Sans precision : la page deja reliee.
+  const current = want ? '' : (await facebookPage())?.id
+  const page = want ? pages.find((p) => p.id === want) : pages.find((p) => p.id === current) || (pages.length === 1 ? pages[0] : null)
   if (!page) return no(pages.length ? 'plusieurs pages trouvées. Ajoute l\'identifiant de la bonne à la fin : ' + pages.map((p) => p.name + ' = ' + p.id).join(', ') : 'aucune page trouvée avec ce jeton')
   const ok = await saveAccount('facebook', { token: page.access_token, id: String(page.id), name: page.name })
   return ok ? { name: page.name, error: '' } : no('enregistrement impossible')
