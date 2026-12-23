@@ -1334,6 +1334,12 @@ Deno.serve(async (req) => {
         await sendMessage(token, chatId, `📸 Instagram relié en direct : <b>@${esc(direct.username)}</b>\n\nIl suit le compte associé à ta page Facebook : pour refaire la liaison, renvoie /facebook avec un nouveau jeton.`)
         return new Response('ok')
       }
+      // Pas encore en direct : le jeton de la page suffit si le compte vient d'y etre associe.
+      const page = cmd === '/instagram' ? await facebookPage() : null, ig = page ? await linkInstagram(page) : null
+      if (ig?.username) {
+        await sendMessage(token, chatId, `✅ Instagram relié en direct : <b>@${esc(ig.username)}</b>\n\nFais un /post avec une photo, sur Instagram seulement, pour vérifier avant de le retirer de Buffer.`)
+        return new Response('ok')
+      }
       const x = await xAccount()
       const r = x ? await connectBuffer(x.token) : null
       const [icon, label, name, use] = cmd === '/tiktok' ? ['🎵', 'TikTok', r?.tt, 'Seules tes vidéos envoyées par /post ou /postprog y seront publiées.']
@@ -1341,7 +1347,7 @@ Deno.serve(async (req) => {
         : ['📸', 'Instagram', r?.ig, 'Les prochaines actus avec photo, tes breaking news et tes /post avec photo ou vidéo y seront publiés.']
       await sendMessage(token, chatId, !r ? icon + ' Relie d\'abord Buffer avec <code>/buffer CLE_API</code>.'
         : r.error ? '❌ ' + esc(r.error) + '.'
-        : name ? `✅ ${label} relié : <b>${esc(name)}</b>\n\n${use}`
+        : name ? `✅ ${label} relié${cmd === '/instagram' ? ' par Buffer' : ''} : <b>${esc(name)}</b>\n\n${use}${ig ? `\n\nPas encore en direct : ${esc(ig.error)}.` : ''}`
         : `${icon} Aucun compte ${label} dans ton Buffer.\n\nAjoute-le sur publish.buffer.com (<b>Channels</b> → <b>Connect</b> → <b>${label}</b>), puis renvoie ${cmd}.`)
       return new Response('ok')
     }
