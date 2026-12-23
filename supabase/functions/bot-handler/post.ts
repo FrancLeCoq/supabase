@@ -7,7 +7,7 @@
 import { esc, formatCall } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
-import { hasInstagram, isClip, loadAccount } from '../_shared/social.ts'
+import { hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const MAX = 480   // choix du owner, sous la limite de Threads (500)
@@ -42,7 +42,7 @@ export function mediaOf(msg: any): { media: string; error: string } {
     if (mb > 20) return { media: '', error: '❌ Vidéo trop lourde : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). Rien n\'a été publié. Raccourcis-la ou envoie-la en qualité réduite.' }
     return { media: (msg.animation ? 'animation:' : 'video:') + clip.file_id, error: '' }
   }
-  if (doc || msg.video_note) return { media: '', error: '❌ Envoie-la comme une photo ou une vidéo normale, pas en fichier ni en message vidéo rond. Rien n\'a été publié.' }
+  if (doc || msg.video_note) return { media: '', error: '❌ Envoie-le comme une photo, une vidéo ou un GIF normal, pas en fichier ni en message vidéo rond. Rien n\'a été publié.' }
   return { media: String(msg.photo?.[msg.photo.length - 1]?.file_id || ''), error: '' }
 }
 
@@ -110,11 +110,12 @@ export async function choiceKeyboard(id: number, mask: number, media: string, mo
   const list = await networks(media), p = mode === 'pub' ? 'pr' : 'pp', bit = (n: string) => 1 << PLACES.indexOf(n)
   const btn = (text: string, next: number) => ({ text, callback_data: p + ':' + id + ':' + next })
   const pairs = (b: any[]) => b.flatMap((_, i) => i % 2 ? [] : [b.slice(i, i + 2)])
-  const all = list.reduce((m, n) => m | bit(n), 0), full = (mask & all) === all, nets = chosen(mask & ~1)
+  // GIF : TikTok et YouTube restent a cocher a la main (Telegram classe aussi en GIF une video sans son).
+  const every = list.reduce((m, n) => m | bit(n), 0), all = isGif(media) ? every & ~(bit('TikTok') | bit('YouTube')) : every, full = (mask & all) === all, nets = chosen(mask & ~1)
   const go = [nets.length > 1 ? nets.length + ' réseaux' : nets[0], mask & 1 ? topic(mask).name : ''].filter(Boolean).join(' + ')
   const none = mask & ~1 & 255   // choix sans Telegram
   const rows: any[][] = [
-    ...(all ? [[btn(full ? '↩️ Tout décocher' : '☑️ Tout sélectionner', full ? mask & ~all : mask | all)]] : []),
+    ...(all ? [[btn(full ? '↩️ Tout décocher' : '☑️ Tout sélectionner', full ? mask & ~every : mask | all)]] : []),
     ...pairs(list.map((n) => btn((mask & bit(n) ? '✅ ' : '⬜ ') + n, mask ^ bit(n)))),
     [{ text: '✈️ TELEGRAM : un sujet au choix 👇', callback_data: 'noop' }],
     ...pairs(TOPICS.map((t, i) => { const on = !!(mask & 1) && topicOf(mask) === i; return btn((on ? '✅ ' : '') + t.name, on ? none : none | 1 | i << 8) })),
@@ -123,7 +124,7 @@ export async function choiceKeyboard(id: number, mask: number, media: string, mo
   rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }
-export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (media ? '' : '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.')
+export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (!media ? '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.' : isGif(media) ? '\n\n🎞️ C\'est un GIF : « Tout sélectionner » laisse TikTok et YouTube de côté. Instagram le refuse s\'il dure moins de 3 secondes.' : '')
 export async function askPlaces(token: string, text: string, media: string): Promise<void> {
   if (tooLong(text)) { await dmOwner(token, '❌ ' + tooLong(text)); return }
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({ en: text, fr: '', html: false, thread_id: 0, photo_file_id: media || null }) }, 'return=representation')

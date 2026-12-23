@@ -35,6 +35,7 @@ export const hasInstagram = async () => !!(await loadAccount('instagram') || (aw
 
 // fileId : photo Telegram, ou "video:ID" / "animation:ID" (GIF, envoye comme une video).
 export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
+export const isGif = (fileId: string) => fileId.startsWith('animation:')
 // asked : demande du owner -> immediat, resultat note dans son bilan (report.ts).
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
 export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number }, to = asked?.to): Promise<boolean> {
