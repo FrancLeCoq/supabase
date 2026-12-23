@@ -968,7 +968,7 @@ Deno.serve(async (req) => {
           await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':' + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
           await sendMessage(token, chatId, media
             ? (isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou ' + (kind === 'post' ? 'publie' : 'continue') + ' sans texte.'
-            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : kind === 'postr' ? '🎯 <b>Nouveau post restreint</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : kind === 'postr' ? 'Tu choisiras ensuite où publier.' : '⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, puis en français sur Threads, X, Facebook, Instagram (photos) et TikTok (vidéos).'),
+            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : kind === 'postr' ? '🎯 <b>Nouveau post restreint</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo (20 Mo maximum) ou juste un texte. Pour une photo ou une vidéo, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : kind === 'postr' ? 'Tu choisiras ensuite où publier.' : '⚠️ La publication est immédiate, sans aperçu : General de The Chicken Coop, puis en français sur Threads, X, Facebook, Instagram (photo ou vidéo) et TikTok (vidéo).'),
             media ? { reply_markup: { inline_keyboard: [[{ text: kind === 'post' ? '✅ Publier sans texte' : '➡️ Continuer sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
           return new Response('ok')
         }
@@ -1115,7 +1115,7 @@ Deno.serve(async (req) => {
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b>, toujours en français\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\nInstagram : seulement les actus avec photo\n<b>🎵 TikTok</b> : seulement tes vidéos envoyées par /post ou /postrestreint\n\n` +
+        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b>, toujours en français\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> : seulement tes vidéos envoyées par /post ou /postrestreint\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1303,7 +1303,7 @@ Deno.serve(async (req) => {
       await deleteMessage(token, chatId, messageId)
       const r = await connectBuffer(key)
       await sendMessage(token, chatId, r.name
-        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin.${r.ig ? `\n\n📸 Instagram relié aussi : <b>${esc(r.ig)}</b> (actus avec photo).` : ''}${r.tt ? `\n\n🎵 TikTok relié aussi : <b>${esc(r.tt)}</b> (vidéos de /post et /postrestreint).` : ''}`
+        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin.${r.ig ? `\n\n📸 Instagram relié aussi : <b>${esc(r.ig)}</b> (photos et vidéos).` : ''}${r.tt ? `\n\n🎵 TikTok relié aussi : <b>${esc(r.tt)}</b> (vidéos de /post et /postrestreint).` : ''}`
         : '❌ Buffer refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
@@ -1317,7 +1317,7 @@ Deno.serve(async (req) => {
         : r.error ? '❌ ' + esc(r.error) + '.'
         : tk && r.tt ? `✅ TikTok relié : <b>${esc(r.tt)}</b>\n\nSeules tes vidéos envoyées par /post ou /postrestreint y seront publiées.`
         : tk ? '🎵 Aucun compte TikTok dans ton Buffer.\n\nAjoute-le sur publish.buffer.com (<b>Channels</b> → <b>Connect</b> → <b>TikTok</b>), puis renvoie /tiktok.'
-        : r.ig ? `✅ Instagram relié : <b>${esc(r.ig)}</b>\n\nLes prochaines actus avec photo, tes breaking news et tes /post avec photo y seront publiés.`
+        : r.ig ? `✅ Instagram relié : <b>${esc(r.ig)}</b>\n\nLes prochaines actus avec photo, tes breaking news et tes /post avec photo ou vidéo y seront publiés.`
         : '📸 Aucun compte Instagram dans ton Buffer.\n\nAjoute-le sur publish.buffer.com (<b>Channels</b> → <b>Connect</b> → <b>Instagram</b>), puis renvoie /instagram.')
       return new Response('ok')
     }
