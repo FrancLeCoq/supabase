@@ -258,6 +258,7 @@ export async function translateNews(en: NewsItem): Promise<NewsItem | null> {
       '- It is a TRANSLATION, not a rewrite: keep EVERY fact, figure, date, name, place, cause and consequence. Never summarise, merge, simplify or drop anything, never add anything.',
       '- Keep the exact meaning of each link: "following the publication of a study" is "après la publication d\'une étude", not "après une étude".',
       '- Natural, fluent French with correct grammar and spelling: rephrase the sentence structure when a word-for-word version would sound odd. Explain jargon with the usual French term (short squeeze = liquidation forcée de positions vendeuses).',
+      '- Before answering, reread your French as a proofreader: every verb agrees with its subject, no literal calque, no sentence a French reader would stumble on.',
       '- French number format: 49 000 dollars, 7,2 %, 1,6 milliard.',
       '- At most 480 characters in total. If it is tight, choose shorter words, never drop a fact.',
       'Output EXACTLY two lines, nothing else: HEAD: <French> then SUMMARY: <French>.' + note,
