@@ -1104,7 +1104,7 @@ Deno.serve(async (req) => {
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
         `/buystars · /cashback — Stars & cashback\n/en · /fr — langue · /play · /skip — jeux\n\n` +
-        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/instagram — Relier le compte Instagram (Buffer)\n/tiktok — Relier le compte TikTok (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
+        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/instagram — Relier le compte Instagram (direct ou Buffer)\n/tiktok — Relier le compte TikTok (Buffer)\n/youtube — Relier la chaîne YouTube (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
       return new Response('ok')
     }
 
