@@ -1,5 +1,5 @@
 // ================================================================
-//  _shared/social.ts — socle commun Threads / Facebook / X et Instagram (Buffer) : appels a Meta,
+//  _shared/social.ts — socle commun Threads / Facebook / X, Instagram et TikTok (Buffer) : appels a Meta,
 //  comptes (coffre Supabase), file d'attente et lien photo.
 //
 //  La photo est relue chez Telegram par un lien signe et temporaire (servi par
@@ -54,10 +54,11 @@ export async function queueNews(fr: string, fileId = '', x = fr, threads = fr): 
 export async function publishEverywhere(fr: string, fileId: string, only?: string[]): Promise<string> {
   let nets: [Network, string][] = [['threads', 'Threads'], ['buffer', 'X'], ['facebook', 'Facebook']]
   if (isPhoto(fileId)) nets.push(['buffer', 'Instagram'])
+  if (isClip(fileId)) nets.push(['buffer', 'TikTok'])
   if (only) nets = nets.filter((n) => only.includes(n[1]))
   const state = await Promise.all(nets.map(async ([fn, name]) => {
-    const acc = await loadAccount(fn), ig = name === 'Instagram'
-    return !acc || (ig && !acc.ig) ? 'off' : await queuePost(fn, fr, fileId, true, ig ? 'instagram' : '') ? 'ok' : 'ko'
+    const acc = await loadAccount(fn), ig = name === 'Instagram', tt = name === 'TikTok'
+    return !acc || (ig && !acc.ig) || (tt && !acc.tt) ? 'off' : await queuePost(fn, fr, fileId, true, ig ? 'instagram' : tt ? 'tiktok' : '') ? 'ok' : 'ko'
   }))
   const list = (s: string) => nets.filter((_, i) => state[i] === s).map((n) => n[1]).join(', ')
   return (list('ok') ? '\n🌐 Envoi en cours : ' + list('ok') + '. Tu reçois chaque lien ici.' : '')
