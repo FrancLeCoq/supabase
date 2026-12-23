@@ -6,7 +6,7 @@
 import { esc } from '../_shared/ai.ts'
 import { db, dmOwner, OWNER_ID, sendPhoto, tg } from '../_shared/publish.ts'
 import { isClip } from '../_shared/social.ts'
-import { choiceKeyboard, chosen, prepare, send, WHERE } from './post.ts'
+import { choiceKeyboard, placesText, prepare, send, WHERE } from './post.ts'
 import { parseWhen, showDate } from './when.ts'
 
 interface Post { id: number; text: string; media: string; places: number; home: 'en' | 'fr'; en: string | null; fr: string | null; publish_at: string | null; claimed_at: string | null; error: string | null }
@@ -19,14 +19,15 @@ const say = (token: string, text: string, inline_keyboard?: any[][]) => tg(token
 const gone = (token: string) => say(token, '⚠️ Ce post est déjà publié, en cours d\'envoi ou annulé. /postlist montre ce qui reste.')
 // Un envoi commence sans resultat depuis 5 min a ete interrompu.
 const sending = (p: Post) => !!p.claimed_at && !p.error && Date.now() - Date.parse(p.claimed_at) < 300000
-const actions = (id: number) => [[{ text: '🗓 Reprogrammer', callback_data: 'pl:when:' + id }], [{ text: '❌ Annuler ce post', callback_data: 'pl:del:' + id }]]
+const actions = (id: number) => [[{ text: '🗓 Reprogrammer', callback_data: 'pl:when:' + id }], [{ text: '🎯 Changer où publier', callback_data: 'pl:where:' + id }], [{ text: '❌ Annuler ce post', callback_data: 'pl:del:' + id }]]
 const icon = (p: Post) => !p.media ? '✍️' : isClip(p.media) ? '🎬' : '🖼️'
 const state = (p: Post) => sending(p) ? '⏳ envoi en cours'
   : p.claimed_at ? '⚠️ non parti (' + esc(p.error || 'envoi interrompu, vérifie tes réseaux avant de le relancer') + ')'
   : p.publish_at ? '🗓 ' + showDate(p.publish_at) : '📝 à terminer'
 
+const mode = (p: Post) => p.publish_at ? 'edit' as const : 'date' as const
 async function pickPlaces(token: string, p: Post): Promise<void> {
-  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(p.media, 'Choisir la date'), reply_markup: await choiceKeyboard(p.id, p.places, p.media, true) })
+  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(p.media), reply_markup: await choiceKeyboard(p.id, p.places, p.media, mode(p)) })
 }
 async function askWhen(token: string, id: number): Promise<void> {
   const ok = await db('admin_pending?on_conflict=owner_id', { method: 'POST', body: JSON.stringify({ owner_id: String(OWNER_ID), action: 'when:' + id, created_at: new Date().toISOString() }) }, 'resolution=merge-duplicates,return=minimal')
@@ -49,7 +50,7 @@ export async function setWhen(token: string, id: number, input: string): Promise
   // Rien n'est change si l'envoi a demarre entre-temps.
   const [done] = await patch('id=eq.' + id + '&claimed_at=' + (p.claimed_at ? 'eq.' + encodeURIComponent(p.claimed_at) : 'is.null'), { publish_at: new Date(at).toISOString(), claimed_at: null, error: null })
   if (!done) { await gone(token); return true }
-  await say(token, '✅ <b>Programmé : ' + showDate(at) + '</b>\n' + chosen(p.places).join(', ') + '\n\nTout est dans /postlist.', actions(id))
+  await say(token, '✅ <b>Programmé : ' + showDate(at) + '</b>\n' + placesText(p.places) + '\n\nTout est dans /postlist.', actions(id))
   return true
 }
 
@@ -60,14 +61,14 @@ export async function postList(token: string): Promise<void> {
   if (!list.length) { await say(token, '🗓 Aucun post programmé.\n\n/postprog pour en préparer un.'); return }
   const lines = list.map((p, i) => {
     const text = p.text.replace(/\s+/g, ' '), short = [...text].slice(0, 60).join('')
-    return '<b>' + (i + 1) + '.</b> ' + state(p) + '\n' + icon(p) + ' ' + (text ? esc(short) + (short.length < text.length ? '…' : '') : '<i>sans texte</i>') + (p.places ? '\n<i>' + chosen(p.places).join(', ') + '</i>' : '')
+    return '<b>' + (i + 1) + '.</b> ' + state(p) + '\n' + icon(p) + ' ' + (text ? esc(short) + (short.length < text.length ? '…' : '') : '<i>sans texte</i>') + (p.places ? '\n<i>' + placesText(p.places) + '</i>' : '')
   })
   await say(token, '🗓 <b>Posts programmés</b>\n\n' + lines.join('\n\n') + (all.length > 25 ? '\n\n… et d\'autres ensuite.' : '') + '\n\n👁 voir · 🗓 reprogrammer · ❌ annuler',
     list.map((p, i) => [['👁', 'see'], ['🗓', 'when'], ['❌', 'del']].map(([t, a]) => ({ text: t + ' ' + (i + 1), callback_data: 'pl:' + a + ':' + p.id }))))
 }
 
-// Boutons : pp:<id>:<cases> (cocher) | ppgo:<id>:<cases> (date) | ppno:<id> | pl:see|when|del|yes|no:<id>
-export const isProg = (data: string) => /^(pp(go|no)?|pl:(see|when|del|yes|no)):\d+/.test(data)
+// Boutons : pp:<id>:<cases> (cocher) | ppgo:<id>:<cases> (date) | ppno:<id> | pl:see|when|where|del|yes|no:<id>
+export const isProg = (data: string) => /^(pp(go|no)?|pl:(see|when|where|del|yes|no)):\d+/.test(data)
 export async function progButton(token: string, data: string, message: any): Promise<void> {
   const keyboard = (reply_markup: any) => tg(token, 'editMessageReplyMarkup', { chat_id: OWNER_ID, message_id: message.message_id, reply_markup })
   const parts = data.replace(/^pl:/, '').split(':'), action = parts[0], id = Number(parts[1]), mask = Number(parts[2]) || 0
@@ -75,26 +76,28 @@ export async function progButton(token: string, data: string, message: any): Pro
   if (!p || (sending(p) && action !== 'see')) { await gone(token); return }
 
   if (action === 'pp' || action === 'ppgo' || action === 'ppno') {
-    if (p.publish_at) { await keyboard({ inline_keyboard: [] }); return }   // vieux message : deja programme
-    if (action === 'pp') { await patch('id=eq.' + id, { places: mask }); await keyboard(await choiceKeyboard(id, mask, p.media, true)); return }
+    // Post deja programme : rien ne change avant « Enregistrer ».
+    if (action === 'pp') { if (!p.publish_at) await patch('id=eq.' + id, { places: mask }); await keyboard(await choiceKeyboard(id, mask, p.media, mode(p))); return }
     if (action === 'ppgo') {
       await keyboard({ inline_keyboard: [] })
-      const r = await prepare(p.text, p.media, chosen(mask))
-      if (r.error || !(await patch('id=eq.' + id, { places: mask, home: r.home, en: r.en, fr: r.fr }))[0]) {
-        await dmOwner(token, '❌ ' + (r.error || 'Souci technique, réessaie.') + ' Rien n\'a été programmé.')
-        await keyboard(await choiceKeyboard(id, mask, p.media, true))
-      } else await askWhen(token, id)
+      const r = await prepare(p.text, p.media, mask)
+      if (r.error || !(await patch('id=eq.' + id + '&claimed_at=' + (p.claimed_at ? 'eq.' + encodeURIComponent(p.claimed_at) : 'is.null'), { places: mask, home: r.home, en: r.en, fr: r.fr }))[0]) {
+        await dmOwner(token, '❌ ' + (r.error || 'Souci technique, réessaie.') + (p.publish_at ? ' Rien n\'a changé.' : ' Rien n\'a été programmé.'))
+        await keyboard(await choiceKeyboard(id, mask, p.media, mode(p)))
+      } else if (p.publish_at) await say(token, '💾 <b>C\'est noté.</b>\n' + state(p) + '\n' + placesText(mask), actions(id))
+      else await askWhen(token, id)
       return
     }
   }
+  if (action === 'where') { await pickPlaces(token, p); return }
   if (action === 'when') { p.places && p.fr !== null ? await askWhen(token, id) : await pickPlaces(token, p); return }
   if (action === 'see') {
     if (p.media) await sendPhoto(token, OWNER_ID, { url: p.media }, '')
-    await say(token, state(p) + (p.places ? '\n<i>' + chosen(p.places).join(', ') + '</i>' : '') + '\n\n' + (p.text ? esc(p.text.slice(0, 3500)) : '<i>sans texte</i>'), sending(p) ? undefined : actions(id))
+    await say(token, state(p) + (p.places ? '\n<i>' + placesText(p.places) + '</i>' : '') + '\n\n' + (p.text ? esc(p.text.slice(0, 3500)) : '<i>sans texte</i>'), sending(p) ? undefined : actions(id))
     return
   }
   if (action === 'no') { await keyboard({ inline_keyboard: [] }); await say(token, '👍 Post gardé.'); return }
-  if (action === 'del') {
+  if (action === 'del' || (action === 'ppno' && p.publish_at)) {
     await say(token, '❓ Annuler ce post ? Il sera effacé définitivement.\n\n' + icon(p) + ' ' + (p.text ? esc(p.text.slice(0, 200)) : '<i>sans texte</i>') + '\n' + state(p),
       [[{ text: '🗑 Oui, l\'annuler', callback_data: 'pl:yes:' + id }], [{ text: '↩️ Non, le garder', callback_data: 'pl:no:' + id }]])
     return
@@ -111,7 +114,7 @@ export async function publishScheduled(token: string, id: number): Promise<void>
   const [p] = await patch('id=eq.' + id + '&claimed_at=is.null&publish_at=lte.' + new Date().toISOString(), { claimed_at: new Date().toISOString(), error: null })
   if (!p) return
   let error = ''
-  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '' }, p.media, chosen(p.places), '🗓 Post programmé : ') }
+  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '' }, p.media, p.places, '🗓 Post programmé : ') }
   catch (e) { console.error('post-prog', id, String(e)); error = 'envoi interrompu, vérifie tes réseaux avant de le relancer' }
   if (!error) { await db('scheduled_posts?id=eq.' + id, { method: 'DELETE' }); return }
   await patch('id=eq.' + id, { error })

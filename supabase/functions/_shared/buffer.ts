@@ -154,7 +154,7 @@ export async function publishInstagram(html: string, fileId: string, asked = fal
   return finish(acc, await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: clip ? 'reel' : 'post', shouldShareToFeed: true } }), asked)
 }
 
-// TikTok : videos de /post et /postrestreint seulement, jamais les actus. TikTok
+// TikTok : videos de /post et /postprog seulement, jamais les actus. TikTok
 // exige de signaler la promotion de sa propre activite : fait des que $FRANC est cite.
 export async function publishTikTok(html: string, fileId: string, asked = false): Promise<Result> {
   const acc = await xAccount()
