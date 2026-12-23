@@ -5,7 +5,7 @@
 // ================================================================
 import { esc } from '../_shared/ai.ts'
 import { db, dmOwner, OWNER_ID, sendPhoto, tg } from '../_shared/publish.ts'
-import { isClip } from '../_shared/social.ts'
+import { isClip, isGif } from '../_shared/social.ts'
 import { choiceKeyboard, placesText, prepare, send, tooLong, WHERE } from './post.ts'
 import { parseWhen, showDate } from './when.ts'
 
@@ -20,7 +20,7 @@ const gone = (token: string) => say(token, '⚠️ Ce post est déjà publié, e
 // Un envoi commence sans resultat depuis 5 min a ete interrompu.
 const sending = (p: Post) => !!p.claimed_at && !p.error && Date.now() - Date.parse(p.claimed_at) < 300000
 const actions = (id: number) => [[{ text: '🗓 Reprogrammer', callback_data: 'pl:when:' + id }], [{ text: '🎯 Changer où publier', callback_data: 'pl:where:' + id }], [{ text: '❌ Annuler ce post', callback_data: 'pl:del:' + id }]]
-const icon = (p: Post) => !p.media ? '✍️' : isClip(p.media) ? '🎬' : '🖼️'
+const icon = (p: Post) => !p.media ? '✍️' : isGif(p.media) ? '🎞️' : isClip(p.media) ? '🎬' : '🖼️'
 const state = (p: Post) => sending(p) ? '⏳ envoi en cours'
   : p.claimed_at ? '⚠️ non parti (' + esc(p.error || 'envoi interrompu, vérifie tes réseaux avant de le relancer') + ')'
   : p.publish_at ? '🗓 ' + showDate(p.publish_at) : '📝 à terminer'
