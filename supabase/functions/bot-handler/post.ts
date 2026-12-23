@@ -1,8 +1,8 @@
 // ================================================================
 //  /post (owner) — photo, video (ou GIF) ou rien, avec ou sans texte. Publie
-//  tel quel dans le General de The Chicken Coop (bouton de traduction vers
-//  l'autre langue), et en francais sur Threads, X (raccourci si besoin),
-//  Facebook, Instagram (photo ou video) et TikTok (video). /postrestreint : idem, sur les plateformes choisies.
+//  la ou le owner le choisit : tel quel dans un sujet Telegram (bouton de
+//  traduction vers l'autre langue ; French Coop toujours en francais), et en francais sur Threads, X (raccourci si besoin),
+//  Facebook, Instagram (photo ou video) et TikTok (video). /postprog (prog.ts) : idem, a l'heure choisie.
 // ================================================================
 import { esc, formatCall } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
@@ -44,16 +44,16 @@ export function mediaOf(msg: any): { media: string; error: string } {
   return { media: String(msg.photo?.[msg.photo.length - 1]?.file_id || ''), error: '' }
 }
 
-export const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok']
+const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok']
 export interface Ready { home: Lang; en: string; fr: string }
-// Verifie et traduit le texte. to : destinations voulues. Textes rendus en HTML.
-export async function prepare(text: string, media: string, to: string[]): Promise<Ready & { error: string }> {
+// Verifie et traduit le texte pour les destinations choisies. Textes rendus en HTML.
+export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
   const no = (error: string) => ({ home: 'fr' as Lang, en: '', fr: '', error })
-  const telegram = to.includes('Telegram'), own = esc(text)
+  const to = chosen(mask), telegram = to.includes('Telegram'), own = esc(text)
   if (!text) return no('')
   const tooLong = (t: string) => {
     const over = to.includes('Threads') ? size(t) - MAX : 0
-    return over > 0 ? 'Texte ' + (t === text ? '' : 'traduit en français ') + 'trop long pour Threads : retire environ ' + over + ' caractères et renvoie-le' + (to === PLACES ? '' : ', ou décoche Threads') + '.' : ''
+    return over > 0 ? 'Texte ' + (t === text ? '' : 'traduit en français ') + 'trop long pour Threads : retire environ ' + over + ' caractères et renvoie-le' + ', ou décoche Threads.' : ''
   }
   if (tooLong(text)) return no(tooLong(text))
   if (telegram && text.length > (media ? 900 : 3500)) return no('Texte trop long pour Telegram (' + (media ? '900 caractères avec une photo ou une vidéo' : '3500 caractères') + ').')
@@ -63,49 +63,71 @@ export async function prepare(text: string, media: string, to: string[]): Promis
   if (t.lang === 'fr') return { home: 'fr', en: esc(t.other), fr: own, error: '' }
   return tooLong(t.other) ? no(tooLong(t.other)) : { home: 'en', en: own, fr: esc(t.other), error: '' }
 }
-// Envoie un texte pret. Rend '' si c'est parti, sinon la raison (rien n'est publie).
-export async function send(token: string, r: Ready, media: string, to: string[], head = ''): Promise<string> {
+// Envoie un texte pret la ou choix le dit. Rend '' si c'est parti, sinon la raison (rien n'est publie).
+export async function send(token: string, r: Ready, media: string, mask: number, head = ''): Promise<string> {
+  const to = chosen(mask), t = topic(mask)
   let link = '', fileId = media
   if (to.includes('Telegram')) {
-    const sent = await postI18n(token, { threadId: 0, home: r.home, photo: media ? { url: media } : null, photoOnly: !!media, en: r.en, fr: r.fr })
+    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home: t.home || r.home, photo: media ? { url: media } : null, photoOnly: !!media, en: r.en, fr: r.fr })
     if (!sent.id) return 'Telegram a refusé la publication.'
-    link = '✅ Publié : https://t.me/LeCoqFrancis/1/' + sent.id; fileId = sent.fileId
+    link = '✅ ' + t.name + ' : ' + t.link + sent.id; fileId = sent.fileId
   }
   await dmOwner(token, head + (link + await publishEverywhere(r.fr, fileId, to)).trim())
   return ''
 }
-export async function publishPost(token: string, text: string, media: string, to = PLACES): Promise<boolean> {
-  const r = await prepare(text, media, to), error = r.error || await send(token, r, media, to)
+export async function publishPost(token: string, text: string, media: string, mask: number): Promise<boolean> {
+  const r = await prepare(text, media, mask), error = r.error || await send(token, r, media, mask)
   if (error) await dmOwner(token, '❌ ' + error + ' Rien n\'a été publié.')
   return !error
 }
 
-// -- /postrestreint : cases a cocher ----------------------------
-//  Le post attend dans publish_drafts ; les cases cochees sont dans les boutons
-//  (pr:<id>:<masque>), rien d'autre a memoriser.
-export const chosen = (mask: number) => PLACES.filter((_, i) => mask & 1 << i)
-async function places(media: string): Promise<string[]> {
+// -- Choix des reseaux et du sujet Telegram ---------------------
+//  Tout tient dans un nombre, garde dans les boutons (pr:<id>:<choix>) :
+//  un bit par nom de PLACES, puis le rang du sujet Telegram a partir du bit 8.
+const COOP = 'https://t.me/LeCoqFrancis/'
+interface Topic { name: string; threadId: number; link: string; chatId?: number; home?: Lang }
+const TOPICS: Topic[] = [
+  { name: '💬 General', threadId: 0, link: COOP + '1/' },
+  { name: '🇫🇷 French Coop', threadId: 2290, link: COOP + '2290/', home: 'fr' },
+  { name: '🌍 World Roost', threadId: 1489, link: COOP + '1489/' },
+  { name: '💲 Crypto Coop', threadId: 1490, link: COOP + '1490/' },
+  { name: '🔥 Hot Wings', threadId: 1488, link: COOP + '1488/' },
+  { name: '🏁 Formula 1', threadId: 1631, link: COOP + '1631/' },
+  { name: '🏆 MotoGP', threadId: 2259, link: COOP + '2259/' },
+  { name: '🔞 Golden Rooster', threadId: 0, chatId: -1003962771717, link: 'https://t.me/c/3962771717/' },
+]
+const topicOf = (mask: number) => mask >> 8
+const topic = (mask: number) => TOPICS[topicOf(mask)] || TOPICS[0]
+const chosen = (mask: number) => PLACES.filter((_, i) => mask & 1 << i)
+export const placesText = (mask: number) => chosen(mask).map((n) => n === 'Telegram' ? 'Telegram ' + topic(mask).name : n).join(', ')
+
+async function networks(media: string): Promise<string[]> {
   const [threads, buffer, facebook] = await Promise.all([loadAccount('threads'), loadAccount('buffer'), loadAccount('facebook')])
-  return ['Telegram', ...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(buffer?.ig && media ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : [])]
+  return [...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(buffer?.ig && media ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : [])]
 }
-export async function choiceKeyboard(id: number, mask: number, media: string, prog = false): Promise<any> {
-  const list = await places(media), p = prog ? 'pp' : 'pr'   // pp : /postprog (prog.ts)
-  const rows: any[][] = list.map((n) => {
-    const bit = 1 << PLACES.indexOf(n)
-    return [{ text: (mask & bit ? '✅ ' : '⬜ ') + n, callback_data: p + ':' + id + ':' + (mask ^ bit) }]
-  })
-  if (prog) {
-    const all = list.reduce((m, n) => m | 1 << PLACES.indexOf(n), 0), full = (mask & all) === all
-    rows.unshift([{ text: full ? '↩️ Tout décocher' : '☑️ Tout sélectionner', callback_data: 'pp:' + id + ':' + (full ? 0 : all) }])
-  }
-  if (mask) rows.push([{ text: (prog ? '🗓 Choisir la date : ' : '🚀 Publier : ') + chosen(mask).join(', '), callback_data: p + 'go:' + id + ':' + mask }])
-  rows.push([{ text: '❌ Annuler', callback_data: p + 'no:' + id }])
+// pub : /post ; date : /postprog, la date vient ensuite ; edit : post deja programme.
+export type Mode = 'pub' | 'date' | 'edit'
+export async function choiceKeyboard(id: number, mask: number, media: string, mode: Mode = 'pub'): Promise<any> {
+  const list = await networks(media), p = mode === 'pub' ? 'pr' : 'pp', bit = (n: string) => 1 << PLACES.indexOf(n)
+  const btn = (text: string, next: number) => ({ text, callback_data: p + ':' + id + ':' + next })
+  const pairs = (b: any[]) => b.flatMap((_, i) => i % 2 ? [] : [b.slice(i, i + 2)])
+  const all = list.reduce((m, n) => m | bit(n), 0), full = (mask & all) === all, nets = chosen(mask & ~1)
+  const go = [nets.length > 1 ? nets.length + ' réseaux' : nets[0], mask & 1 ? topic(mask).name : ''].filter(Boolean).join(' + ')
+  const none = mask & ~1 & 255   // choix sans Telegram
+  const rows: any[][] = [
+    ...(all ? [[btn(full ? '↩️ Tout décocher' : '☑️ Tout sélectionner', full ? mask & ~all : mask | all)]] : []),
+    ...pairs(list.map((n) => btn((mask & bit(n) ? '✅ ' : '⬜ ') + n, mask ^ bit(n)))),
+    [{ text: '✈️ TELEGRAM : un sujet au choix 👇', callback_data: 'noop' }],
+    ...pairs(TOPICS.map((t, i) => { const on = !!(mask & 1) && topicOf(mask) === i; return btn((on ? '✅ ' : '') + t.name, on ? none : none | 1 | i << 8) })),
+  ]
+  if (mask) rows.push([{ text: { pub: '🚀 Publier : ', date: '🗓 Choisir la date : ', edit: '💾 Enregistrer : ' }[mode] + go, callback_data: p + 'go:' + id + ':' + mask }])
+  rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }
-export const WHERE = (media: string, button: string) => '🎯 Où veux-tu publier ? Coche une ou plusieurs plateformes, puis touche ' + button + '.' + (media ? '' : '\n\nInstagram et TikTok ne sont pas proposés pour un texte seul.')
+export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (media ? '' : '\n\nInstagram et TikTok ne sont pas proposés pour un texte seul.')
 export async function askPlaces(token: string, text: string, media: string): Promise<void> {
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({ en: text, fr: '', html: false, thread_id: 0, photo_file_id: media || null }) }, 'return=representation')
   const id = res ? (await res.json())?.[0]?.id : 0
   if (!id) { await dmOwner(token, '❌ Post non enregistré, réessaie.'); return }
-  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(media, 'Publier'), reply_markup: await choiceKeyboard(id, 0, media) })
+  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(media), reply_markup: await choiceKeyboard(id, 0, media) })
 }
