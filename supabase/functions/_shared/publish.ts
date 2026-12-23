@@ -90,7 +90,7 @@ const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
 export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number; rows?: any[][]; protect?: boolean; photoOnly?: boolean }): Promise<Sent> {
   const chatId = o.chatId ?? COOP_CHAT_ID, home = o.home || 'en', html = o.html !== false
   const text = home === 'fr' ? o.fr : o.en
-  const rows = [...(o.rows || []), ...(text ? [langRow(home)] : [])]   // sans texte, rien a traduire
+  const rows = [...(o.rows || []), ...(o.en && o.fr ? [langRow(home)] : [])]   // bouton seulement si l'autre langue existe
   const extra: Record<string, any> = rows.length ? { reply_markup: { inline_keyboard: rows } } : {}
   if (o.protect) extra.protect_content = true
   if (html) extra.parse_mode = 'HTML'
@@ -100,7 +100,7 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   let { id, fileId } = (o.photo && fits) ? await sendPhoto(token, chatId, o.photo, text, extra) : { id: 0, fileId: '' }
   if (!id && o.photoOnly) return { id: 0, fileId: '' }   // jamais de texte sans la photo
   if (!id) { fileId = ''; o = { ...o, en: noCredit(o.en), fr: noCredit(o.fr) }; id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text: noCredit(text), disable_web_page_preview: true, ...extra }))?.message_id) || 0 }
-  if (id && text) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
+  if (id && o.en && o.fr) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
   return { id, fileId }
 }
 
