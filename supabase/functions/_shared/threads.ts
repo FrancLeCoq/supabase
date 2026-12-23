@@ -83,7 +83,7 @@ async function container(a: Account, text: string, media: string, video = false)
 }
 export async function publish(html: string, fileId = ''): Promise<{ link: string; error: string; connected: boolean }> {
   const saved = await account()
-  if (!saved) return { link: '', error: 'compte non relié', connected: false }
+  if (!saved) return { link: '', error: 'compte non relié, envoie /threads', connected: false }
   const a = await renew(saved)
   const clip = isClip(fileId)
   let c = await container(a, threadsText(html, !!fileId), fileId ? await photoLink(fileId) : '', clip)

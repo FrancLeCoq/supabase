@@ -6,10 +6,13 @@
 // ================================================================
 import { esc, formatCall } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
-import { isClip, loadAccount, publishEverywhere } from '../_shared/social.ts'
+import { publishEverywhere } from '../_shared/report.ts'
+import { isClip, loadAccount } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
-const MAX = 500   // limite de Threads
+const MAX = 480   // choix du owner, sous la limite de Threads (500)
+// '' si la longueur convient, sinon le message a afficher.
+export const tooLong = (t: string, what = 'Texte') => size(t) > MAX ? what + ' trop long : ' + size(t) + ' caractères pour ' + MAX + ' au maximum. Retires-en environ ' + (size(t) - MAX) + ' et renvoie-le.' : ''
 // Texte visiblement francais : sans Telegram, aucun appel IA n'est alors utile.
 const isFrench = (t: string) => (t.match(/(?<![\p{L}])(le|la|les|un|une|des|du|et|est|pour|dans|avec|sur|que|qui|je|tu|il|on|nous|vous|ce|cette|mon|ton|son|pas|plus|au|aux)(?![\p{L}])/giu) || []).length >= 2
 
@@ -49,30 +52,26 @@ export interface Ready { home: Lang; en: string; fr: string }
 // Verifie et traduit le texte pour les destinations choisies. Textes rendus en HTML.
 export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
   const no = (error: string) => ({ home: 'fr' as Lang, en: '', fr: '', error })
-  const to = chosen(mask), telegram = to.includes('Telegram'), own = esc(text)
+  const to = chosen(mask), telegram = to.includes('Telegram'), nets = to.some((n) => n !== 'Telegram'), own = esc(text)
   if (!text) return no('')
-  const tooLong = (t: string) => {
-    const over = to.includes('Threads') ? size(t) - MAX : 0
-    return over > 0 ? 'Texte ' + (t === text ? '' : 'traduit en français ') + 'trop long pour Threads : retire environ ' + over + ' caractères et renvoie-le' + ', ou décoche Threads.' : ''
-  }
   if (tooLong(text)) return no(tooLong(text))
-  if (telegram && text.length > (media ? 900 : 3500)) return no('Texte trop long pour Telegram (' + (media ? '900 caractères avec une photo ou une vidéo' : '3500 caractères') + ').')
   if (!telegram && isFrench(text)) return { home: 'fr', en: own, fr: own, error: '' }
   const t = await translate(text)
   if (!t) return no('Traduction indisponible, réessaie dans un instant.')
   if (t.lang === 'fr') return { home: 'fr', en: esc(t.other), fr: own, error: '' }
-  return tooLong(t.other) ? no(tooLong(t.other)) : { home: 'en', en: own, fr: esc(t.other), error: '' }
+  const long = nets ? tooLong(t.other, 'Texte traduit en français') : ''
+  return long ? no(long) : { home: 'en', en: own, fr: esc(t.other), error: '' }
 }
 // Envoie un texte pret la ou choix le dit. Rend '' si c'est parti, sinon la raison (rien n'est publie).
-export async function send(token: string, r: Ready, media: string, mask: number, head = ''): Promise<string> {
+export async function send(token: string, r: Ready, media: string, mask: number, title = 'Post'): Promise<string> {
   const to = chosen(mask), t = topic(mask)
-  let link = '', fileId = media
+  let telegram: { name: string; link: string } | null = null, fileId = media
   if (to.includes('Telegram')) {
     const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home: t.home || r.home, photo: media ? { url: media } : null, photoOnly: !!media, en: r.en, fr: r.fr })
     if (!sent.id) return 'Telegram a refusé la publication.'
-    link = '✅ ' + t.name + ' : ' + t.link + sent.id; fileId = sent.fileId
+    telegram = { name: t.name, link: t.link + sent.id }; fileId = sent.fileId
   }
-  await dmOwner(token, head + (link + await publishEverywhere(r.fr, fileId, to)).trim())
+  await publishEverywhere(token, { title, telegram, fr: r.fr, fileId, only: to })
   return ''
 }
 export async function publishPost(token: string, text: string, media: string, mask: number): Promise<boolean> {
@@ -126,6 +125,7 @@ export async function choiceKeyboard(id: number, mask: number, media: string, mo
 }
 export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (media ? '' : '\n\nInstagram et TikTok ne sont pas proposés pour un texte seul.')
 export async function askPlaces(token: string, text: string, media: string): Promise<void> {
+  if (tooLong(text)) { await dmOwner(token, '❌ ' + tooLong(text)); return }
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({ en: text, fr: '', html: false, thread_id: 0, photo_file_id: media || null }) }, 'return=representation')
   const id = res ? (await res.json())?.[0]?.id : 0
   if (!id) { await dmOwner(token, '❌ Post non enregistré, réessaie.'); return }

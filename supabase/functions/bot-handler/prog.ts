@@ -6,7 +6,7 @@
 import { esc } from '../_shared/ai.ts'
 import { db, dmOwner, OWNER_ID, sendPhoto, tg } from '../_shared/publish.ts'
 import { isClip } from '../_shared/social.ts'
-import { choiceKeyboard, placesText, prepare, send, WHERE } from './post.ts'
+import { choiceKeyboard, placesText, prepare, send, tooLong, WHERE } from './post.ts'
 import { parseWhen, showDate } from './when.ts'
 
 interface Post { id: number; text: string; media: string; places: number; home: 'en' | 'fr'; en: string | null; fr: string | null; publish_at: string | null; claimed_at: string | null; error: string | null }
@@ -36,6 +36,7 @@ async function askWhen(token: string, id: number): Promise<void> {
 
 // Etape 1 : le contenu est enregistre, puis les cases.
 export async function askProg(token: string, text: string, media: string): Promise<void> {
+  if (tooLong(text)) { await dmOwner(token, '❌ ' + tooLong(text)); return }
   const [p] = await rows(await db('scheduled_posts', { method: 'POST', body: JSON.stringify({ text, media }) }, 'return=representation'))
   if (p) await pickPlaces(token, p)
   else await dmOwner(token, '❌ Post non enregistré, réessaie.')
@@ -114,7 +115,7 @@ export async function publishScheduled(token: string, id: number): Promise<void>
   const [p] = await patch('id=eq.' + id + '&claimed_at=is.null&publish_at=lte.' + new Date().toISOString(), { claimed_at: new Date().toISOString(), error: null })
   if (!p) return
   let error = ''
-  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '' }, p.media, p.places, '🗓 Post programmé : ') }
+  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '' }, p.media, p.places, 'Post programmé') }
   catch (e) { console.error('post-prog', id, String(e)); error = 'envoi interrompu, vérifie tes réseaux avant de le relancer' }
   if (!error) { await db('scheduled_posts?id=eq.' + id, { method: 'DELETE' }); return }
   await patch('id=eq.' + id, { error })

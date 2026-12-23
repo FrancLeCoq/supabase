@@ -1,7 +1,7 @@
 // ================================================================
 //  threads — publie une actu sur Threads.
 //
-//  POST (x-cron-secret) { text?, fileId?, asked? } : publie le texte,
+//  POST (x-cron-secret) { text?, fileId?, asked?, report? } : publie le texte,
 //       avec la photo deja envoyee sur Telegram si fileId est donne.
 //       { text, dryRun: true } : rend le texte et le lien photo, sans publier.
 //  GET  photo.jpg|video.mp4 ?f&t&s : media relu chez Telegram, pour Meta et Buffer.
@@ -10,8 +10,8 @@
 // ================================================================
 import { tfetch } from '../_shared/ai.ts'
 import { fitInstagram } from '../_shared/fit.ts'
-import { dmOwner, tg } from '../_shared/publish.ts'
-import { photoLink, sign } from '../_shared/social.ts'
+import { tg } from '../_shared/publish.ts'
+import { deliver, photoLink, sign } from '../_shared/social.ts'
 import { publish, threadsText } from '../_shared/threads.ts'
 
 async function media(req: Request, token: string): Promise<Response> {
@@ -45,11 +45,6 @@ Deno.serve(async (req: Request) => {
   const text = String(body?.text || '').trim(), fileId = String(body?.fileId || '')
   if (!text && !fileId) return new Response('bad request', { status: 400 })
   if (body?.dryRun === true) return Response.json({ text: threadsText(text, !!fileId), photo: fileId ? await photoLink(fileId) : '' })
-  ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
-    const r = await publish(text, fileId)
-    console.log('threads', r.link || r.error)
-    if (r.link) { if (body?.asked) await dmOwner(token, '✅ Publié sur Threads : ' + r.link) }
-    else if (body?.asked || r.connected) await dmOwner(token, '⚠️ Threads : ' + r.error + '.' + (r.connected ? '' : ' Envoie /threads pour le relier.') + '\n\n' + threadsText(text, false))
-  })().catch((e) => console.error('threads exception', String(e))))
+  ;(globalThis as any).EdgeRuntime?.waitUntil?.(deliver(token, 'Threads', body, () => publish(text, fileId), threadsText(text, false)))
   return new Response('accepted', { status: 202 })
 })

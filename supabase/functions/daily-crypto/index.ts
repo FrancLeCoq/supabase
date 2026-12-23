@@ -208,7 +208,7 @@ function searchPromptEveningMood(): string {
   ].join(NL)
 }
 // Apercu du marche : ~100 caracteres. TOTAL = plafond de tout le message.
-const SNAP_MAX = 100, TOTAL_MAX = 500
+const SNAP_MAX = 100, TOTAL_MAX = 480
 interface Snap { en: string; fr: string; short: string }
 // Garde le texte s'il tient, sinon coupe a la derniere phrase ou au dernier mot.
 function fit(text: string, max: number): string {
@@ -277,7 +277,7 @@ async function generateEvening(carry: Carry): Promise<{ ok: boolean; en: string;
   const build = (lang: 'en' | 'fr', snap: string) => buildEvening(lang, fng, cryptoLines, stock, snap)
   const fngFr = fng && { ...fng, cls: FNG_FR[fng.cls] || fng.cls }
   const social = (snap: string) => buildEvening('fr', fngFr, cryptoLines, stock, snap)
-  // Place restante = 500 - (partie fixe + titre de l'apercu).
+  // Place restante = 480 - (partie fixe + titre de l'apercu).
   const room = (html: string, count = (t: string) => t.length) => Math.min(SNAP_MAX, TOTAL_MAX - count(stripTags(html)) + 1)
   const snap = isNone(facts) ? { en: '', fr: '', short: '' }
     : await writeSnapshot(facts, { en: room(build('en', '.')), fr: room(build('fr', '.')), short: room(social('.'), size) })

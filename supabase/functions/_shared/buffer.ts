@@ -5,7 +5,7 @@
 //  echecs eventuels sont releves chaque soir en une fois (bufferReport).
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'
-import { isClip, loadAccount, photoLink, saveAccount } from './social.ts'
+import { isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
 
 const X_MAX = 280
 export interface XAccount { token: string; id: string; org: string; name: string; ig?: { id: string; name: string }; tt?: { id: string; name: string } }
@@ -101,7 +101,6 @@ export async function xPost(html: string, photo: boolean): Promise<{ text: strin
 const CREATE = `mutation($input: CreatePostInput!) { createPost(input: $input) {
   __typename ... on PostActionSuccess { post { id } } ... on MutationError { message } } }`
 
-interface Result { link: string; error: string; connected: boolean }
 const out = (link: string, error: string, connected = true): Result => ({ link, error, connected })
 
 // Envoie la photo ou la video a Buffer, qui la relit par notre lien signe.
@@ -113,20 +112,22 @@ async function upload(acc: XAccount, fileId: string, fit = false): Promise<{ ass
 }
 const create = (acc: XAccount, channelId: string, text: string, assets: any[], metadata?: unknown) =>
   gql(acc.token, CREATE, { input: { channelId, text, assets, mode: 'shareNow', schedulingType: 'automatic', ...(metadata ? { metadata } : {}) } })
-// asked : on attend le lien pour le donner au owner. Sinon un seul appel suffit.
-async function finish(acc: XAccount, r: Awaited<ReturnType<typeof gql>>, asked: boolean): Promise<Result> {
+// Buffer publie ensuite de son cote : le lien rendu est "buffer:<id>", son etat se lit plus tard.
+function finish(r: Awaited<ReturnType<typeof gql>>): Result {
   const id = r.data?.createPost?.post?.id
-  if (!id) return out('', r.error || r.data?.createPost?.message || 'refus sans explication')
-  for (let i = 0; asked && i < 3; i++) {
-    await new Promise((ok) => setTimeout(ok, 18000))
-    const s = (await gql(acc.token, 'query($id: PostId!) { post(input: { id: $id }) { status externalLink error { message } } }', { id })).data?.post
-    if (s?.status === 'sent') return out(s.externalLink || 'publié', '')
-    if (s?.status === 'error') return out('', s.error?.message || 'publication refusée')
-  }
-  return out('en cours d\'envoi (' + id + ')', '')
+  return id ? out('buffer:' + id, '') : out('', r.error || r.data?.createPost?.message || 'refus sans explication')
+}
+// Etat de plusieurs envois, en un seul appel.
+export async function postStates(ids: string[]): Promise<Record<string, { status: string; externalLink?: string; error?: { message: string } }>> {
+  const acc = await xAccount()
+  if (!acc) return {}
+  const r = await gql(acc.token, 'query(' + ids.map((_, i) => '$p' + i + ': PostId!').join(', ') + ') { ' + ids.map((_, i) => 'p' + i + ': post(input: { id: $p' + i + ' }) { status externalLink error { message } }').join(' ') + ' }',
+    Object.fromEntries(ids.map((id, i) => ['p' + i, id])))
+  if (!r.data) console.error('buffer: etats', r.error)
+  return Object.fromEntries(ids.flatMap((id, i) => r.data?.['p' + i] ? [[id, r.data['p' + i]]] : []))
 }
 
-export async function publishX(html: string, fileId = '', asked = false): Promise<Result> {
+export async function publishX(html: string, fileId = ''): Promise<Result> {
   const acc = await xAccount()
   if (!acc) return out('', 'compte X non relié', false)
   const p = await xPost(html, !!fileId)
@@ -142,29 +143,29 @@ export async function publishX(html: string, fileId = '', asked = false): Promis
   let r = await create(acc, acc.id, assets.length ? p.text : p.bare, assets)
   // Nouvel essai sans photo seulement si Buffer a REFUSE (sans reponse, c'est peut-etre parti).
   if (assets.length && !clip && html && !r.lost && !r.data?.createPost?.post) { console.error('buffer: avec photo', r.error || r.data?.createPost?.message); r = await create(acc, acc.id, p.bare, []) }
-  return finish(acc, r, asked)
+  return finish(r)
 }
 
 // Instagram : photo, ou video publiee en Reel (visible aussi sur le profil) ; jamais de texte seul. Legende de 2200 caracteres au plus.
-export async function publishInstagram(html: string, fileId: string, asked = false): Promise<Result> {
+export async function publishInstagram(html: string, fileId: string): Promise<Result> {
   const acc = await xAccount()
   if (!acc?.ig) return out('', 'compte Instagram non relié', false)
   if (!fileId) return out('', 'photo ou vidéo obligatoire')
   const clip = isClip(fileId), up = await upload(acc, fileId, !clip)
   if (up.error) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer (' + up.error + ')')
-  return finish(acc, await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: clip ? 'reel' : 'post', shouldShareToFeed: true } }), asked)
+  return finish(await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: clip ? 'reel' : 'post', shouldShareToFeed: true } }))
 }
 
 // TikTok : videos de /post et /postprog seulement, jamais les actus. TikTok
 // exige de signaler la promotion de sa propre activite : fait des que $FRANC est cite.
-export async function publishTikTok(html: string, fileId: string, asked = false): Promise<Result> {
+export async function publishTikTok(html: string, fileId: string): Promise<Result> {
   const acc = await xAccount()
   if (!acc?.tt) return out('', 'compte TikTok non relié', false)
   if (!isClip(fileId)) return out('', 'vidéo obligatoire')
   const up = await upload(acc, fileId)
   if (up.error) return out('', 'vidéo refusée par Buffer (' + up.error + ')')
   const text = stripTags(html).trim().slice(0, 2200)
-  return finish(acc, await create(acc, acc.tt.id, text, up.assets, /\$franc\b/i.test(text) ? { tiktok: { isBrandOrganic: true } } : undefined), asked)
+  return finish(await create(acc, acc.tt.id, text, up.assets, /\$franc\b/i.test(text) ? { tiktok: { isBrandOrganic: true } } : undefined))
 }
 
 // Bilan du jour pour le rapport du soir : un seul appel pour tout.
