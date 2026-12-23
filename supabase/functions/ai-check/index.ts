@@ -7,10 +7,11 @@
 //                                            ("search": false = sans recherche)
 //         { "long": 0 }                 -> attente longue sur Gemma (0 = 26B, 1 = 31B)
 //         { "translate": [{ "head", "summary" }] } -> traduction francaise des actus
+//         { "write": true, "ask" }     -> reponse des modeles de redaction, sans recherche
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { startLongSearch, translateNews } from '../_shared/ai.ts'
+import { formatCall, startLongSearch, translateNews } from '../_shared/ai.ts'
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
 const DEFAULT_ASK = 'Use Google Search: give one important world news headline from today with its media source. One sentence.'
@@ -56,6 +57,7 @@ Deno.serve(async (req: Request) => {
   const ask = String(body.ask || DEFAULT_ASK)
   let r: unknown
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
+  else if (body.write) r = { text: await formatCall(ask) }
   else if (body.translate) r = await Promise.all(body.translate.map((n: any) => translateNews({ theme: '', head: String(n.head), summary: String(n.summary || '') })))
   else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask, body.search !== false))])
   else {

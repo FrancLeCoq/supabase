@@ -175,8 +175,9 @@ export async function formatCall(prompt: string, temperature = 0.4): Promise<str
           body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, maxOutputTokens: 2048 } }),
         }, 25000)
         if (!res.ok) { console.warn('formatCall HTTP', res.status, model); continue }
-        const out = extractText(await res.json())
+        const data = await res.json(), out = extractText(data)
         if (out) return out
+        console.warn('formatCall vide', model, data?.candidates?.[0]?.finishReason || data?.promptFeedback?.blockReason || '')
       } catch (e) { console.error('formatCall exception', model, String(e)) }
     }
     if (attempt === 0) await sleep(7000)
