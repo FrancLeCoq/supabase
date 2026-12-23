@@ -2,11 +2,11 @@
 //  /post (owner) — photo, video (ou GIF) ou rien, avec ou sans texte. Publie
 //  tel quel dans le General de The Chicken Coop (bouton de traduction vers
 //  l'autre langue), et en francais sur Threads, X (raccourci si besoin),
-//  Facebook, Instagram (photos) et TikTok (videos). /postrestreint : idem, sur les plateformes choisies.
+//  Facebook, Instagram (photo ou video) et TikTok (video). /postrestreint : idem, sur les plateformes choisies.
 // ================================================================
 import { esc, formatCall } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
-import { isClip, isPhoto, loadAccount, publishEverywhere } from '../_shared/social.ts'
+import { isClip, loadAccount, publishEverywhere } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const MAX = 500   // limite de Threads
@@ -86,7 +86,7 @@ export async function publishPost(token: string, text: string, media: string, to
 export const chosen = (mask: number) => PLACES.filter((_, i) => mask & 1 << i)
 async function places(media: string): Promise<string[]> {
   const [threads, buffer, facebook] = await Promise.all([loadAccount('threads'), loadAccount('buffer'), loadAccount('facebook')])
-  return ['Telegram', ...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(buffer?.ig && isPhoto(media) ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : [])]
+  return ['Telegram', ...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(buffer?.ig && media ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : [])]
 }
 export async function choiceKeyboard(id: number, mask: number, media: string, prog = false): Promise<any> {
   const list = await places(media), p = prog ? 'pp' : 'pr'   // pp : /postprog (prog.ts)
@@ -98,7 +98,7 @@ export async function choiceKeyboard(id: number, mask: number, media: string, pr
   rows.push([{ text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }
-export const WHERE = (media: string, button: string) => '🎯 Où veux-tu publier ? Coche une ou plusieurs plateformes, puis touche ' + button + '.' + (isClip(media) ? '\n\nInstagram n\'est proposé que pour les photos.' : '')
+export const WHERE = (media: string, button: string) => '🎯 Où veux-tu publier ? Coche une ou plusieurs plateformes, puis touche ' + button + '.' + (media ? '' : '\n\nInstagram et TikTok ne sont pas proposés pour un texte seul.')
 export async function askPlaces(token: string, text: string, media: string): Promise<void> {
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({ en: text, fr: '', html: false, thread_id: 0, photo_file_id: media || null }) }, 'return=representation')
   const id = res ? (await res.json())?.[0]?.id : 0

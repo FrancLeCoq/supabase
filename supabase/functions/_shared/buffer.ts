@@ -5,7 +5,7 @@
 //  echecs eventuels sont releves chaque soir en une fois (bufferReport).
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'
-import { isClip, isPhoto, loadAccount, photoLink, saveAccount } from './social.ts'
+import { isClip, loadAccount, photoLink, saveAccount } from './social.ts'
 
 const X_MAX = 280
 export interface XAccount { token: string; id: string; org: string; name: string; ig?: { id: string; name: string }; tt?: { id: string; name: string } }
@@ -144,14 +144,14 @@ export async function publishX(html: string, fileId = '', asked = false): Promis
   return finish(acc, r, asked)
 }
 
-// Instagram : photo obligatoire, jamais de texte seul. Legende de 2200 caracteres au plus.
+// Instagram : photo, ou video publiee en Reel (visible aussi sur le profil) ; jamais de texte seul. Legende de 2200 caracteres au plus.
 export async function publishInstagram(html: string, fileId: string, asked = false): Promise<Result> {
   const acc = await xAccount()
   if (!acc?.ig) return out('', 'compte Instagram non relié', false)
-  if (!isPhoto(fileId)) return out('', 'photo obligatoire')
-  const up = await upload(acc, fileId, true)
-  if (up.error) return out('', 'photo refusée par Buffer (' + up.error + ')')
-  return finish(acc, await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: 'post', shouldShareToFeed: true } }), asked)
+  if (!fileId) return out('', 'photo ou vidéo obligatoire')
+  const clip = isClip(fileId), up = await upload(acc, fileId, !clip)
+  if (up.error) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer (' + up.error + ')')
+  return finish(acc, await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: clip ? 'reel' : 'post', shouldShareToFeed: true } }), asked)
 }
 
 // TikTok : videos de /post et /postrestreint seulement, jamais les actus. TikTok

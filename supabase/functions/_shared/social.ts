@@ -9,7 +9,6 @@ import { tfetch } from './ai.ts'
 import { db } from './publish.ts'
 
 export type Network = 'threads' | 'facebook' | 'buffer'
-export const isPhoto = (fileId: string) => !!fileId && !isClip(fileId)
 export interface Reply { data: any; error: string; expired: boolean }
 
 export async function meta(url: string, params: Record<string, string>, method = 'GET', ms = 25000): Promise<Reply> {
@@ -47,13 +46,13 @@ export async function queueNews(fr: string, fileId = '', x = fr, threads = fr): 
   await queuePost('threads', threads, fileId)
   await queuePost('buffer', x, fileId)
   await queuePost('facebook', fr, fileId)
-  if (isPhoto(fileId) && (await loadAccount('buffer'))?.ig) await queuePost('buffer', fr, fileId, false, 'instagram')
+  if (fileId && (await loadAccount('buffer'))?.ig) await queuePost('buffer', fr, fileId, false, 'instagram')
 }
 // Demande du owner (Breaking news perso, /post) : part tout de suite sur chaque
 // reseau relie (ou seulement ceux de "only"), en francais. Rend la phrase a ajouter a la confirmation.
 export async function publishEverywhere(fr: string, fileId: string, only?: string[]): Promise<string> {
   let nets: [Network, string][] = [['threads', 'Threads'], ['buffer', 'X'], ['facebook', 'Facebook']]
-  if (isPhoto(fileId)) nets.push(['buffer', 'Instagram'])
+  if (fileId) nets.push(['buffer', 'Instagram'])
   if (isClip(fileId)) nets.push(['buffer', 'TikTok'])
   if (only) nets = nets.filter((n) => only.includes(n[1]))
   const state = await Promise.all(nets.map(async ([fn, name]) => {
