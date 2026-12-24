@@ -7,9 +7,10 @@
 //  Rend null si le GIF est illisible ou si le calcul depasse maxMs
 //  (Supabase coupe une fonction apres 2 s de calcul).
 // ================================================================
-export const GIF_MAX = 10 * 1048576
+export const GIF_MAX = 9.7 * 1048576, GOAL = 7 * 1048576
 
-export function shrinkGif(src: Uint8Array, scale: number, maxMs = 1300): Uint8Array | null {
+// limit : poids a ne pas depasser. Estime sur le debut du GIF ; s'il part trop lourd, on recommence plus petit.
+export function shrinkGif(src: Uint8Array, scale = Math.sqrt(GOAL / src.length), maxMs = 1100, limit = GIF_MAX): Uint8Array | null {
   const start = Date.now(), W = src[6] | src[7] << 8, H = src[8] | src[9] << 8
   if (src.length < 14 || src[0] !== 71 || src[1] !== 73 || src[2] !== 70 || !W || !H) return null
   const w2 = Math.max(1, Math.round(W * scale)), h2 = Math.max(1, Math.round(H * scale))
@@ -30,7 +31,7 @@ export function shrinkGif(src: Uint8Array, scale: number, maxMs = 1300): Uint8Ar
   copy(3 + table(src[10]))
   const prefix = new Uint16Array(4096), suffix = new Uint8Array(4096), len = new Uint16Array(4096)
   const seen = new Int32Array(1 << 20)          // cle prefixe+couleur -> passe * 4096 + code
-  let pass = 0, px = new Uint8Array(W * H), data = new Uint8Array(65536), small = new Uint8Array(w2 * h2), frames = 0
+  let checks = 0, pass = 0, px = new Uint8Array(W * H), data = new Uint8Array(65536), small = new Uint8Array(w2 * h2), frames = 0
   while (p < src.length) {
     const kind = src[p]
     if (kind === 0x3b) break
@@ -43,6 +44,11 @@ export function shrinkGif(src: Uint8Array, scale: number, maxMs = 1300): Uint8Ar
     }
     if (kind !== 0x2c) break
     if (Date.now() - start > maxMs) return null
+    if (frames && p > src.length * [0.06, 0.2, 0.5][checks]) {
+      checks++
+      const guess = o / p * src.length
+      if (guess > limit * 0.95) return shrinkGif(src, scale * Math.min(0.85, Math.sqrt(GOAL / guess) * 0.92), maxMs - (Date.now() - start), limit)
+    }
     const at = (i: number) => src[p + i] | src[p + i + 1] << 8
     const left = at(1), top = at(3), w = at(5), h = at(7), flags = src[p + 9], colors = table(flags), palette = p + 10
     p = palette + colors
@@ -120,7 +126,7 @@ export function shrinkGif(src: Uint8Array, scale: number, maxMs = 1300): Uint8Ar
     if (fill) { out[block] = fill; out[o++] = 0 } else out[block] = 0
     frames++
   }
-  if (!frames) return null
+  if (!frames || o >= limit) return null
   room(1); out[o++] = 0x3b
   return out.subarray(0, o)
 }

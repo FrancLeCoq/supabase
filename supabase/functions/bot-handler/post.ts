@@ -66,10 +66,11 @@ export async function readMedia(token: string, msg: any): Promise<{ media: strin
     if (!res.ok) throw new Error('HTTP ' + res.status)
     let bytes = new Uint8Array(await res.arrayBuffer())
     // Trop lourd pour etre anime : image reduite, vers 7 Mo. Telegram la ramene de toute facon a 320 pixels.
-    if (!mp4 && bytes.length > GIF_MAX * 0.97) {
-      const t = Date.now(), small = shrinkGif(bytes, Math.sqrt(7 * 1048576 / bytes.length))
+    if (!mp4 && bytes.length > GIF_MAX) {
+      const t = Date.now(), small = shrinkGif(bytes)
       console.log('gif: allege', bytes.length, '->', small?.length, (Date.now() - t) + ' ms')
-      if (small && small.length < GIF_MAX * 0.97) { bytes = small as Uint8Array<ArrayBuffer>; lighter = ' (allégé de ' + weight + ' à ' + mo(small.length / 1048576) + ')' }
+      if (!small) return no('GIF trop lourd : ' + weight + '. Telegram n\'anime pas ceux de plus de 10 Mo, et il est trop grand ou trop long pour que je l\'allège moi-même. ' + convert)
+      bytes = small as Uint8Array<ArrayBuffer>; lighter = ' (allégé de ' + weight + ' à ' + mo(small.length / 1048576) + ')'
     }
     file = new Blob([bytes], { type: mp4 ? 'video/mp4' : 'image/gif' })
   } catch (e) { console.error('gif: lecture', String(e)); return no('Impossible de relire ' + what + ' chez Telegram, renvoie-le.') }
