@@ -14,10 +14,10 @@ function pauseScopeLabel(scope: string): string {
   return scope === 'chickencoop' ? 'The Chicken Coop'
     : 'les échanges individuels (DM + Business)'
 }
-import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CASHBACK_DEEPLINK, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_DEEPLINK, RULES_MENU_TEXT, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, buildGameRulesKeyboard, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
+import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_MENU_TEXT, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, buildGameRulesKeyboard, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
 import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
-import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, EN_TOPIC, FR_TOPIC, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
+import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
 import { logTopic, postI18n, REFUSED, tg } from '../_shared/publish.ts'
 import { esc } from '../_shared/ai.ts'
 import { connectBuffer, xAccount } from '../_shared/buffer.ts'
@@ -29,6 +29,7 @@ import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, publishPost, readMedia } from './post.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
+import { postSetup, refreshSetups, setupOf } from './setups.ts'
 import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
@@ -116,54 +117,6 @@ function coopWelcome(m: string) {
       `Get ready to discover a space full of news, games, exclusive content and lots of surprises every day. 👀\n\n` +
       `🎮 Want to go even further? Chat with our bot (link below) to unlock even more games, features and exclusive content. 🚀`,
     reply_markup: { inline_keyboard: [[ ALL_GAMES_BTN ]] },
-  }
-}
-
-// ══════════════════════════════════════════════════════════════
-//  SETUP : poste dans The Chicken Coop (EN par défaut) avec ses boutons de
-//  contenu + une ligne 🇬🇧/🇫🇷. Les DEUX versions (texte + clavier) sont
-//  mémorisées dans setup_i18n pour la bascule instantanée (callback slang),
-//  gardées jusqu'au prochain /setup. (Poulailler supprimé.)
-// ══════════════════════════════════════════════════════════════
-const SLANG_ROW = [
-  { text: 'Translate in French 🇫🇷', callback_data: 'slang:fr' },
-]
-// French Coop (topic 2290) : présentation FR par défaut → bouton vers l'anglais.
-const SLANG_FR_ROW = [
-  { text: 'Translate in English 🇬🇧', callback_data: 'slangf:en' },
-]
-const FRENCH_COOP_THREAD = 2290
-async function postSetupBilingual(
-  token: string, supabase: any,
-  enThread: number, frThread: number,
-  enText: string, enKb: any[], frText: string, frKb: any[],
-): Promise<void> {
-  // EN (défaut) -> The Chicken Coop
-  const enExtra: Record<string, any> = { reply_markup: { inline_keyboard: [...enKb, SLANG_ROW] } }
-  if (enThread && enThread > 1) enExtra.message_thread_id = enThread
-  const sentEn = await sendMessage(token, CHICKEN_COOP, enText, enExtra)
-  if (sentEn?.message_id) {
-    await pinMessage(token, CHICKEN_COOP, sentEn.message_id)
-    // On mémorise les DEUX langues → le bouton 🇬🇧/🇫🇷 bascule sur place.
-    try { await supabase.from('setup_i18n').upsert({ chat_id: CHICKEN_COOP, message_id: sentEn.message_id, en_text: enText, fr_text: frText, en_kb: enKb, fr_kb: frKb, updated_at: new Date().toISOString() }) } catch (e) { console.error('setup_i18n', String(e)) }
-  }
-  // Poulailler supprimé : plus d'envoi FR séparé (la version FR reste dans le
-  // Chicken Coop via le bouton 🇬🇧/🇫🇷). frThread conservé pour compat de signature.
-  void frThread
-}
-
-// French Coop : présentation FR par DÉFAUT (public francophone) + bouton
-// « Translate in English 🇬🇧 » (bascule instantanée, aperçu EN puis retour FR).
-async function postSetupFrench(
-  token: string, supabase: any, thread: number,
-  frText: string, frKb: any[], enText: string, enKb: any[],
-): Promise<void> {
-  const extra: Record<string, any> = { reply_markup: { inline_keyboard: [...frKb, SLANG_FR_ROW] } }
-  if (thread && thread > 1) extra.message_thread_id = thread
-  const sent = await sendMessage(token, CHICKEN_COOP, frText, extra)
-  if (sent?.message_id) {
-    await pinMessage(token, CHICKEN_COOP, sent.message_id)
-    try { await supabase.from('setup_i18n').upsert({ chat_id: CHICKEN_COOP, message_id: sent.message_id, en_text: enText, fr_text: frText, en_kb: enKb, fr_kb: frKb, updated_at: new Date().toISOString() }) } catch (e) { console.error('setup_i18n(fr)', String(e)) }
   }
 }
 
@@ -291,7 +244,7 @@ Deno.serve(async (req) => {
   try {
     const update = await req.json()
     const cron = Deno.env.get('CRON_SECRET')
-    if (cron && req.headers.get('x-cron-secret') === cron) return await webhookAdmin(String(update?.webhook || ''))
+    if (cron && req.headers.get('x-cron-secret') === cron) return update?.setups === 'refresh' ? Response.json(await refreshSetups(Deno.env.get('BOT_TOKEN') || '')) : await webhookAdmin(String(update?.webhook || ''))
     // Verrou : seuls les messages venus de Telegram sont lus.
     if (!await fromTelegram(req)) { console.warn('verrou: refuse'); return new Response('forbidden', { status: 403 }) }
 
@@ -1110,7 +1063,7 @@ Deno.serve(async (req) => {
         `<b>1️⃣ Setup (messages épinglés)</b>\n` +
         `/setupwallet — Topic Wallet\n/setupgames — Topic Games\n` +
         `/setupchickencoop — The Chicken Coop (General)\n/setuphotwings — Topic Hot Wings\n` +
-        `/setupcryptocoop — Topic Crypto Coop\n/setupworldroost — Topic World Roost\n/setupfr — Topic French Coop\n\n` +
+        `/setupcryptocoop — Topic Crypto Coop\n/setupworldroost — Topic World Roost\n/setupfr — Topic French Coop\n/setupmaj — Corriger sur place tous les messages épinglés, sans rien reposter\n\n` +
         `<b>2️⃣ Racing</b> <i>(aperçu à valider avant publication)</i>\n` +
         `/F1essais · /GPessais — Essais libres\n/F1qualifs · /GPqualifs — Qualifications\n` +
         `/F1qualifssprint · /GPqualifssprint — Qualifs sprint\n/F1sprint · /GPsprint — Course sprint\n` +
@@ -1168,11 +1121,11 @@ Deno.serve(async (req) => {
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
         `20h10 — 🌶️ Hot News · Soir\n` +
-        `🖼️ Feed images : chaque heure (via le NAS)\n` +
+        `🖼️ Feed images : chaque heure, de 8h à 22h (via le NAS)\n` +
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus, brouillons et conversations de plus de 14 jours)`)
+        `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
       return new Response('ok')
     }
 
@@ -1676,297 +1629,14 @@ Deno.serve(async (req) => {
     }
 
     // ══════════════════════════════════════════════════════════
-    //  /setupW — Wallet Connect topic
+    //  /setup… (OWNER) : messages de présentation épinglés (setups.ts).
+    //  /setupmaj : les remet à jour sur place, sans rien reposter.
     // ══════════════════════════════════════════════════════════
-    if (text === '/setupwallet') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
+    const setup = setupOf(text)
+    if (setup || text === '/setupmaj') {
+      if (userId !== OWNER_ID) return new Response('ok')
       await deleteMessage(token, chatId, messageId)
-      await postSetupBilingual(token, supabase, EN_TOPIC.wallet, FR_TOPIC.wallet,
-        `🔗 <b>UNLOCK THE FULL EXPERIENCE</b>\n\n` +
-        `Hold $FRANC on <b>Solana</b> or <b>TON</b> to unlock exclusive features across many games — plus a special 🌶️ spicy category. For free!\n\n` +
-        `Or unlock everything with ⭐ Stars and get a generous cashback.\n\n` +
-        `<i>$FRANC detection is automatic. Tap a button below to connect or unlock 👇</i>`,
-        [
-          [{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🔓 Cashback⭐', url: CASHBACK_DEEPLINK }],
-          [{ text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }],
-          [{ text: '📊 Check my status', callback_data: 'status' }],
-          [{ text: '🐔 All games & rooster universe', url: MENU_DEEPLINK }]
-        ]
-      ,
-        `🔗 <b>DÉBLOQUE L'EXPÉRIENCE COMPLÈTE</b>\n\n` +
-        `Détiens du $FRANC sur <b>Solana</b> ou <b>TON</b> pour débloquer des fonctionnalités exclusives dans de nombreux jeux — plus une catégorie 🌶️ épicée spéciale. Gratuitement !\n\n` +
-        `Ou débloque tout avec des ⭐ Stars et reçois un généreux cashback.\n\n` +
-        `<i>La détection du $FRANC est automatique. Touche un bouton ci-dessous pour te connecter ou débloquer 👇</i>`,
-        [
-          [{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🔓 Cashback⭐', url: CASHBACK_DEEPLINK }],
-          [{ text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }],
-          [{ text: '📊 Voir mon statut', callback_data: 'status' }],
-          [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }]
-        ]
-      )
-      await sendMessage(token, chatId, tr('✅ Wallet publié et épinglé dans les deux groupes.', '✅ Wallet posted and pinned in both groups.'))
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /setupgames — message du topic "Games" (renvoie vers le bot)
-    // ══════════════════════════════════════════════════════════
-    if (text === '/setupgames') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
-      await deleteMessage(token, chatId, messageId)
-      await postSetupBilingual(token, supabase, EN_TOPIC.games, FR_TOPIC.games,
-        `🎉 <b>Welcome to Francis' Games Universe</b>\n\n` +
-        `🐓 <b>Tamagotchi</b> — Keep Francis alive\n` +
-        `🔫 <b>FrancRun</b> — Run. Dodge. Score.\n` +
-        `⛵ <b>Ormuz</b> — Survive the crossing\n` +
-        `🥚 <b>EggClicker</b> — Grow your empire\n` +
-        `🧩 <b>Sudoku</b> — Solve. Compete. Earn.\n` +
-        `🎯 <b>Mastermind</b> — Crack the code\n` +
-        `🟢 <b>Motus</b> — Guess the hidden word\n` +
-        `🐍 <b>ChickenSnake</b> — Slither. Gobble. Grow.\n` +
-        `🔍 <b>Words searches</b> — Spot. Circle. Score.\n` +
-        `🃏 <b>ChickenSolitaire</b> — Flip. Stack. Win.\n` +
-        `🥊 <b>Chicken Fight</b> — Peck. Dodge. Knock out.\n` +
-        `⚡ <b>Chicken Reflex</b> — Tap fast. Beat the clock.\n` +
-        `🧠 <b>Chicken Memory</b> — Flip. Match. Remember.\n` +
-        `📈 <b>Eggsponential</b> — Swipe. Merge. Grow.\n` +
-        `💣 <b>Chicken Mine</b> — Open. Flag. Dodge the foxes.\n` +
-        `🪝 <b>Chicken Hang</b> — Guess the word.\n` +
-        `💥 <b>Chicken Blast</b> — Slide. Fill. Blast.`,
-        [
-          [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }],
-          [{ text: '🐓 Tamagotchi', url: TAMAGOTCHI_URL }, { text: '🥚 EggClicker', url: EGGCLICKER_URL }],
-          [{ text: '💥 Chicken Blast', url: CHICKENBLAST_URL }, { text: '📈 Eggsponential', url: EGGSPONENTIAL_URL }],
-          [{ text: '🎯 Mastermind', url: MASTERMIND_URL }, { text: '🧠 Chicken Memory', url: CHICKENMEMORY_URL }],
-          [{ text: '🥊 Chicken Fight', url: CHICKENFIGHT_URL }, { text: '⚡ Chicken Reflex', url: CHICKENREFLEX_URL }],
-          [{ text: '🐍 Chicken Snake', url: SNAKE_URL }, { text: '🃏 Chicken Solitaire', url: SOLITAIRE_URL }],
-          [{ text: '💣 Chicken Mine', url: CHICKENMINE_URL }, { text: '🧩 Sudoku', url: SUDOKU_URL }],
-          [{ text: '🟢 Motus', url: MOTUS_URL }, { text: '🪝 Chicken Hang', url: CHICKENHANG_URL }],
-          [{ text: '🔫 FrancRun', url: FRANCRUN_URL }, { text: '⛵ Ormuz', url: ORMUZ_URL }],
-          [{ text: '🔍 Words searches', url: WORDSEARCH_URL }],
-          [{ text: '📜 Game Rules', url: RULES_DEEPLINK }]
-        ]
-      ,
-        `🎉 <b>Bienvenue dans l'univers des jeux de Francis</b>\n\n` +
-        `🐓 <b>Tamagotchi</b> — Garde Francis en vie\n` +
-        `🔫 <b>FrancRun</b> — Cours. Esquive. Score.\n` +
-        `⛵ <b>Ormuz</b> — Survis à la traversée\n` +
-        `🥚 <b>EggClicker</b> — Bâtis ton empire\n` +
-        `🧩 <b>Sudoku</b> — Résous. Rivalise. Gagne.\n` +
-        `🎯 <b>Mastermind</b> — Casse le code\n` +
-        `🟢 <b>Motus</b> — Devine le mot caché\n` +
-        `🐍 <b>ChickenSnake</b> — Rampe. Gobe. Grandis.\n` +
-        `🔍 <b>Words searches</b> — Repère. Entoure. Score.\n` +
-        `🃏 <b>ChickenSolitaire</b> — Retourne. Empile. Gagne.\n` +
-        `🥊 <b>Chicken Fight</b> — Frappe. Esquive. Assomme.\n` +
-        `⚡ <b>Chicken Reflex</b> — Tape vite. Bats le chrono.\n` +
-        `🧠 <b>Chicken Memory</b> — Retourne. Associe. Mémorise.\n` +
-        `📈 <b>Eggsponential</b> — Glisse. Fusionne. Grandis.\n` +
-        `💣 <b>Chicken Mine</b> — Ouvre. Marque. Évite les renards.\n` +
-        `🪝 <b>Chicken Hang</b> — Devine le mot.\n` +
-        `💥 <b>Chicken Blast</b> — Glisse. Remplis. Explose.`,
-        [
-          [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }],
-          [{ text: '🐓 Tamagotchi', url: TAMAGOTCHI_URL }, { text: '🥚 EggClicker', url: EGGCLICKER_URL }],
-          [{ text: '💥 Chicken Blast', url: CHICKENBLAST_URL }, { text: '📈 Eggsponential', url: EGGSPONENTIAL_URL }],
-          [{ text: '🎯 Mastermind', url: MASTERMIND_URL }, { text: '🧠 Chicken Memory', url: CHICKENMEMORY_URL }],
-          [{ text: '🥊 Chicken Fight', url: CHICKENFIGHT_URL }, { text: '⚡ Chicken Reflex', url: CHICKENREFLEX_URL }],
-          [{ text: '🐍 Chicken Snake', url: SNAKE_URL }, { text: '🃏 Chicken Solitaire', url: SOLITAIRE_URL }],
-          [{ text: '💣 Chicken Mine', url: CHICKENMINE_URL }, { text: '🧩 Sudoku', url: SUDOKU_URL }],
-          [{ text: '🟢 Motus', url: MOTUS_URL }, { text: '🪝 Chicken Hang', url: CHICKENHANG_URL }],
-          [{ text: '🔫 FrancRun', url: FRANCRUN_URL }, { text: '⛵ Ormuz', url: ORMUZ_URL }],
-          [{ text: '🔍 Words searches', url: WORDSEARCH_URL }],
-          [{ text: '📜 Règles des jeux', url: RULES_DEEPLINK }]
-        ]
-      )
-      await sendMessage(token, chatId, tr('✅ Jeux publiés et épinglés dans les deux groupes.', '✅ Games posted and pinned in both groups.'))
-      return new Response('ok')
-    }
-
-    if (text === '/setupchickencoop') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
-      await deleteMessage(token, chatId, messageId)
-      await postSetupBilingual(token, supabase, EN_TOPIC.coop, FR_TOPIC.coop,
-        `🐓 <b>Welcome to The Chicken Coop!</b>\n\n` +
-        `The official home of <b>$FRANC by Francis the rooster</b> — a community memecoin with a whole universe of games. 🎮\n\n` +
-        `Find your way around:\n` +
-        `💰 <b>Crypto Coop</b> — non-stop crypto news, decoded\n` +
-        `📰 <b>World Roost</b> — the world's biggest stories, every day\n` +
-        `🔥 <b>Hot Wings</b> — the spiciest must-read headlines\n` +
-        `🏁 <b>Cocorico Racing</b> — F1 & MotoGP highlights, race by race\n` +
-        `🎮 <b>Games</b> — play all of Francis' mini-games\n` +
-        `🔗 <b>Wallet</b> — connect & unlock the full experience\n\n` +
-        `👉 <b>Everything is free in the Rooster Universe!</b>\n` +
-        `💲 Unlock exclusive features across all our games. Hold just 1 $FRANC to unlock everything — it costs less than a cent!\n` +
-        `💲 Not a holder yet? Unlock everything with ⭐ Stars and get $FRANC cashback!\n\n` +
-        `Have fun, be kind, and enjoy the coop! 🐔\n` +
-        `🌐 Bilingual group: 🇬🇧🇫🇷 — write in English or French!`,
-        [
-          [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }],
-          [{ text: '📜 Game Rules', url: RULES_DEEPLINK }, { text: '🔗 Wallet', url: WALLET_URL }],
-          [{ text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }, { text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }]
-        ]
-      ,
-        `🐓 <b>Bienvenue dans The Chicken Coop !</b>\n\n` +
-        `La maison officielle de <b>$FRANC by Francis le coq</b> — un memecoin communautaire bilingue 🇬🇧🇫🇷 avec tout un univers de jeux. 🎮\n\n` +
-        `Repère-toi facilement :\n` +
-        `💰 <b>Crypto Cocorico</b> — l'actu crypto en continu, décryptée\n` +
-        `📰 <b>Le Chant du Monde</b> — les grandes actus internationales, chaque jour\n` +
-        `🔥 <b>Hot Wings</b> — l'actu hot à ne pas manquer\n` +
-        `🏁 <b>Cocorico Racing</b> — F1 & MotoGP, les temps forts course après course\n` +
-        `🎮 <b>Jeux</b> — des mini-jeux uniques à l'effigie du coq\n` +
-        `🔗 <b>Portefeuille</b> — connecte-toi & débloque tout l'univers\n\n` +
-        `👉 <b>Tout est gratuit dans l'univers du coq !</b>\n` +
-        `💲 Débloque de belles fonctionnalités exclusives dans l'ensemble de nos jeux. Détiens seulement 1 $FRANC pour tout débloquer — moins d'un centime !\n` +
-        `💲 Pas encore holder ? Débloque tout avec des ⭐ Stars et reçois du cashback $FRANC !\n\n` +
-        `Amuse-toi, sois sympa, et profite du groupe ! 🐔\n` +
-        `🌐 Groupe bilingue : 🇬🇧🇫🇷 — écris en français ou en anglais !`,
-        [
-          [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }],
-          [{ text: '📜 Règles des jeux', url: RULES_DEEPLINK }, { text: '🔗 Wallet', url: WALLET_URL }],
-          [{ text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }, { text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }]
-        ]
-      )
-      await sendMessage(token, chatId, tr('✅ Chicken Coop publié et épinglé dans les deux groupes.', '✅ Chicken Coop posted and pinned in both groups.'))
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /setuphotwings — présentation du topic Hot (🌶️)
-    // ══════════════════════════════════════════════════════════
-    if (text === '/setuphotwings') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
-      await deleteMessage(token, chatId, messageId)
-      await postSetupBilingual(token, supabase, EN_TOPIC.hotwings, FR_TOPIC.hotwings,
-        `🌶️ <b>Hot Wings</b>\n\n` +
-        `The spiciest corner of the coop: the must-read headlines from the adult-entertainment industry — new releases, performers, launches, awards and big moves. Playful and flirty, always tasteful. 🔥\n\n` +
-        `🕒 <b>Posted every day (Paris time):</b>\n` +
-        `👉 10:10 — Hot morning\n` +
-        `👉 13:10 — Hot midday\n` +
-        `👉 14:20 — Hot picture of the day\n` +
-        `👉 20:10 — Hot evening\n` +
-        `👉 21:40 — Good evening picture`,
-        [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Rooster Universe', url: MENU_DEEPLINK }]]
-      ,
-        `🌶️ <b>Hot Wings</b>\n\n` +
-        `Le coin le plus épicé du groupe : l'actu à ne pas manquer de l'industrie du divertissement pour adultes — sorties, stars, lancements, récompenses et gros mouvements. Taquin et coquin, toujours avec classe. 🔥\n\n` +
-        `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
-        `👉 10:10 — Hot du matin\n` +
-        `👉 13:10 — Hot du midi\n` +
-        `👉 14:20 — Photo hot du jour\n` +
-        `👉 20:10 — Hot du soir\n` +
-        `👉 21:40 — Photo de la soirée`,
-        [[{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]]
-      )
-      await sendMessage(token, chatId, tr('✅ Hot Wings publié et épinglé dans les deux groupes.', '✅ Hot Wings posted and pinned in both groups.'))
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /setupcryptocoop — présentation du topic Crypto (💰)
-    // ══════════════════════════════════════════════════════════
-    if (text === '/setupcryptocoop') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
-      await deleteMessage(token, chatId, messageId)
-      await postSetupBilingual(token, supabase, EN_TOPIC.cryptocoop, FR_TOPIC.cryptocoop,
-        `💰 <b>Crypto Coop</b>\n\n` +
-        `Non-stop crypto news, decoded for everyone: the biggest market moves, regulation, ETFs, hacks and adoption — plus a daily "Cocorico Pump" spotlight on the top 24h gainer, and an end-of-day wrap. 🐓\n\n` +
-        `🕒 <b>Posted every day (Paris time):</b>\n` +
-        `👉 07:55 — GM / Morning\n` +
-        `👉 09:45 — 📉 Cocorico Dump\n` +
-        `👉 12:30 — Midday\n` +
-        `👉 17:05 — 🚀 Cocorico Pump\n` +
-        `👉 19:50 — Evening wrap`,
-        [
-          [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }],
-          [{ text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }]
-        ]
-      ,
-        `💰 <b>Crypto Cocorico</b>\n\n` +
-        `L'actu crypto en continu, décryptée pour tous : les gros mouvements de marché, la régulation, les ETF, les hacks et l'adoption — plus un « Cocorico Pump » quotidien sur le plus gros gagnant 24h, et un récap de fin de journée. 🐓\n\n` +
-        `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
-        `👉 07:55 — GM / Matin\n` +
-        `👉 09:45 — 📉 Cocorico Dump\n` +
-        `👉 12:30 — Midi\n` +
-        `👉 17:05 — 🚀 Cocorico Pump\n` +
-        `👉 19:50 — Récap du soir`,
-        [
-          [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }],
-          [{ text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }]
-        ]
-      )
-      await sendMessage(token, chatId, tr('✅ Crypto Coop publié et épinglé dans les deux groupes.', '✅ Crypto Coop posted and pinned in both groups.'))
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /setupworldroost — présentation du topic World (📰)
-    // ══════════════════════════════════════════════════════════
-    if (text === '/setupworldroost') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
-      await deleteMessage(token, chatId, messageId)
-      await postSetupBilingual(token, supabase, EN_TOPIC.worldroost, FR_TOPIC.worldroost,
-        `📰 <b>World Roost</b>\n\n` +
-        `The world's biggest stories, every day, clear and to the point: geopolitics, economy, tech and the evening brief — so you never miss what matters. 🌍\n\n` +
-        `🕒 <b>Posted every day (Paris time):</b>\n` +
-        `👉 07:00 — Wake-up brief\n` +
-        `👉 10:40 — Cocorico Eco\n` +
-        `👉 13:25 — Midday news\n` +
-        `👉 16:10 — Cocorico Tech\n` +
-        `👉 18:00 — The World Tonight`,
-        [
-          [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }],
-          [{ text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }]
-        ]
-      ,
-        `📰 <b>Le Chant du Monde</b>\n\n` +
-        `Les grandes actus internationales, chaque jour, claires et à l'essentiel : géopolitique, économie, tech et le brief du soir — pour ne rien rater de ce qui compte. 🌍\n\n` +
-        `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
-        `👉 07:00 — Réveil Info\n` +
-        `👉 10:40 — Cocorico Éco\n` +
-        `👉 13:25 — Actu Midi\n` +
-        `👉 16:10 — Cocorico Tech\n` +
-        `👉 18:00 — Le Monde ce Soir`,
-        [
-          [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }],
-          [{ text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }]
-        ]
-      )
-      await sendMessage(token, chatId, tr('✅ World Roost publié et épinglé dans les deux groupes.', '✅ World Roost posted and pinned in both groups.'))
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /setupfr — présentation du topic French Coop (🇫🇷, FR par défaut)
-    // ══════════════════════════════════════════════════════════
-    if (text === '/setupfr' || text === '/setupfrenchcoop') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement (tapé dans le bot)
-      await deleteMessage(token, chatId, messageId)
-      await postSetupFrench(token, supabase, FRENCH_COOP_THREAD,
-        // FR (défaut)
-        `🇫🇷 <b>French Coop</b>\n\n` +
-        `L'actualité française et européenne, chaque jour, claire et à l'essentiel — l'info qui compte pour la communauté francophone. 🐓\n\n` +
-        `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
-        `👉 11:35 — 🇫🇷 Meilleure actu France\n` +
-        `👉 15:15 — 🇪🇺 Meilleure actu Union Européenne\n` +
-        `👉 20:45 — 🇫🇷 Meilleure actu France`,
-        [
-          [{ text: '🐓 All games & Rooster universe', url: MENU_DEEPLINK }],
-          [{ text: '💎 $Franc on TON', url: BUY_FRANC_TON_URL }, { text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }],
-        ],
-        // EN (aperçu)
-        `🇫🇷 <b>French Coop</b>\n\n` +
-        `French and European news, every day, clear and to the point — the stories that matter to the French-speaking community. 🐓\n\n` +
-        `🕒 <b>Posted every day (Paris time):</b>\n` +
-        `👉 11:35 — 🇫🇷 Top French story\n` +
-        `👉 15:15 — 🇪🇺 Top EU story\n` +
-        `👉 20:45 — 🇫🇷 Top French story`,
-        [
-          [{ text: '🐓 All games & Rooster universe', url: MENU_DEEPLINK }],
-          [{ text: '💎 $Franc on TON', url: BUY_FRANC_TON_URL }, { text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }],
-        ],
-      )
-      await sendMessage(token, chatId, tr('✅ French Coop publié et épinglé.', '✅ French Coop posted and pinned.'))
+      await sendMessage(token, chatId, setup ? await postSetup(token, setup) : '📌 <b>Messages épinglés remis à jour</b>\n\n' + (await refreshSetups(token)).join('\n'))
       return new Response('ok')
     }
 
@@ -2028,11 +1698,11 @@ Deno.serve(async (req) => {
       } else {
         welcomeText += tr(
           `<i>Détiens du $FRANC pour :\n` +
-          `• Écrire dans The Chicken Coop 🐔\n` +
-          `• Obtenir 10 vies dans les jeux 🎮</i>`,
+          `• Débloquer tous les niveaux, modes et bonus des jeux 🎮\n` +
+          `• Commencer avec 10 vies dans FrancRun et Ormuz ❤️</i>`,
           `<i>Hold $FRANC to:\n` +
-          `• Write in The Chicken Coop 🐔\n` +
-          `• Get 10 lives in games 🎮</i>`
+          `• Unlock every level, mode and bonus in the games 🎮\n` +
+          `• Start with 10 lives in FrancRun and Ormuz ❤️</i>`
         )
       }
 
@@ -2638,8 +2308,8 @@ Deno.serve(async (req) => {
       if (hasFranc) {
         await sendMessage(token, chatId,
           tr(
-            `✅ <b>Wallet lié !</b>\n\n👛 ${short}\n💰 $FRANC : <b>${balance.toLocaleString()}</b>\n\n🎉 <b>Accès débloqué :</b>\n• ✅ Écrire dans The Chicken Coop\n• ✅ 10 vies dans les jeux\n• ✅ Triple tir`,
-            `✅ <b>Wallet linked!</b>\n\n👛 ${short}\n💰 $FRANC: <b>${balance.toLocaleString()}</b>\n\n🎉 <b>Unlocked access:</b>\n• ✅ Write in The Chicken Coop\n• ✅ 10 lives in games\n• ✅ Triple shot`
+            `✅ <b>Wallet lié !</b>\n\n👛 ${short}\n💰 $FRANC : <b>${balance.toLocaleString()}</b>\n\n🎉 <b>Accès débloqué :</b>\n• ✅ Tous les niveaux et modes des jeux\n• ✅ 10 vies dans FrancRun et Ormuz\n• ✅ Triple tir dans FrancRun`,
+            `✅ <b>Wallet linked!</b>\n\n👛 ${short}\n💰 $FRANC: <b>${balance.toLocaleString()}</b>\n\n🎉 <b>Unlocked access:</b>\n• ✅ Every level and mode in the games\n• ✅ 10 lives in FrancRun and Ormuz\n• ✅ Triple shot in FrancRun`
           ),
           { reply_markup: { inline_keyboard: [[
             { text: tr('🔄 Mettre à jour','🔄 Refresh menu'), callback_data: 'start' },

@@ -90,8 +90,8 @@ export function statusText(access: any, isFR: boolean = false): string {
   }
   if (access.unlocked && access.reason === 'stars') {
     return tr(
-      `📊 <b>Ton statut</b>\n\n⭐ <b>Débloqué avec des Stars</b>\nAccès permanent à tout l'univers Francis.\n\n• Écrire dans The Chicken Coop ✅\n• Bonus de jeu ✅`,
-      `📊 <b>Your Status</b>\n\n⭐ <b>Unlocked with Stars</b>\nPermanent access to the whole Francis universe.\n\n• Write in The Chicken Coop ✅\n• Game bonuses ✅`
+      `📊 <b>Ton statut</b>\n\n⭐ <b>Débloqué avec des Stars</b>\nAccès permanent à tout l'univers Francis.\n\n• Tous les niveaux, modes et bonus des jeux ✅`,
+      `📊 <b>Your Status</b>\n\n⭐ <b>Unlocked with Stars</b>\nPermanent access to the whole Francis universe.\n\n• Every level, mode and bonus in the games ✅`
     )
   }
   if (access.unlocked) {
@@ -99,8 +99,8 @@ export function statusText(access: any, isFR: boolean = false): string {
     const addr = access.reason === 'ton' ? access.row.ton_address : access.row.wallet_address
     const short = addr ? addr.slice(0,6)+'...'+addr.slice(-4) : ''
     return tr(
-      `📊 <b>Ton statut</b>\n\n👛 <code>${short}</code> ${sym}\n💰 Solde $FRANC : <b>${Number(access.balance).toLocaleString()}</b>\n\n✅ <b>$FRANC détecté !</b>\n• Écrire dans The Chicken Coop ✅\n• Bonus de jeu ✅`,
-      `📊 <b>Your Status</b>\n\n👛 <code>${short}</code> ${sym}\n💰 $FRANC balance: <b>${Number(access.balance).toLocaleString()}</b>\n\n✅ <b>$FRANC detected!</b>\n• Write in The Chicken Coop ✅\n• Game bonuses ✅`
+      `📊 <b>Ton statut</b>\n\n👛 <code>${short}</code> ${sym}\n💰 Solde $FRANC : <b>${Number(access.balance).toLocaleString()}</b>\n\n✅ <b>$FRANC détecté !</b>\n• Tous les niveaux, modes et bonus des jeux ✅`,
+      `📊 <b>Your Status</b>\n\n👛 <code>${short}</code> ${sym}\n💰 $FRANC balance: <b>${Number(access.balance).toLocaleString()}</b>\n\n✅ <b>$FRANC detected!</b>\n• Every level, mode and bonus in the games ✅`
     )
   }
   // wallet lié mais pas de $FRANC
