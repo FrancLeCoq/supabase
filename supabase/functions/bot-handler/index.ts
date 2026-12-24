@@ -1172,7 +1172,7 @@ Deno.serve(async (req) => {
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `Dimanche 23h30 — 🧹 Grand nettoyage de la semaine (brouillons, conversations, journaux, actus de plus de 30 jours)`)
+        `Dimanche 23h30 — 🧹 Grand nettoyage de la semaine (brouillons, conversations, journaux, actus de plus de 14 jours)`)
       return new Response('ok')
     }
 

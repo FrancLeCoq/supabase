@@ -1,0 +1,2 @@
+-- Memoire des actus : la comparaison remonte a 14 jours, inutile de garder plus longtemps.
+select cron.alter_job(jobid, command := replace(replace(command, 'daily_news_log   WHERE created_at < now() - interval ''30 days''', 'daily_news_log   WHERE created_at < now() - interval ''14 days'''), 'sujets de plus de 30 jours', 'sujets de plus de 14 jours')) from cron.job where jobname = 'weekly-cleanup';
