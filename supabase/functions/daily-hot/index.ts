@@ -22,6 +22,8 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
+import { ownerPosts } from '../_shared/publish.ts'
+
 const NL = String.fromCharCode(10)
 const TAB = String.fromCharCode(9)
 // Sélection/rédaction : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite si quota.
@@ -235,7 +237,8 @@ function splitAccroche(s: string): string {
 async function generateHot(src: HotSource): Promise<{ ok: boolean; text: string; image: string; title: string; reason: string }> {
   const { items: allItems, reason } = await fetchHotItems(src)
   if (allItems.length === 0) return { ok: false, text: '', image: '', title: '', reason: '[' + src.name + '] ' + reason }
-  const covered = await fetchRecentHot()   // anti-doublon 14 jours glissantes
+  // anti-doublon 14 jours glissants, posts du owner compris
+  const covered = (await Promise.all([fetchRecentHot(), ownerPosts(true).then((l) => l.map((p) => p.text))])).flat()
   // Filtre DETERMINISTE : on retire les articles dont le titre a deja ete
   // publie sur 14 jours (comparaison insensible a la casse/espaces). Garde-fou
   // solide, sans dependre du jugement de l'IA. Si tout est deja couvert

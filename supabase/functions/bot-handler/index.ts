@@ -1134,6 +1134,7 @@ Deno.serve(async (req) => {
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
+        `🧠 Les actus automatiques évitent les sujets déjà publiés depuis 14 jours, et ceux de tes /post et /postprog (même programmés)\n` +
         `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
       return new Response('ok')
     }

@@ -6,10 +6,11 @@
 //  /postprog (prog.ts) : idem, a l'heure choisie.
 // ================================================================
 import { esc, formatCall, tfetch } from '../_shared/ai.ts'
-import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
+import { db, dmOwner, type Lang, logPost, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
 import { fitsX, GIF_MAX, shrinkGif } from '../_shared/gif.ts'
 import { gifOf, hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
+import { topic, topicOf, TOPICS } from '../_shared/topics.ts'
 import { MAX as THREADS_MAX, size } from '../_shared/threads.ts'
 import { xAccount } from '../_shared/buffer.ts'
 
@@ -124,6 +125,7 @@ export async function send(token: string, r: Ready, media: string, mask: number,
     if (!sent.id) return 'Telegram a refusé la publication.'
     telegram = { name: t.name, link: t.link + sent.id }; fileId = sent.fileId
   }
+  if (r.en || r.fr) await logPost(r.en || r.fr, mask)   // les actus automatiques ne reprendront pas ce sujet
   await publishEverywhere(token, { title, telegram, fr: r[r.home], fileId, only: to })
   return ''
 }
@@ -136,20 +138,6 @@ export async function publishPost(token: string, text: string, media: string, ma
 // -- Choix des reseaux et du sujet Telegram ---------------------
 //  Tout tient dans un nombre, garde dans les boutons (pr:<id>:<choix>) :
 //  un bit par nom de PLACES, puis le rang du sujet Telegram a partir du bit 8.
-const COOP = 'https://t.me/LeCoqFrancis/'
-interface Topic { name: string; threadId: number; link: string; chatId?: number; home?: Lang }
-const TOPICS: Topic[] = [
-  { name: '💬 General', threadId: 0, link: COOP + '1/' },
-  { name: '🇫🇷 French Coop', threadId: 2290, link: COOP + '2290/', home: 'fr' },
-  { name: '🌍 World Roost', threadId: 1489, link: COOP + '1489/' },
-  { name: '💲 Crypto Coop', threadId: 1490, link: COOP + '1490/' },
-  { name: '🔥 Hot Wings', threadId: 1488, link: COOP + '1488/' },
-  { name: '🏁 Formula 1', threadId: 1631, link: COOP + '1631/' },
-  { name: '🏆 MotoGP', threadId: 2259, link: COOP + '2259/' },
-  { name: '🔞 Golden Rooster', threadId: 0, chatId: -1003962771717, link: 'https://t.me/c/3962771717/' },
-]
-const topicOf = (mask: number) => mask >> 8
-const topic = (mask: number) => TOPICS[topicOf(mask)] || TOPICS[0]
 const chosen = (mask: number) => PLACES.filter((_, i) => mask & 1 << i)
 export const placesText = (mask: number) => chosen(mask).map((n) => n === 'Telegram' ? 'Telegram ' + topic(mask).name : n).join(', ')
 
