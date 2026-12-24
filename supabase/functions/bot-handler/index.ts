@@ -28,7 +28,7 @@ import { account, connect } from '../_shared/threads.ts'
 import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, maxText, publishPost, readMedia } from './post.ts'
-import { askXp, xpButton } from './xp.ts'
+import { checkXp } from './xp.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
 import { postSetup, refreshSetups, setupOf } from './setups.ts'
@@ -580,9 +580,9 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── /xp (OWNER) : xp:1 (X payant) | xp:0 (X gratuit) ──
-      if (/^xp:[01]$/.test(cb.data)) {
-        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(xpButton(cbToken, cb.data, cb.message).catch((e) => console.error('xp:', String(e))))
+      // ── /xp (OWNER) : « Revérifier » (xp:0 et xp:1 : boutons d'un ancien message) ──
+      if (/^xp(:[01])?$/.test(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(checkXp(cbToken, cb.message.message_id).catch((e) => console.error('xp:', String(e))))
         return new Response('ok')
       }
 
@@ -1098,7 +1098,7 @@ Deno.serve(async (req) => {
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
         `/buystars · /cashback — Stars & cashback\n/en · /fr — langue · /play · /skip — jeux\n\n` +
-        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/xp — X payant (posts entiers) ou gratuit (280 caractères)\n/instagram — Relier le compte Instagram (direct ou Buffer)\n/tiktok — Relier le compte TikTok (Buffer)\n/youtube — Relier la chaîne YouTube (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
+        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/xp — Vérifier si ton X est payant (posts entiers) ou gratuit (280 caractères), sans attendre le contrôle du soir\n/instagram — Relier le compte Instagram (direct ou Buffer)\n/tiktok — Relier le compte TikTok (Buffer)\n/youtube — Relier la chaîne YouTube (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
       return new Response('ok')
     }
 
@@ -1125,7 +1125,7 @@ Deno.serve(async (req) => {
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post et /postprog tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (/xp). Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
+        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post et /postprog tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou par /xp). Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1302,9 +1302,9 @@ Deno.serve(async (req) => {
         : '❌ Facebook refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
-    // /xp (OWNER, prive) : X payant ou gratuit.
+    // /xp (OWNER, prive) : relit l'abonnement X chez Buffer.
     if (text === '/xp') {
-      if (userId === OWNER_ID && msg.chat?.type === 'private') await askXp(token)
+      if (userId === OWNER_ID && msg.chat?.type === 'private') await checkXp(token)
       return new Response('ok')
     }
     // /buffer (OWNER, prive) : relie le compte X par Buffer (memes precautions).
@@ -1319,7 +1319,7 @@ Deno.serve(async (req) => {
       await deleteMessage(token, chatId, messageId)
       const r = await connectBuffer(key)
       await sendMessage(token, chatId, r.name
-        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin (X payant : /xp).${r.ig ? `\n\n📸 Instagram relié aussi : <b>${esc(r.ig)}</b> (photos et vidéos).` : ''}${r.tt ? `\n\n🎵 TikTok relié aussi : <b>${esc(r.tt)}</b> (vidéos de /post et /postprog).` : ''}`
+        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin (X gratuit), ou entières (X payant).${r.ig ? `\n\n📸 Instagram relié aussi : <b>${esc(r.ig)}</b> (photos et vidéos).` : ''}${r.tt ? `\n\n🎵 TikTok relié aussi : <b>${esc(r.tt)}</b> (vidéos de /post et /postprog).` : ''}`
         : '❌ Buffer refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
