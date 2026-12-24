@@ -4,7 +4,7 @@
 //  POST (x-cron-secret) { text?, fileId?, asked?, report? } : publie le texte,
 //       avec la photo deja envoyee sur Telegram si fileId est donne.
 //       { text, dryRun: true } : rend le texte et le lien photo, sans publier.
-//  GET  photo.jpg|video.mp4 ?f&t&s : media relu chez Telegram, pour Meta et Buffer.
+//  GET  photo.jpg|video.mp4|animation.gif ?f&t&s : media relu chez Telegram, pour Meta et Buffer.
 //       fit=1 : photo mise aux proportions d'Instagram.
 //       Lien signe, valable 1 h ; le token du bot n'apparait jamais.
 // ================================================================
@@ -15,7 +15,7 @@ import { deliver, photoLink, sign } from '../_shared/social.ts'
 import { publish, threadsText } from '../_shared/threads.ts'
 
 async function media(req: Request, token: string): Promise<Response> {
-  const url = new URL(req.url), video = url.pathname.endsWith('.mp4'), range = req.headers.get('range')
+  const url = new URL(req.url), gif = url.pathname.endsWith('.gif'), video = gif || url.pathname.endsWith('.mp4'), range = req.headers.get('range')
   const f = url.searchParams.get('f') || '', t = url.searchParams.get('t') || ''
   if (!f || !(Number(t) > Date.now()) || url.searchParams.get('s') !== await sign(f + ':' + t)) return new Response('forbidden', { status: 403 })
   const file = await tg(token, 'getFile', { file_id: f })
@@ -27,8 +27,8 @@ async function media(req: Request, token: string): Promise<Response> {
       const bytes = new Uint8Array(await res.arrayBuffer())
       return new Response((url.searchParams.get('fit') ? fitInstagram(bytes) : bytes) as BodyInit, { headers: { 'Content-Type': 'image/jpeg' } })
     }
-    // Video : transmise au fil de l'eau, sans la garder en memoire.
-    const headers = new Headers({ 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes' })
+    // Video ou GIF : transmis au fil de l'eau, sans la garder en memoire.
+    const headers = new Headers({ 'Content-Type': gif ? 'image/gif' : 'video/mp4', 'Accept-Ranges': 'bytes' })
     for (const h of ['content-length', 'content-range']) if (res.headers.get(h)) headers.set(h, res.headers.get(h)!)
     if (req.method === 'HEAD') { await res.body?.cancel(); return new Response(null, { headers }) }
     return new Response(res.body, { status: res.status, headers })

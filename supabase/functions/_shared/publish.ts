@@ -63,15 +63,16 @@ export async function tg(token: string, method: string, body: Record<string, any
   }
 }
 export interface Sent { id: number; fileId: string }
-// photo.url accepte aussi "video:ID" et "animation:ID" (video ou GIF deja chez Telegram).
+// photo.url accepte aussi "video:ID" et "animation:ID" (video ou GIF deja chez Telegram),
+// rendus tels quels dans fileId, avec le "|GIF" d'origine s'il y en a un.
 // extra : champs Telegram en plus (message_thread_id, reply_markup, parse_mode).
 export async function sendPhoto(token: string, chatId: number, photo: Photo, caption: string, extra: Record<string, any> = {}): Promise<Sent> {
   if (!photo) return { id: 0, fileId: '' }
   let r: any
-  const clip = 'url' in photo ? photo.url.match(/^(video|animation):(.+)$/) : null
+  const clip = 'url' in photo ? photo.url.match(/^(video|animation):([^|]+)/) : null
   if (clip) {
     r = await tg(token, clip[1] === 'video' ? 'sendVideo' : 'sendAnimation', { chat_id: chatId, [clip[1]]: clip[2], ...(caption ? { caption } : {}), ...extra })
-    return { id: Number(r?.message_id) || 0, fileId: r ? clip[0] : '' }
+    return { id: Number(r?.message_id) || 0, fileId: r && 'url' in photo ? photo.url : '' }
   }
   if ('bytes' in photo) {
     const form = new FormData()

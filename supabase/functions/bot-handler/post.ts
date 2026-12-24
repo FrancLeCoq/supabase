@@ -8,8 +8,8 @@
 import { esc, formatCall, tfetch } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
-import { GIF_MAX, shrinkGif } from '../_shared/gif.ts'
-import { hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
+import { fitsX, GIF_MAX, shrinkGif } from '../_shared/gif.ts'
+import { gifOf, hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const MAX = 480   // choix du owner, sous la limite de Threads (500)
@@ -48,8 +48,9 @@ export function mediaOf(msg: any): { media: string; error: string } {
   if (doc || msg.video_note) return { media: '', error: '❌ Envoie-le comme une photo, une vidéo ou un GIF normal, pas en fichier ni en message vidéo rond' + (doc?.mime_type ? ' (reçu : ' + esc(doc.mime_type) + ')' : '') + '. Rien n\'a été publié.' }
   return { media: String(msg.photo?.[msg.photo.length - 1]?.file_id || ''), error: '' }
 }
+// "animation:ID|GIF" garde le .gif d'origine pour X.
 // Idem, en acceptant un GIF ou un MP4 arrive en fichier : renvoye a Telegram comme animation
-// ou comme video. Un GIF y devient un MP4 sans son, le seul format que les reseaux savent lire.
+// ou comme video. Un GIF y devient un MP4 sans son : le format de Telegram, Threads, Instagram et Facebook.
 export async function readMedia(token: string, msg: any): Promise<{ media: string; error: string }> {
   const f = msg.animation || msg.document, mime = String(f?.mime_type || ''), named = (ext: RegExp) => ext.test(f.file_name || '')
   const mp4 = !!f && !msg.animation && (mime === 'video/mp4' || (!/^(image|video)\//.test(mime) && named(/\.mp4$/i)))
@@ -59,13 +60,14 @@ export async function readMedia(token: string, msg: any): Promise<{ media: strin
   const convert = 'Convertis-le sur ezgif.com/gif-to-mp4, enregistre la vidéo obtenue (son nom finit par .mp4), puis renvoie-la-moi ici, même en fichier.'
   if (mb > 20) return no(mp4 ? 'Vidéo trop lourde : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). Raccourcis-la ou réduis sa qualité.'
     : 'GIF trop lourd : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). ' + convert)
-  let file: Blob, lighter = ''
+  let file: Blob, lighter = '', original = ''
   try {
     const at = await tg(token, 'getFile', { file_id: f.file_id })
     if (!at?.file_path) throw new Error('getFile')
     const res = await tfetch('https://api.telegram.org/file/bot' + token + '/' + at.file_path, {}, 20000)
     if (!res.ok) throw new Error('HTTP ' + res.status)
     let bytes = new Uint8Array(await res.arrayBuffer())
+    if (!mp4 && fitsX(bytes)) original = '|' + f.file_id
     // Trop lourd pour etre anime : image reduite, vers 7 Mo. Telegram la ramene de toute facon a 320 pixels.
     if (!mp4 && bytes.length > GIF_MAX) {
       const t = Date.now(), small = shrinkGif(bytes)
@@ -81,7 +83,7 @@ export async function readMedia(token: string, msg: any): Promise<{ media: strin
   form.append('caption', mp4 ? '🎬 Aperçu de ta vidéo' : '🎞️ Aperçu de ton GIF' + lighter)
   // Un MP4 sans son peut revenir en animation : il est alors traite comme un GIF.
   const sent = await tg(token, mp4 ? 'sendVideo' : 'sendAnimation', form), clip = sent?.animation || sent?.video
-  if (clip?.mime_type === 'video/mp4') return { media: (sent.animation ? 'animation:' : 'video:') + clip.file_id, error: '' }
+  if (clip?.mime_type === 'video/mp4') return { media: sent.animation ? 'animation:' + clip.file_id + original : 'video:' + clip.file_id, error: '' }
   console.error('gif: non converti', mime, weight, f.width + 'x' + f.height, sent ? 'rendu en fichier ' + (sent.document?.mime_type || '') : 'refus')
   return no(mp4 ? 'Telegram n\'arrive pas à lire ' + what + ' (' + weight + ') comme une vidéo.'
     : 'J\'ai reçu un fichier GIF de ' + weight + ', et Telegram a refusé de l\'animer. ' + convert)
@@ -161,7 +163,7 @@ export async function choiceKeyboard(id: number, mask: number, media: string, mo
   rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }
-export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (!media ? '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.' : isGif(media) ? '\n\n🎞️ C\'est un GIF : « Tout sélectionner » laisse TikTok et YouTube de côté. Instagram le refuse s\'il dure moins de 3 secondes.' : '')
+export const WHERE = (media: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + (!media ? '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.' : isGif(media) ? '\n\n🎞️ C\'est un GIF : « Tout sélectionner » laisse TikTok et YouTube de côté. Instagram le refuse s\'il dure moins de 3 secondes.' + (gifOf(media) ? ' X recevra le vrai GIF, les autres une vidéo sans son.' : '') : '')
 export async function askPlaces(token: string, text: string, media: string): Promise<void> {
   if (tooLong(text)) { await dmOwner(token, '❌ ' + tooLong(text)); return }
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({ en: text, fr: '', html: false, thread_id: 0, photo_file_id: media || null }) }, 'return=representation')

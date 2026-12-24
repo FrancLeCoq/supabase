@@ -6,7 +6,7 @@
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'
 import { instagram, publishDirect } from './instagram.ts'
-import { isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
+import { gifOf, isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
 
 const X_MAX = 280
 export interface XAccount { token: string; id: string; org: string; name: string; ig?: { id: string; name: string }; tt?: { id: string; name: string }; yt?: { id: string; name: string } }
@@ -107,7 +107,7 @@ const out = (link: string, error: string, connected = true): Result => ({ link, 
 
 // Envoie la photo ou la video a Buffer, qui la relit par notre lien signe.
 async function upload(acc: XAccount, fileId: string, fit = false): Promise<{ assets: any[]; error: string }> {
-  const clip = isClip(fileId), name = clip ? 'video.mp4' : 'photo.jpg'
+  const clip = isClip(fileId), name = clip ? 'video.mp4' : fileId.startsWith('gif:') ? 'animation.gif' : 'photo.jpg'
   const up = await call('https://uploads.buffer.com/uploads/url', acc.token, { url: await photoLink(fileId, fit), metadata: { title: name, filename: name, organizationId: acc.org } }, { Prefer: 'wait=30' })
   const id = up.data?.id || up.data?.asset?.id || up.data?.data?.id
   return id ? { assets: [{ [clip ? 'video' : 'image']: { id } }], error: '' } : { assets: [], error: up.error || JSON.stringify(up.data).slice(0, 200) }
@@ -135,7 +135,13 @@ export async function publishX(html: string, fileId = ''): Promise<Result> {
   const p = await xPost(html, !!fileId)
   if (!p.text && html) return out('', 'version courte impossible cette fois')
   let assets: any[] = []
-  const clip = isClip(fileId)
+  const clip = isClip(fileId), gif = gifOf(fileId)
+  // X anime les vrais GIF : le fichier d'origine d'abord, la video sans son en secours.
+  if (gif) {
+    const up = await upload(acc, 'gif:' + gif), r = up.error ? null : await create(acc, acc.id, p.text, up.assets)
+    if (r && (r.lost || r.data?.createPost?.post)) return finish(r)
+    console.error('buffer: GIF refuse, envoi en video', up.error || r?.error || r?.data?.createPost?.message)
+  }
   if (p.photo) {
     const up = await upload(acc, fileId)
     if (up.error && (clip || !html)) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer (' + up.error + ')')

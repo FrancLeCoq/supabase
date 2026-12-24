@@ -9,6 +9,16 @@
 // ================================================================
 export const GIF_MAX = 9.7 * 1048576, GOAL = 7 * 1048576
 
+// X anime un GIF de 15 Mo, 1280 x 1080 pixels et 350 images au plus.
+export function fitsX(g: Uint8Array): boolean {
+  if (g.length > 15 * 1000000 || (g[6] | g[7] << 8) > 1280 || (g[8] | g[9] << 8) > 1080) return false
+  const skip = (i: number) => { while (i < g.length && g[i]) i += g[i] + 1; return i + 1 }
+  const table = (flags: number) => flags & 128 ? 3 << (flags & 7) + 1 : 0
+  let i = 13 + table(g[10]), n = 0
+  while (i < g.length && (g[i] === 0x21 || g[i] === 0x2c)) i = g[i] === 0x21 ? skip(i + 2) : (n++, skip(i + 11 + table(g[i + 9])))
+  return n > 0 && n <= 350
+}
+
 // limit : poids a ne pas depasser. Estime sur le debut du GIF ; s'il part trop lourd, on recommence plus petit.
 export function shrinkGif(src: Uint8Array, scale = Math.sqrt(GOAL / src.length), maxMs = 1100, limit = GIF_MAX): Uint8Array | null {
   const start = Date.now(), W = src[6] | src[7] << 8, H = src[8] | src[9] << 8
