@@ -246,7 +246,7 @@ export function buildNews(p: NewsItem): string {
   return ['🚨 ' + esc(p.head), esc(p.summary)].filter((x) => x && x !== '🚨 ').join(NL + NL)
 }
 // Chiffres d'un texte, sans separateurs : "49,000" et "49 000" -> 49000, "7.2" et "7,2" -> 72.
-const digits = (s: string) => (s.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/[.,]/g, ''))
+export const digits = (s: string) => (s.replace(/(\d)[\s\u00a0\u202f](?=\d{3}(?!\d))/g, '$1').match(/\d+(?:[.,]\d+)*/g) || []).map((n) => n.replace(/[.,]/g, ''))
 // Traduction FIDELE de l'actu : on ne la reecrit pas, sinon le francais resume un
 // resume. Un oubli visible (chiffre absent, texte trop court) redonne un essai.
 export async function translateNews(en: NewsItem): Promise<NewsItem | null> {

@@ -25,14 +25,15 @@ export async function db(path: string, init: RequestInit = {}, prefer = 'return=
 }
 const today = () => new Date().toISOString().slice(0, 10)
 
-export interface Topic { slot: string; summary: string; image_url: string | null; image_credit?: string | null }
+export interface Topic { slot: string; summary: string; image_url: string | null; image_credit?: string | null; created_at: string }
 // slotFilter = filtre PostgREST ("like.wr_*", "in.(a,b)"...). Sans hours : jour en cours.
 export async function recentTopics(slotFilter: string, hours?: number): Promise<Topic[]> {
   const since = hours ? 'created_at=gte.' + encodeURIComponent(new Date(Date.now() - hours * 3600000).toISOString()) : 'day=eq.' + today()
-  const res = await db('daily_news_log?' + since + '&slot=' + slotFilter + '&select=slot,summary,image_url,image_credit&order=created_at')
+  const res = await db('daily_news_log?' + since + '&slot=' + slotFilter + '&select=slot,summary,image_url,image_credit,created_at&order=created_at')
   const rows = res ? await res.json() : []
   return (Array.isArray(rows) ? rows : []).filter((r: any) => r && r.summary)
 }
+export const REFUSED = 'refused'   // slot d'un brouillon annule par le owner : pas repropose pendant 48 h
 export async function logTopic(slot: string, summary: string, imageUrl = '', credit = ''): Promise<void> {
   await db('daily_news_log', { method: 'POST', body: JSON.stringify({ day: today(), slot, summary: summary.slice(0, 600), image_url: imageUrl || null, image_credit: credit || null }) })
 }
@@ -122,7 +123,9 @@ export interface Draft {
   html?: boolean; home?: Lang; pin?: boolean
   logSlot?: string; logText?: string      // journal anti-doublon, ecrit a la publication
   visual?: boolean                        // image generee (classement) : fait partie du message
-  xText?: string; label: string
+  label: string
+  note?: string                           // remarque pour le owner, dans l'apercu seulement
+  xPost?: boolean                         // post X (/x) : le francais d'abord, bouton « X seulement »
   textOnly?: boolean                      // message sans photo par nature (/x)
   everywhere?: boolean                    // publie aussi sur Threads, X et Facebook
   banner?: boolean                        // affiche : sur Telegram seulement, les reseaux recoivent le texte
@@ -141,11 +144,13 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const all = d.everywhere ? 'a' : '', where = d.everywhere ? ' partout' : ''   // pd:aimg / pd:atxt = tous les canaux
   if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + (d.banner && all ? 'b' : all) + 'img:' + id }])
   if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '🌐 Publier' + where : '📝 Publier' + where + ' sans image', callback_data: 'pd:' + all + 'txt:' + id }])
-  kb.push(xRow(d.xText || stripTags(noCredit(d.en))))
+  if (d.xPost) kb.unshift([{ text: '🚀 Publier sur X seulement', callback_data: 'pd:x:' + id }])
+  kb.push(xRow(stripTags(noCredit(d.xPost ? d.fr : d.en))))
   kb.push([{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const note = (!d.visual && !d.textOnly && !sent.fileId) ? '\n\n<i>Pas de photo d\'article exploitable cette fois.</i>' : ''
+  const note = (!d.visual && !d.textOnly && !sent.fileId ? '\n\n<i>Pas de photo d\'article exploitable cette fois.</i>' : '') + (d.note ? '\n\n<i>' + d.note.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</i>' : '')
+  const body = d.xPost ? plain(d.fr) + (d.en ? '\n\n———\n\n🇬🇧 Version pour Telegram :\n' + plain(d.en) : '') : '🇬🇧 ' + plain(d.en) + '\n\n———\n\n🇫🇷 ' + plain(d.fr)
   const ok = await tg(token, 'sendMessage', { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true,
-    text: '<b>Aperçu — ' + d.label + '</b>\n\n🇬🇧 ' + plain(d.en) + '\n\n———\n\n🇫🇷 ' + plain(d.fr) + note, reply_markup: { inline_keyboard: kb } })
+    text: '<b>Aperçu — ' + d.label + '</b>\n\n' + body + note, reply_markup: { inline_keyboard: kb } })
   return !!ok
 }

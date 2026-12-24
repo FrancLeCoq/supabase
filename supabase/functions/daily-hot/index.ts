@@ -12,7 +12,7 @@
 //  Selection + redaction par gemini-3.5-flash-lite (repli 3.1). Parsing SANS regex.
 //
 //  3 creneaux/jour (pg_cron, corps {"slot":"hot-morning|hot-midday|hot-evening"}).
-//  Anti-doublon GLISSANT sur 72h, TOUTES sources confondues (filtre
+//  Anti-doublon GLISSANT sur 14 jours, TOUTES sources confondues (filtre
 //  deterministe sur le TITRE source, pas le message reformule),
 //  AVEC la photo de l'article. Ton taquin mais SOBRE (rien d'explicite).
 //
@@ -131,7 +131,7 @@ const SOURCES: Record<'xbiz' | 'adultfyi', HotSource> = {
   xbiz: {
     name: 'XBIZ',
     feed: 'https://www.xbiz.com/rss/news/movies-stars.xml',
-    windowH: 24,     // 24h : actu plus riche (l'anti-doublon 72h evite les repets)
+    windowH: 24,     // 24h : actu plus riche (l'anti-doublon 14 jours evite les repets)
     imageOf: (it) => clean(between(it, '<image>', '</image>')),
   },
   adultfyi: {
@@ -178,8 +178,8 @@ async function fetchHotItems(src: HotSource): Promise<{ items: HotItem[]; reason
   } catch (e) { return { items: [], reason: 'exception RSS: ' + String(e) } }
 }
 
-// -- Anti-doublon (slot hot) : fenetre GLISSANTE 72h, sur le TITRE source ----
-async function fetchRecentHot(hours = 72): Promise<string[]> {
+// -- Anti-doublon (slot hot) : fenetre GLISSANTE de 14 jours, sur le TITRE source ----
+async function fetchRecentHot(hours = 336): Promise<string[]> {
   const url = Deno.env.get('SUPABASE_URL')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
   if (!url || !key) return []
@@ -193,7 +193,7 @@ async function fetchRecentHot(hours = 72): Promise<string[]> {
   } catch { return [] }
 }
 // On journalise le TITRE de l'article XBIZ retenu (pas le message reformule) :
-// c'est ce titre qui sert de cle d'unicite sur 72h.
+// c'est ce titre qui sert de cle d'unicite sur 14 jours.
 async function logDailyTopic(summary: string): Promise<void> {
   const url = Deno.env.get('SUPABASE_URL')
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
@@ -235,9 +235,9 @@ function splitAccroche(s: string): string {
 async function generateHot(src: HotSource): Promise<{ ok: boolean; text: string; image: string; title: string; reason: string }> {
   const { items: allItems, reason } = await fetchHotItems(src)
   if (allItems.length === 0) return { ok: false, text: '', image: '', title: '', reason: '[' + src.name + '] ' + reason }
-  const covered = await fetchRecentHot(72)   // anti-doublon 72h glissantes
+  const covered = await fetchRecentHot()   // anti-doublon 14 jours glissantes
   // Filtre DETERMINISTE : on retire les articles dont le titre a deja ete
-  // publie sur 72h (comparaison insensible a la casse/espaces). Garde-fou
+  // publie sur 14 jours (comparaison insensible a la casse/espaces). Garde-fou
   // solide, sans dependre du jugement de l'IA. Si tout est deja couvert
   // (rare), on retombe sur la liste complete pour ne pas rester muet.
   const norm = (s: string) => collapseWs(s).toLowerCase()
@@ -245,7 +245,7 @@ async function generateHot(src: HotSource): Promise<{ ok: boolean; text: string;
   const fresh = allItems.filter((it) => !coveredSet.has(norm(it.title)))
   const items = fresh.length ? fresh : allItems
   const dedup = covered.length
-    ? NL + "ALREADY COVERED in the last 72h (below). Pick a genuinely DIFFERENT story: a DIFFERENT performer/studio/subject, NOT the same news from another angle or a follow-up on these." + NL + covered.map((s) => '- ' + s).join(NL) + NL
+    ? NL + "ALREADY COVERED in the last 14 days (below). Pick a genuinely DIFFERENT story: a DIFFERENT performer/studio/subject, NOT the same news from another angle or a follow-up on these." + NL + covered.map((s) => '- ' + s).join(NL) + NL
     : ''
   const list = items.map((it, i) => (i + 1) + '. ' + it.title + (it.descr ? ' - ' + it.descr : '')).join(NL)
   const prompt = [
@@ -389,7 +389,7 @@ Deno.serve(async (req: Request) => {
       const frRaw = await translateToFrench(en)
       const fr = translationLooksValid(en, frRaw) ? frRaw : en   // repli cohérent (EN)
       await postI18n(botToken, GR_CHAT_ID, GR_THREAD_HOT, img, 'en', en, fr)
-      await logDailyTopic(result.title || en)   // titre source = cle d'unicite 72h
+      await logDailyTopic(result.title || en)   // titre source = cle d'unicite 14 jours
       await markSent(slot)
       console.log('daily-hot poste (prive):', result.text.slice(0, 80))
     } catch (e) { console.error('daily-hot bg exception:', String(e)) }

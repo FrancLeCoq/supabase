@@ -2,34 +2,30 @@
 //  news.ts — actu F1 / MotoGP.
 //    * /F1news et /GPnews : brouillon envoye au owner pour validation
 //    * 18h55 (cron)       : la plus forte des deux, publiee directement
-//  Les deux partagent le meme historique (daily_news_log) : une actu
-//  publiee ces 72 dernieres heures n'est jamais reprise.
+//  Les deux partagent la meme memoire (daily_news_log) : une actu
+//  publiee ces 14 derniers jours n'est jamais reprise.
 // ================================================================
 import type { Picture } from '../_shared/article-image.ts'
-import { type Carry, closeJob, findStory, type Job, type Next, readCarry, relay } from '../_shared/news.ts'
-import { logTopic, markSent, postI18n, recentTopics, sendDraft } from '../_shared/publish.ts'
+import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay } from '../_shared/news.ts'
+import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 export const newsSlot = (isF1: boolean) => isF1 ? 'racing_f1_news' : 'racing_gp_news'
 export const racingThread = (isF1: boolean) => isF1 ? 1631 : 2259
-const DEDUP_HOURS = 72
 
-function prompt(sport: 'F1' | 'MotoGP' | 'any', covered: string[]): string {
+function prompt(sport: 'F1' | 'MotoGP' | 'any'): string {
   const name = sport === 'F1' ? 'Formula 1' : sport === 'MotoGP' ? 'MotoGP' : 'motorsport (Formula 1 OR MotoGP only)'
   return [
     'Use Google Search. Report ONLY verified facts, in English, as raw notes (no styling).',
     'Find the SINGLE freshest and MOST IMPACTFUL ' + name + ' story from the LAST 48 HOURS (transfer, contract, team news, regulation, controversy, injury, result).',
     ...(sport === 'any' ? ['Compare the current news of BOTH championships and keep only the stronger story. The FIRST line must be exactly "SPORT: F1" or "SPORT: MotoGP".'] : []),
     'Give 3 to 6 short factual lines: who, what, when, key numbers, why it matters, and the media source.',
-    ...(covered.length ? ['ALREADY PUBLISHED — these stories are forbidden, even from another angle. Pick a DIFFERENT one:', ...covered.map((c) => '- ' + c)] : []),
     'If you find nothing real, reply exactly: NONE',
   ].join(NL)
 }
 export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean }
 export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null), job?: Job): Promise<RacingNews> {
-  const slots = sport === 'any' ? 'in.(racing_f1_news,racing_gp_news)' : 'eq.' + newsSlot(sport === 'F1')
-  const covered = (await recentTopics(slots, DEDUP_HOURS)).map((t) => t.summary)
-  const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered, prompt: (c) => prompt(sport, c),
+  const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered: await published('racing'), prompt: prompt(sport),
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
   // 18h55 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')

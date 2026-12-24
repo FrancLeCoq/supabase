@@ -18,7 +18,7 @@ import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CASHBACK_DEEPLINK, CHICKEN_COOP_U
 import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, EN_TOPIC, FR_TOPIC, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
-import { logTopic, postI18n, tg } from '../_shared/publish.ts'
+import { logTopic, postI18n, REFUSED, tg } from '../_shared/publish.ts'
 import { esc } from '../_shared/ai.ts'
 import { connectBuffer, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
@@ -34,6 +34,26 @@ import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang
 
 // Suite de chaque commande, selon l'action gardee dans admin_pending.
 const POST_KINDS: Record<string, (token: string, text: string, media: string) => Promise<unknown>> = { post: askPlaces, postp: askProg }
+
+// -- Actus et posts X a la demande (/f1 ... /x), deux modes : mon sujet ou automatique.
+interface BnMeta { cat: string; emoji: string; label: string }
+const BN_META: Record<string, BnMeta> = {
+  '/f1':         { cat: 'f1',         emoji: '🏎️', label: 'F1' },
+  '/motogp':     { cat: 'motogp',     emoji: '🏍️', label: 'MotoGP' },
+  '/worldroost': { cat: 'worldroost', emoji: '🌍', label: 'World Roost' },
+  '/frenchcoop': { cat: 'frenchcoop', emoji: '🇫🇷', label: 'French Coop' },
+  '/crypto':     { cat: 'crypto',     emoji: '⚡', label: 'Crypto' },
+  '/x':          { cat: 'x',          emoji: '📤', label: 'Post X' },
+}
+const bnTitle = (m: BnMeta) => m.emoji + ' <b>' + (m.cat === 'x' ? '' : 'Breaking news ') + m.label + '</b>'
+const bnWait = (m: BnMeta) => m.cat === 'x' ? '⏳ je rédige ton post et je te montre l\'aperçu…' : '⏳ je rédige et je te montre l\'aperçu EN+FR…'
+const bnAuto = (m: BnMeta) => m.cat === 'x' ? '⏳ je pars de la plus grosse tendance du moment en France, aperçu dans une minute ou deux…' : '⏳ je cherche la plus grosse actu des 12 dernières heures, aperçu dans une minute ou deux…'
+// Lance une fonction du projet sans attendre sa reponse.
+function runFn(fn: string, body: Record<string, unknown>): void {
+  ;(globalThis as any).EdgeRuntime?.waitUntil?.(fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/' + fn, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': Deno.env.get('CRON_SECRET') || '' }, body: JSON.stringify(body),
+  }).then(async (r) => { await r.body?.cancel(); if (!r.ok) console.error(fn, 'HTTP', r.status) }).catch((e) => console.error(fn, String(e))))
+}
 
 // ══════════════════════════════════════════════════════════════
 //  SPICY (18+) — accès GRATUIT au groupe privé « Golden Rooster »
@@ -616,7 +636,7 @@ Deno.serve(async (req) => {
         if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
         const [action, rawId, rawMask] = cb.data.split(':'), id = Number(rawId), mask = Number(rawMask) || 0
         const keyboard = (reply_markup: any) => tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup })
-        const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés chaque soir à 23h30). Relance /post.')
+        const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés le dimanche soir). Relance /post.')
         if (action === 'pr') {
           const { data: d } = await cbSupa.from('publish_drafts').select('photo_file_id').eq('id', id).is('claimed_at', null).maybeSingle()
           if (d) await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || ''))
@@ -646,17 +666,47 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── /f1 /motogp /worldroost /frenchcoop /crypto /x : bn:man:<cat> (mon sujet) | bn:auto:<cat> (automatique) ; /trend : tr:rank | tr:post (OWNER) ──
+      if (/^(bn:(man|auto)|tr):/.test(cb.data)) {
+        if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
+        const [group, mode, name] = cb.data.split(':'), meta = Object.values(BN_META).find((m) => m.cat === name)
+        // Les boutons laissent place au choix fait : un double-clic ne lance rien deux fois.
+        const said = (text: string) => tg(cbToken, 'editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, parse_mode: 'HTML', text })
+        if (group === 'tr') {
+          if (await said(mode === 'post' ? '🔥 <b>Le post à ne pas louper</b> — ⏳ je lis la presse française, une minute environ…' : '📈 <b>Classement France</b> — ⏳ un instant…')) runFn('trends', { kind: mode })
+          return new Response('ok')
+        }
+        if (!meta) return new Response('ok')
+        if (mode === 'auto') {
+          // Depuis /trend, le classement reste affiche : seul le bouton disparait.
+          const rank = String(cb.message.text || '').startsWith('📈')
+          const ok = rank ? await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } }) : await said(bnTitle(meta) + ' — ' + bnAuto(meta))
+          if (rank && ok) await sendMessage(cbToken, cbUser.id, bnTitle(meta) + ' — ' + bnAuto(meta))
+          if (ok) runFn('breaking-news', { category: meta.cat, auto: true })
+          return new Response('ok')
+        }
+        await cbSupa.from('admin_pending').upsert({ owner_id: OWNER_ID, action: 'breaking:' + meta.cat, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+        await said(bnTitle(meta) + ' — quel sujet ?\n' + (meta.cat === 'x' ? 'Écris-le ici, je rédige le post : une accroche, puis le sujet développé, en 280 caractères maximum.' : 'Réponds avec le sujet. Si c\'est un potin (X/Twitter…), ajoute la source, je le mettrai en forme comme rumeur.'))
+        return new Response('ok')
+      }
+
       // ── Brouillons d'actu : publier avec / sans image, ou annuler (OWNER) ──
-      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:bimg:<id> (idem, affiche sur Telegram seulement) | pd:no:<id>  (table publish_drafts)
+      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:bimg:<id> (idem, affiche sur Telegram seulement) | pd:x:<id> (X seulement) | pd:no:<id>  (table publish_drafts)
       if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
         const [, action, draftId] = cb.data.split(':')
         // Reservation atomique : un double-clic ne publie jamais deux fois.
         const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
-        if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés chaque soir à 23h30).'); return new Response('ok') }
+        if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés le dimanche soir).'); return new Response('ok') }
         let nets = false
-        if (action !== 'no') {
+        if (action === 'x') {
+          nets = true
+          if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
+          await publishEverywhere(cbToken, { title: 'Post X', telegram: null, fr: d.fr, fileId: '', only: ['X'] })
+        } else if (action === 'no') {
+          if (d.log_text) await logTopic(REFUSED, d.log_text)   // l'automatique ne le repropose pas
+        } else {
           const { id, fileId } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
             photo: !action.endsWith('txt') && d.photo_file_id ? { url: d.photo_file_id } : null })
           if (!id) {
@@ -671,7 +721,7 @@ Deno.serve(async (req) => {
           if (/^[ab]/.test(action) || action === 'thr') {
             nets = true
             const link = 'https://t.me/LeCoqFrancis/' + (d.thread_id || 1) + '/' + id
-            await publishEverywhere(cbToken, { title: 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId: action === 'bimg' ? '' : fileId })
+            await publishEverywhere(cbToken, { title: d.log_slot === 'x_post' ? 'Post X' : 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId: action === 'bimg' ? '' : fileId })
           }
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
@@ -1022,46 +1072,27 @@ Deno.serve(async (req) => {
     }
 
     // ══════════════════════════════════════════════════════════
-    //  BREAKING NEWS perso (OWNER) — /f1 /motogp /worldroost /crypto + /x
-    //  Le bot demande un SUJET, l'IA rédige (grounded) et envoie un APERÇU au
-    //  owner → délègue à « breaking-news ».
-    //   • /f1 /motogp /worldroost /frenchcoop /crypto : aperçu EN+FR avec boutons
-    //     publier avec image / sans image / annuler (callbacks pd:*).
-    //   • /x : un post prêt pour X + bouton « 📤 Publier sur X » (pas de post groupe).
-    //  On peut aussi coller le sujet directement : « /f1 Toto Wolff en vacances… ».
+    //  BREAKING NEWS perso (OWNER) — /f1 /motogp /worldroost /frenchcoop /crypto + /x
+    //  Deux boutons : « Mon sujet » (le bot le demande) ou « Automatique » (la plus
+    //  grosse actu des 12 dernières heures ; pour /x, la plus grosse tendance en France).
+    //  Aperçu envoyé au owner par « breaking-news », avec les boutons pd:*.
+    //  Le sujet peut aussi suivre la commande : « /f1 Toto Wolff en vacances… ».
+    //  /trend (OWNER) — tendances X en France, ou le post à ne pas louper (« trends »).
     // ══════════════════════════════════════════════════════════
     {
-      const BN_META: Record<string, { cat: string; emoji: string; label: string }> = {
-        '/f1':         { cat: 'f1',         emoji: '🏎️', label: 'F1' },
-        '/motogp':     { cat: 'motogp',     emoji: '🏍️', label: 'MotoGP' },
-        '/worldroost': { cat: 'worldroost', emoji: '🌍', label: 'World Roost' },
-        '/frenchcoop': { cat: 'frenchcoop', emoji: '🇫🇷', label: 'French Coop' },
-        '/crypto':     { cat: 'crypto',     emoji: '⚡', label: 'Crypto' },
-        '/x':          { cat: 'x',          emoji: '📤', label: 'X (annonce à publier)' },
-      }
-      const firstTok = text.split(/\s+/)[0]
-      const meta = BN_META[firstTok]
-      if (meta) {
+      const firstTok = text.split(/\s+/)[0], meta = BN_META[firstTok]
+      if (meta || firstTok === '/trend' || firstTok === '/trends') {
         if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement
+        try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
         const inline = rawText.slice(firstTok.length).trim()   // sujet éventuel collé après la commande
-        if (inline) {
-          try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
-          const cronSecret = Deno.env.get('CRON_SECRET') || ''
-          const trigger = fetch('https://mubqtnqulpyehkgubhnh.supabase.co/functions/v1/breaking-news', {
-            method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-            body: JSON.stringify({ category: meta.cat, subject: inline, owner: Number(userId) }),
-          }).catch((e) => console.error('breaking trigger:', String(e)))
-          ;(globalThis as any).EdgeRuntime?.waitUntil?.(trigger)
-          await sendMessage(token, chatId, meta.cat === 'x'
-            ? `📤 <b>Annonce X</b> — ⏳ je rédige ton post prêt à publier…`
-            : `${meta.emoji} <b>Breaking news ${meta.label}</b> — ⏳ je rédige et je te montre l'aperçu EN+FR…`)
-        } else {
-          await supabase.from('admin_pending')
-            .upsert({ owner_id: userId, action: 'breaking:' + meta.cat, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-          await sendMessage(token, chatId, meta.cat === 'x'
-            ? `📤 <b>Annonce X</b> — quelle nouveauté veux-tu annoncer ?\nRéponds avec le sujet, je te rédige un post prêt à publier sur X (avec le bouton « Publier sur X »).`
-            : `${meta.emoji} <b>Breaking news ${meta.label}</b> — quel sujet ?\nRéponds avec le sujet. Si c'est un potin (X/Twitter…), ajoute la source, je le mettrai en forme comme rumeur.`)
-        }
+        if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X en France</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }]] } })
+        else if (inline) {
+          runFn('breaking-news', { category: meta.cat, subject: inline })
+          await sendMessage(token, chatId, bnTitle(meta) + ' — ' + bnWait(meta))
+        } else await sendMessage(token, chatId, bnTitle(meta) + ' — comment on fait ?\n\n' + (meta.cat === 'x'
+          ? '📈 <b>Tendance du moment</b> : je pars de ce qui fait le plus parler en France.\n✍️ <b>Mon sujet</b> : tu l\'écris, je rédige.'
+          : '🤖 <b>Actu automatique</b> : la plus grosse actu des 12 dernières heures, jamais déjà publiée.\n✍️ <b>Mon sujet</b> : tu me dis de quoi parler.'),
+          { reply_markup: { inline_keyboard: [[{ text: meta.cat === 'x' ? '📈 Tendance du moment' : '🤖 Actu automatique', callback_data: 'bn:auto:' + meta.cat }, { text: '✍️ Mon sujet', callback_data: 'bn:man:' + meta.cat }]] } })
         return new Response('ok')
       }
     }
@@ -1088,7 +1119,8 @@ Deno.serve(async (req) => {
         `<i>(classements et calendriers en image)</i>\n\n` +
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
-        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Annonce $FRANC\n` +
+        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X de 280 caractères maximum\n` +
+        `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n` +
         `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
@@ -1126,7 +1158,7 @@ Deno.serve(async (req) => {
         `16h10 — 🌍 World Roost · Tech\n` +
         `17h05 — 🚀 Cocorico Pump\n` +
         `18h00 — 🌍 World Roost · Soir\n` +
-        `18h55 — 🏁 Actu F1 ou MotoGP (sans redite sur 72h)\n` +
+        `18h55 — 🏁 Actu F1 ou MotoGP (sans redite sur 14 jours)\n` +
         `19h50 — 🌆 Crypto Evening\n` +
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
@@ -1140,7 +1172,7 @@ Deno.serve(async (req) => {
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `23h30 — 🧹 Grand nettoyage (mémoire, brouillons, journaux)`)
+        `Dimanche 23h30 — 🧹 Grand nettoyage de la semaine (brouillons, conversations, journaux, actus de plus de 30 jours)`)
       return new Response('ok')
     }
 
@@ -1153,7 +1185,7 @@ Deno.serve(async (req) => {
         `Gemini 2.5 Flash-Lite <i>(20/jour, puis ignoré jusqu'à 9h)</i>\n` +
         `Gemini Robotics ER 2\nGemini Live 1 <i>(20/jour)</i>\n` +
         `Gemma 4 26B et 31B <i>(en alternance, jusqu'à 5 min)</i>\n\n` +
-        `<b>2️⃣ Actus à la demande</b>\nMême liste, en commençant par Robotics ER 2\n\n` +
+        `<b>2️⃣ Actus à la demande</b>\nMême liste, en commençant par Robotics ER 2. Tendances X : trends24.in, sans IA\n\n` +
         `<b>3️⃣ Gemini 3.5 Flash-Lite</b> — rédactions, choix des photos & réponses du bot\n` +
         `<i>(repli automatique sur 3.1 Flash-Lite)</i>`)
       return new Response('ok')
@@ -1389,15 +1421,10 @@ Deno.serve(async (req) => {
       }
       // Sujet d'une breaking news perso (/f1 /motogp /worldroost /crypto).
       if (pend?.action && String(pend.action).startsWith('breaking:')) {
-        const category = String(pend.action).split(':')[1]
+        const category = String(pend.action).split(':')[1], meta = Object.values(BN_META).find((m) => m.cat === category)
         try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
-        const cronSecret = Deno.env.get('CRON_SECRET') || ''
-        const trigger = fetch('https://mubqtnqulpyehkgubhnh.supabase.co/functions/v1/breaking-news', {
-          method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },
-          body: JSON.stringify({ category, subject: rawText.trim(), owner: Number(userId) }),
-        }).catch((e) => console.error('breaking trigger:', String(e)))
-        ;(globalThis as any).EdgeRuntime?.waitUntil?.(trigger)
-        await sendMessage(token, chatId, `⏳ Je rédige la breaking news et je te montre l'aperçu EN+FR…`)
+        runFn('breaking-news', { category, subject: rawText.trim() })
+        await sendMessage(token, chatId, meta ? bnTitle(meta) + ' — ' + bnWait(meta) : '⏳ Je rédige…')
         return new Response('ok')
       }
       if (pend?.action && String(pend.action).startsWith('stopuser:')) {

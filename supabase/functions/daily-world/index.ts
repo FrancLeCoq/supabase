@@ -15,9 +15,9 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { buildNews } from '../_shared/ai.ts'
-import { type Carry, closeJob, findStory, type Next, readCarry, relay } from '../_shared/news.ts'
+import { type Carry, closeJob, findStory, type Next, published, readCarry, relay } from '../_shared/news.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
-import { logTopic, markSent, type Photo, postI18n, recentTopics, sendDraft, withCredit } from '../_shared/publish.ts'
+import { logTopic, markSent, type Photo, postI18n, sendDraft, withCredit } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
 
 const NL = String.fromCharCode(10)
@@ -44,7 +44,7 @@ const SLOTS: Record<string, { job: string; directive: string }> = {
   },
   wr_evening: {
     job: 'world-evening',
-    directive: "Recherche l'actualité INTERNATIONALE la plus FRAÎCHE de cette FIN DE JOURNÉE (dernières 6 à 8 heures) : le développement marquant le plus récent, à fort impact mondial. Prends la meilleure actu du moment, même si le sujet est lié à un événement plus large déjà connu (donne l'angle le plus récent).",
+    directive: "Recherche l'actualité INTERNATIONALE la plus FRAÎCHE de cette FIN DE JOURNÉE (dernières 6 à 8 heures) : le fait marquant le plus récent, à fort impact mondial.",
   },
   fr_morning: {
     job: 'fr-morning',
@@ -61,14 +61,10 @@ const SLOTS: Record<string, { job: string; directive: string }> = {
 }
 
 // == RUBRIQUES (wr_morning..wr_evening) ========================
-function searchPromptWorld(directive: string, covered: string[]): string {
-  const dedup = covered.length
-    ? NL + "DEJA COUVERT SUR LES 36 DERNIERES HEURES (ci-dessous). Prefere FORTEMENT un SUJET VRAIMENT DIFFERENT (autre evenement/pays/dossier, pas le meme sous un autre angle). Tu ne peux revenir sur l'un de ces sujets QUE s'il y a un developpement SIGNIFICATIF et VRAIMENT NOUVEAU depuis. Sinon, ne le repete pas." + NL + covered.map((s) => '- ' + s).join(NL) + NL
-    : ''
+function searchPromptWorld(directive: string): string {
   return [
     "Tu es un chercheur d'actualité pour une chaîne Telegram grand public FRANCOPHONE.",
     directive,
-    dedup,
     "Rapporte les FAITS VÉRIFIÉS trouvés : quoi, où, qui, chiffres/dates clés, pourquoi c'est important, et le média source. 3 à 6 lignes factuelles courtes, sans mise en forme.",
     'Si tu ne trouves vraiment aucune actu réelle, réponds exactement : NONE',
   ].join(NL)
@@ -78,10 +74,7 @@ interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: st
 const fail = (reason: string, trace: string[] = []): Post => ({ ok: false, en: '', fr: '', photo: null, imageUrl: '', logText: '', reason, trace })
 
 async function generateNews(slot: string, carry: Carry, dry: boolean): Promise<Post> {
-  // Anti-doublon : 36 h glissantes (6 h pour l'actu de fin de journee, qui
-  // peut prolonger un sujet du matin).
-  const covered = await recentTopics(slot.startsWith('fr_') ? 'like.fr_*' : 'like.wr_*', slot === 'wr_evening' ? 6 : 36)
-  const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: covered.map((t) => t.summary), prompt: (c) => searchPromptWorld(SLOTS[slot].directive, c) })
+  const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: await published('news'), prompt: searchPromptWorld(SLOTS[slot].directive) })
   if (!s.ok) return { ...fail(s.reason, s.trace), next: s.next }
   return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review, credit: s.picture?.credit || '' }
 }
