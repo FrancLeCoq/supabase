@@ -1,24 +1,26 @@
 // ================================================================
 //  _shared/trends.ts — ce qui fait parler sur X en France.
 //    franceTrends : classement du moment (trends24.in, repli getdaytrends.com).
-//    bigPosts     : posts X de moins de 12 h cites par la presse francaise.
+//    bigPosts     : posts X de moins de 12 h cites par la presse francaise (flux des
+//                   journaux, et recherche Google des articles qui parlent d'un post).
 //  X ne donne pas gratuitement ses classements par « j'aime » : les posts que les
 //  redactions reprennent sont le meilleur indice accessible. Leur age se lit dans
 //  leur numero, et leur texte vient du service officiel d'integration de X.
 // ================================================================
-import { tfetch } from './ai.ts'
+import { tfetch, webSearch } from './ai.ts'
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }
 const decode = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&#(x?)([0-9a-f]+);/gi, (_, x, n) => String.fromCodePoint(parseInt(n, x ? 16 : 10) || 32))
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&mdash;/g, '—').replace(/&amp;/g, '&').trim()
-async function page(url: string, ms = 10000): Promise<string> {
+async function open(url: string, ms = 10000): Promise<{ html: string; url: string }> {
   try {
     const res = await tfetch(url, { headers: UA, redirect: 'follow' }, ms)
-    if (res.ok) return await res.text()
+    if (res.ok) return { html: await res.text(), url: res.url || url }
     await res.body?.cancel()
   } catch { /* source muette */ }
-  return ''
+  return { html: '', url }
 }
+const page = async (url: string, ms?: number) => (await open(url, ms)).html
 
 // -- Classement ------------------------------------------------
 export interface Trend { name: string; count: number }
@@ -51,7 +53,7 @@ const FEEDS = ['https://www.bfmtv.com/rss/news-24-7/', 'https://www.bfmtv.com/rs
   'https://www.lefigaro.fr/rss/figaro_actualites.xml', 'https://www.huffingtonpost.fr/rss/all_headline.xml', 'https://feeds.leparisien.fr/leparisien/rss', 'https://www.cnews.fr/rss.xml',
   'https://www.francetvinfo.fr/titres.rss', 'https://www.ouest-france.fr/rss/une', 'https://www.tf1info.fr/feeds/rss-une.xml', 'https://www.sudouest.fr/rss.xml', 'https://www.ladepeche.fr/rss.xml',
   'https://www.europe1.fr/rss.xml', 'https://www.lemonde.fr/rss/une.xml', 'https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml', 'https://www.footmercato.net/flux-rss', 'https://www.jeuxvideo.com/rss/rss.xml']
-const HOURS = 12, MAX_PAGES = 90
+const HOURS = 12, MAX_PAGES = 140
 // Numero de post X -> date (ms).
 export const postTime = (id: string) => Number(BigInt(id) >> 22n) + 1288834974657
 export interface Post { id: string; url: string; author: string; text: string; at: number; press: string[]; titles: string[] }
@@ -66,27 +68,35 @@ async function pool<T>(items: T[], width: number, end: number, run: (t: T) => Pr
   let i = 0
   await Promise.all(Array.from({ length: width }, async () => { while (i < items.length && Date.now() < end) await run(items[i++]) }))
 }
+// Numeros des posts X integres ou cites dans une page.
+export const postIds = (html: string) => new Set([...html.matchAll(/(?:twitter|x)\.com(?:\\?\/)(?:i\\?\/web|[A-Za-z0-9_]{1,15})(?:\\?\/)status(?:es)?(?:\\?\/)(\d{17,20})|tweet[-_]?id\\?["']?\s*[:=]\s*\\?["']?(\d{17,20})/gi)].map((m) => m[1] || m[2]))
+const SEARCH = 'Use Google Search to find 8 different French press articles published in the LAST 12 HOURS about a post on X (Twitter) that people in France are reacting to: announcement, controversy, tribute, clash, joke or viral post by a public figure, athlete, club, brand or anonymous user. Run several queries in French ("sur X", "tweet", "a réagi sur X", "message publié sur X", "polémique tweet"). For each article give the title, the outlet and who wrote the post.'
 export async function bigPosts(): Promise<{ posts: Post[]; articles: number }> {
   const now = Date.now(), since = now - HOURS * 3600000
+  const search = webSearch(SEARCH, 'demand', 0.2, 45000, true).catch(() => null)
   const feeds = await Promise.all(FEEDS.map(async (f) => parseFeed(await page(f, 8000)).filter((a) => !a.at || a.at > since)))
   // Un article de chaque journal a tour de role ; d'abord ceux dont le titre parle d'un post.
   const talk = (a: Article) => /\b(tweets?|twitter|sur x|post(e|é|s)?|r[ée]agi\w*|r[ée]pon\w*|message|hommages?|clash\w*|tacle\w*|pol[ée]mique|buzz|viral\w*|annonce)\b/i.test(a.title) ? 1 : 0
   const seen = new Set<string>(), queue: Article[] = []
   feeds.forEach((f) => f.sort((a, b) => talk(b) - talk(a)))
   for (let i = 0; i < Math.max(0, ...feeds.map((f) => f.length)) && queue.length < MAX_PAGES; i++) for (const f of feeds) if (f[i] && !seen.has(f[i].url)) { seen.add(f[i].url); queue.push(f[i]) }
-  const found = new Map<string, { press: Set<string>; titles: string[] }>()
+  const found = new Map<string, { press: Set<string>; titles: string[] }>(), stats: Record<string, number> = {}
   let articles = 0
-  await pool(queue.slice(0, MAX_PAGES), 14, now + 60000, async (a) => {
-    const html = await page(a.url, 8000)
+  const read = async (a: Article) => {
+    const { html, url } = await open(a.url, 8000)
     if (!html) return
     articles++
-    for (const id of new Set([...html.matchAll(/(?:twitter|x)\.com(?:\\?\/)[A-Za-z0-9_]{1,15}(?:\\?\/)status(?:es)?(?:\\?\/)(\d{17,20})/g)].map((m) => m[1]))) {
+    for (const id of postIds(html)) {
       const at = postTime(id)
       if (at < since || at > now) continue
       const f = found.get(id) || { press: new Set<string>(), titles: [] }
-      f.press.add(host(a.url)); f.titles.push(a.title); found.set(id, f)
+      if (!f.press.size) stats[host(url)] = (stats[host(url)] || 0) + 1
+      f.press.add(host(url)); f.titles.push(a.title || decode(html.match(/<title[^>]*>([^<]+)/)?.[1] || '')); found.set(id, f)
     }
-  })
+  }
+  await Promise.all([pool(queue.slice(0, MAX_PAGES), 16, now + 60000, read),
+    search.then((r) => pool((r?.sources || []).slice(0, 15).map((s) => ({ url: s.uri, title: '', at: 0 })), 8, now + 70000, read))])
+  console.log('gros posts:', articles, 'pages,', JSON.stringify(stats))
   const top = [...found].sort((a, b) => b[1].press.size - a[1].press.size || Number(BigInt(b[0]) - BigInt(a[0]))).slice(0, 20)
   const posts = await Promise.all(top.map(async ([id, f]): Promise<Post | null> => {
     try {
