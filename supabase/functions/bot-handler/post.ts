@@ -53,7 +53,7 @@ export async function readMedia(token: string, msg: any): Promise<{ media: strin
   if (!f || !(mime === 'image/gif' || (mime !== 'video/mp4' && /\.gif$/i.test(f.file_name || '')))) return mediaOf(msg)
   const no = (why: string) => ({ media: '', error: '❌ ' + why + ' Rien n\'a été publié.' })
   const mb = (Number(f.file_size) || 0) / 1048576
-  if (mb > 20) return no('GIF trop lourd : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots).')
+  if (mb > 20) return no('GIF trop lourd : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). Convertis-le en vidéo MP4 sur ezgif.com/gif-to-mp4, il sera bien plus léger, puis renvoie-moi le MP4.')
   let gif: Blob
   try {
     const file = await tg(token, 'getFile', { file_id: f.file_id })
