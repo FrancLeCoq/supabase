@@ -1122,7 +1122,7 @@ Deno.serve(async (req) => {
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X de 280 caractères maximum\n` +
         `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n` +
         `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
-        `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
+        `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
         `/stopbotuser — Couper le bot pour un user (DM)\n` +
@@ -1163,7 +1163,7 @@ Deno.serve(async (req) => {
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b>, toujours en français\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
+        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post et /postprog tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
