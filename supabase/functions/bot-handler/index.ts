@@ -27,7 +27,7 @@ import { isClip, isGif } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
-import { askPlaces, choiceKeyboard, mediaOf, publishPost } from './post.ts'
+import { askPlaces, choiceKeyboard, publishPost, readMedia } from './post.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
@@ -977,7 +977,7 @@ Deno.serve(async (req) => {
         if (fresh && /^postp?:/.test(pend.action)) { go = true; claimed = pend.action; kind = claimed.split(':')[0]; kept = claimed.slice(claimed.indexOf(':') + 1) }
       }
       if (go) {
-        const { media: own, error } = mediaOf(msg)
+        const { media: own, error } = await readMedia(token, msg)
         if (error) { await sendMessage(token, chatId, error); return new Response('ok') }
         const media = own || kept
         if (!body) {
