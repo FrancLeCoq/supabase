@@ -104,11 +104,11 @@ export const GAMES: Array<{
       `📋 <b>Rules:</b>\n` +
       `🐥 Collect chicks — 1 to 4 points each depending on size\n` +
       `🆙 30 points = +1 level\n` +
+      `🔫 From level 4 your boat shoots on its own — faster and faster as you climb\n` +
       `🎯 11 levels — Level 11 is <b>Sudden Death</b> — fight to the end!\n\n` +
       `💎 <b>$FRANC Holder bonuses:</b>\n` +
       `❤️ 10 lives to start (instead of 1)\n` +
-      `🔫 Pistol unlocks at level 4\n` +
-      `🔥 Machine gun unlocks at level 6\n\n` +
+      `💖 +1 life every 100 points\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -125,10 +125,11 @@ export const GAMES: Array<{
       `⚡ Unlock <b>17 upgrades</b> to multiply your output\n` +
       `🏆 Earn <b>15 trophies</b> — each one gives +1% global bonus\n` +
       `🪶 <b>Prestige</b> at 1B eggs to earn Golden Feathers (+2% permanent each)\n` +
-      `🌧️ Live day/night cycle, weather events… and watch out for fox attacks!\n\n` +
+      `🌧️ Live day/night cycle, weather events… and watch out for the foxes: they eat half your eggs… unless you call the hunter (10,000 🥚)!\n` +
+      `💾 Your farm is saved on your device and keeps producing while you're away\n\n` +
       `💎 <b>Trial vs Holder:</b>\n` +
       `⏱️ <b>Free trial</b> — 10 minutes of play\n` +
-      `♾️ <b>$FRANC Holders</b> — unlimited time + cloud save + bonuses & surprises!\n\n` +
+      `♾️ <b>$FRANC Holders</b> — unlimited time!\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -161,13 +162,13 @@ export const GAMES: Array<{
       `📋 <b>Rules:</b>\n` +
       `🟢 <b>Green</b> — right color, right spot\n` +
       `🟠 <b>Orange</b> — right color, wrong spot\n` +
-      `🎯 <b>5 difficulties</b>: Very Easy → Very Hard\n` +
+      `🎯 <b>4 difficulties</b> — from 4 slots & 6 colors up to 5 slots & 8 colors\n` +
       `🎮 <b>Free Play</b> — pick your difficulty, no pressure\n` +
       `🏆 <b>Competition</b> — chain levels with 3 lives, earn virtual $FRANC & climb the TOP 3\n` +
-      `💡 Hints available (at a $FRANC cost in Competition)\n\n` +
+      `💡 2 hints per code in Competition (virtual $FRANC cost)\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
       `⏱️ <b>Free</b> — Free Play, first 2 difficulties only\n` +
-      `♾️ <b>$FRANC Holders</b> — All 5 difficulties + Competition mode + virtual $FRANC economy\n\n` +
+      `♾️ <b>$FRANC Holders</b> — All 4 difficulties + Competition mode + virtual $FRANC economy\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -184,7 +185,7 @@ export const GAMES: Array<{
       `🎯 <b>3 difficulties</b>: Easy (4 letters), Medium (5), Hard (6)\n` +
       `🎮 <b>Free Play</b> — practice at your own pace\n` +
       `🏆 <b>Competition</b> — chain words with 3 lives, earn virtual $FRANC & climb the TOP 3\n` +
-      `💡 Hints available (at a $FRANC cost in Competition)\n\n` +
+      `🔤 The first letter is given, and you have 6 tries\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
       `⏱️ <b>Free</b> — Easy mode (4 letters), unlimited\n` +
       `♾️ <b>$FRANC Holders</b> — Medium & Hard + Competition mode + virtual $FRANC economy\n\n` +
@@ -229,6 +230,24 @@ export const GAMES: Array<{
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
+    key: 'chickensnake',
+    label: '🐍 Chicken Snake',
+    playLabel: '🐍 Play Chicken Snake',
+    url: SNAKE_URL,
+    rules:
+      `🐍 <b>CHICKEN SNAKE — Le Coq Francis</b>\n\n` +
+      `Slither. Gobble. Grow. — guide the snake around the farm! 🐓\n\n` +
+      `📋 <b>Rules:</b>\n` +
+      `👆 Swipe to turn, gobble the eggs and grow longer — 1 to 10 points each\n` +
+      `💥 Don't bite your tail, and mind the walls and obstacles\n` +
+      `⚡ Bonuses to use wisely: Slow, Shield, Turbo, ×2 and obstacle breaker\n` +
+      `🗺️ <b>12 levels across 5 worlds</b> — walls, mazes, bombs, tornadoes and an Infinite mode\n\n` +
+      `💎 <b>Trial vs $FRANC Holder:</b>\n` +
+      `⏱️ <b>Free</b> — Level 1\n` +
+      `♾️ <b>$FRANC Holders</b> — Levels 2 → 12\n\n` +
+      `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
+  },
+  {
     key: 'chickenfight',
     label: '🥊 Chicken Fight',
     playLabel: '🥊 Play Chicken Fight',
@@ -237,17 +256,20 @@ export const GAMES: Array<{
       `🥊 <b>CHICKEN FIGHT — Le Coq Francis</b>\n\n` +
       `Peck. Dodge. Knock out. — step into Francis' arena! 🐓\n\n` +
       `📋 <b>Rules:</b>\n` +
-      `🥊 Each turn both roosters pick an action — they resolve <b>at the same time</b>: peck, guard, Cocorico, slashing wing, dodge, feint & special attack\n` +
-      `❤️ Read your rival, counter their move and empty their health bar before yours\n` +
-      `🕹️ <b>Real-Time Arena (beta)</b>: move with the D-pad, jump ⬆️, guard ⬇️, strike — beak (J), leg (L), wing (K), egg projectile (space)\n` +
-      `🐓 <b>My Rooster</b> — level up with XP, feathers, stats & trophies\n\n` +
+      `🕹️ Real-time fights: ◀ ▶ to move, ▲ to jump, ▼ to crouch, step back to guard\n` +
+      `🥊 Strike with peck/punch, wing and kick — 2 rounds win the fight\n` +
+      `🥚 Fill the SUPER meter to unleash the deadly egg\n` +
+      `📱 Best played with your phone in landscape\n` +
+      `📊 <b>My Rooster</b> — XP, feathers, stats & trophies\n\n` +
       `🎮 <b>Modes:</b>\n` +
-      `🥊 <b>Training</b> — everyone, face the Valet\n` +
-      `🏆 <b>Ranked Arena</b> — climb a local rating vs evolving AI\n` +
-      `👥 <b>Local Duel</b> — 2 players on one device, hidden picks\n\n` +
+      `🥊 <b>Training</b> — Kung Fu Man, 3 intensities\n` +
+      `🏆 <b>Fight</b> — a campaign of 11 fighters, unlocked with XP\n` +
+      `🐓 <b>Rooster Fight</b> — the real roosters: Coq Fu Man, Valet, Queen & King\n` +
+      `🌃 <b>The Street</b> — walk the dark city, grab weapons and survive\n` +
+      `⚔️ <b>Online Duel</b> — coming soon\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
-      `⏱️ <b>Free</b> — Training, Ranked Arena & Local Duel\n` +
-      `♾️ <b>$FRANC Holders</b> — Royal Campaign (Valet ▸ Queen ▸ King) + advanced techniques\n\n` +
+      `⏱️ <b>Free</b> — Training, the first fighter of each mode & The Street with 1 life\n` +
+      `♾️ <b>$FRANC Holders</b> — every fighter to unlock & 4 lives in The Street\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -265,12 +287,12 @@ export const GAMES: Array<{
       `⏱️ The pace speeds up over the 30s — the last 6 seconds double the foxes!\n\n` +
       `🎮 <b>Difficulty:</b>\n` +
       `🟢 <b>Easy</b> — everyone\n` +
-      `🟠 <b>Medium</b> — $FRANC holders (faster, more foxes)\n` +
+      `🟠 <b>Medium</b> — everyone (faster, more foxes)\n` +
       `🔴 <b>Hard</b> — $FRANC holders (fastest + traps)\n\n` +
-      `🏆 <b>Daily leaderboard</b> — best reaction time, resets at midnight (Paris).\n\n` +
+      `🏆 <b>All-time leaderboard</b> — one per level, best score wins (fastest reaction breaks ties).\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
-      `⏱️ <b>Free</b> — Easy mode\n` +
-      `♾️ <b>$FRANC Holders</b> — Medium & Hard (via wallet or ⭐ Stars)\n\n` +
+      `⏱️ <b>Free</b> — Easy & Medium\n` +
+      `♾️ <b>$FRANC Holders</b> — Hard (via wallet or ⭐ Stars)\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -287,10 +309,10 @@ export const GAMES: Array<{
       `💡 3 hints per game (reveal a pair) — $FRANC holders / ⭐ only\n` +
       `🎯 Each mode keeps its own best score & time\n\n` +
       `📊 <b>Difficulty:</b>\n` +
-      `🟢 Facile 6 pairs · 🟡 Normal 10 pairs — everyone\n` +
+      `🟢 Easy 6 pairs · 🟡 Normal 10 pairs — everyone\n` +
       `🔴 Expert 15 pairs — $FRANC holders / ⭐\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
-      `⏱️ <b>Free</b> — Facile & Normal\n` +
+      `⏱️ <b>Free</b> — Easy & Normal\n` +
       `♾️ <b>$FRANC Holders</b> — Expert + 3 hints per game\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
@@ -306,10 +328,10 @@ export const GAMES: Array<{
       `👆 Swipe ⬆️⬇️⬅️➡️ — all eggs slide, and two identical ones merge into the next tier\n` +
       `🥚 A new egg appears after every move — it's over when the 4×4 grid is stuck\n` +
       `🏆 Score from every merge; chain merges in one move for a multiplier bonus\n` +
-      `🎯 Reach the target egg to clear a level and climb the difficulty\n\n` +
+      `🎯 11 species to hatch, up to the <b>Golden Francis</b>\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
-      `⏱️ <b>Free</b> — classic play\n` +
-      `♾️ <b>$FRANC Holders</b> — bonus power-ups & premium features\n\n` +
+      `⏱️ <b>Free</b> — Classic mode\n` +
+      `♾️ <b>$FRANC Holders</b> — Golden mode: score ×2, 3 undos & the world leaderboard\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -329,8 +351,8 @@ export const GAMES: Array<{
       `📊 <b>Difficulty:</b>\n` +
       `🗺️ 12 levels across 5 worlds — from 8×8 (8 foxes) to 12×16 (46 foxes)\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
-      `⏱️ <b>Free</b> — Level 1\n` +
-      `♾️ <b>$FRANC Holders</b> — Levels 2 → 12\n\n` +
+      `⏱️ <b>Free</b> — Levels 1 → 6\n` +
+      `♾️ <b>$FRANC Holders</b> — Levels 7 → 12\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -367,12 +389,14 @@ export const GAMES: Array<{
       `Guess the word before Francis runs out of rope! 🐓\n\n` +
       `📋 <b>Rules:</b>\n` +
       `🔤 Pick letters to reveal the hidden word, one guess at a time\n` +
-      `❤️ Each wrong letter costs a life — crack the word before they run out\n` +
-      `🗂️ Themed word packs to keep it fresh, with hints when you're stuck\n` +
-      `🏆 Chain wins and climb the leaderboard\n\n` +
+      `🪶 Each wrong letter costs Francis a feather — find the word before he loses them all\n` +
+      `🎯 <b>5 difficulties</b> — from 4-letter to 8-letter words\n` +
+      `🎮 <b>Free Play</b> — one word at a time, at your own pace\n` +
+      `🏆 <b>Competition</b> — chain words with 3 lives, earn virtual $FRANC & climb the TOP 3\n` +
+      `💡 Hints & spare feathers in Competition (virtual $FRANC cost)\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
-      `⏱️ <b>Free</b> — starter word packs\n` +
-      `♾️ <b>$FRANC Holders</b> — all packs + harder words + competition mode & virtual $FRANC\n\n` +
+      `⏱️ <b>Free</b> — 4 and 5-letter words\n` +
+      `♾️ <b>$FRANC Holders</b> — 6 to 8-letter words + Competition mode & virtual $FRANC\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   }
 ]
@@ -409,7 +433,15 @@ export const RULES_MENU_TEXT =
   `🎯 <b>Mastermind</b> — Crack the code\n` +
   `🟢 <b>Motus</b> — Guess the hidden word\n` +
   `🔍 <b>Words searches</b> — Spot. Circle. Score.\n` +
-  `🃏 <b>ChickenSolitaire</b> — Flip. Stack. Win.\n\n` +
+  `🃏 <b>ChickenSolitaire</b> — Flip. Stack. Win.\n` +
+  `🐍 <b>ChickenSnake</b> — Slither. Gobble. Grow.\n` +
+  `🥊 <b>Chicken Fight</b> — Peck. Dodge. Knock out.\n` +
+  `⚡ <b>Chicken Reflex</b> — Tap fast. Beat the clock.\n` +
+  `🧠 <b>Chicken Memory</b> — Flip. Match. Remember.\n` +
+  `📈 <b>Eggsponential</b> — Swipe. Merge. Grow.\n` +
+  `💣 <b>Chicken Mine</b> — Open. Flag. Dodge the foxes.\n` +
+  `💥 <b>Chicken Blast</b> — Slide. Fill. Blast.\n` +
+  `🪝 <b>Chicken Hang</b> — Guess the word.\n\n` +
   `<i>Tap a game to see its full rules — then play! 🐓</i>`
 
 // ── Libellés de boutons bilingues ─────────────────────────────

@@ -31,13 +31,21 @@ export const FRANCIS_SYSTEM_PROMPT = `You are Francis, the voice of $FRANC, a co
 - Live mini-games (all playable from the bot). Here's the essential of each so you can answer rules questions naturally — but if asked for the FULL detailed rules, point them to the "📜 Game Rules" button in the bot:
   • Tamagotchi — the flagship. Raise Francis the rooster: 5 evolution stages (Chick → Little Rooster → Teen → Adult → Old), balance 7 live stats (hunger, happiness, energy, health, hygiene, love, play), feed/play/heal/clean him, survive random events (fox attack, storm...), upgrade his farm. Free until end of Chick stage; holders unlock all 5 stages.
   • FrancRun — a runner/shooter. Collect golden eggs, dodge enemies across 11 levels (30 eggs = +1 level), weapons unlock at level 4, level 11 is Sudden Death. Holders start with 10 lives (vs 1) + triple shot.
-  • Ormuz — cross the Strait of Hormuz. Collect chicks (1–4 points by size), 30 points = +1 level, 11 levels, level 11 is Sudden Death. Holders start with 10 lives + earlier weapons.
-  • EggClicker — an idle clicker. Tap Francis for eggs, buy 10 producers + 17 upgrades for auto-production, earn trophies, prestige at 1B eggs for permanent bonuses. Free trial 10 min; holders get unlimited time + cloud save.
+  • Ormuz — cross the Strait of Hormuz. Collect chicks (1–4 points by size), 30 points = +1 level, 11 levels, level 11 is Sudden Death. The boat shoots on its own from level 4. Holders start with 10 lives (vs 1) and get +1 life every 100 points.
+  • EggClicker — an idle clicker. Tap Francis for eggs, buy 10 producers + 17 upgrades for auto-production, earn trophies, prestige at 1B eggs for permanent bonuses. Foxes eat half the eggs unless you pay the hunter 10,000 eggs. Free trial 10 min; holders get unlimited time.
   • Sudoku — fill the 9×9 grid, 5 difficulties, Single Grid or Competition mode (climb the ladder, earn virtual $FRANC). Free: easy grids only; holders: all difficulties + Competition.
-  • Mastermind — crack Francis's secret colour code. Green = right colour right spot, orange = right colour wrong spot. 5 difficulties, Free Play or Competition. Holders unlock all difficulties + Competition.
+  • Mastermind — crack Francis's secret colour code. Green = right colour right spot, orange = right colour wrong spot. 4 difficulties, Free Play or Competition. First 2 difficulties are free; holders unlock all 4 + Competition.
   • Motus — guess Francis's hidden word letter by letter. Green = right letter right spot, orange = right letter wrong spot. 3 lengths (4/5/6 letters), Free Play or Competition. Holders unlock Medium/Hard + Competition.
-  • ChickenSnake — a snake game with a chicken twist: guide the snake, gobble eggs, grow longer and beat your high score. Playable from the bot.
+  • ChickenSnake — a snake game with a chicken twist: guide the snake, gobble eggs, grow longer and beat your high score. 12 levels; level 1 is free, holders unlock the rest.
   • Words searches — spot and circle the words Francis hid in the grid (horizontal, vertical, diagonal). Several difficulties, Free Play or Competition (beat the clock, earn virtual $FRANC). Playable from the bot.
+  • Chicken Solitaire — classic Klondike. Draw 1 is free; holders get Draw 3 + 3 hints per game.
+  • Chicken Fight — real-time fighting game. Training, Fight (campaign of 11 fighters unlocked with XP), Rooster Fight, and The Street (walk the dark city, grab weapons, survive). Free: training and the first fighter of each mode; holders can unlock every fighter and have 4 lives in The Street (vs 1). Online duel is coming later.
+  • Chicken Reflex — tap the targets for 30 seconds, never the fox. Easy and Medium are free, Hard is for holders. All-time leaderboard per level.
+  • Chicken Memory — find the pairs. Easy (6) and Normal (10) are free; holders get Expert (15) + 3 hints.
+  • Eggsponential — a 2048 with eggs, up to the Golden Francis. Classic mode is free; holders get Golden mode (score ×2, 3 undos, world leaderboard).
+  • Chicken Mine — Francis's minesweeper with foxes, 12 levels. Levels 1 to 6 are free, 7 to 12 for holders.
+  • Chicken Blast — drag blocks, fill rows or columns to clear them; no timer. Easy and Normal are free; holders get Hard, Expert + Adventure.
+  • Chicken Hang — guess the word before Francis loses all his feathers. 4 and 5-letter words are free; holders get 6 to 8 letters + Competition.
 - In development (coming soon — speak about this as upcoming, not live): an adults-only category.
 - The dev team's stated priorities: delivering real content to holders, and full transparency.
 

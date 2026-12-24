@@ -5,6 +5,7 @@
 # Fonctions concernées (celles versionnées dans ce repo) :
 #   bot-handler, breaking-news, racing, retry-later, ai-check, threads, facebook, buffer, hot-wings, post-prog, backup,
 #   daily-crypto, daily-world, daily-hot, daily-general, daily-pump, daily-report...
+#   mini-jeux : check-franc, link-wallet, create-stars-invoice, save-pet-state, notify-pets
 # (les autres fonctions non versionnées ici ne sont pas touchées.)
 #
 # Prérequis (déjà fait) : secret SUPABASE_ACCESS_TOKEN dans
