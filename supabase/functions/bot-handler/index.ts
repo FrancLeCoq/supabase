@@ -636,7 +636,7 @@ Deno.serve(async (req) => {
         if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
         const [action, rawId, rawMask] = cb.data.split(':'), id = Number(rawId), mask = Number(rawMask) || 0
         const keyboard = (reply_markup: any) => tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup })
-        const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés le dimanche soir). Relance /post.')
+        const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés au bout de 14 jours). Relance /post.')
         if (action === 'pr') {
           const { data: d } = await cbSupa.from('publish_drafts').select('photo_file_id').eq('id', id).is('claimed_at', null).maybeSingle()
           if (d) await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || ''))
@@ -698,7 +698,7 @@ Deno.serve(async (req) => {
         // Reservation atomique : un double-clic ne publie jamais deux fois.
         const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
-        if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés le dimanche soir).'); return new Response('ok') }
+        if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés au bout de 14 jours).'); return new Response('ok') }
         let nets = false
         if (action === 'x') {
           nets = true
@@ -1172,7 +1172,7 @@ Deno.serve(async (req) => {
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `Dimanche 23h30 — 🧹 Grand nettoyage de la semaine (brouillons, conversations, journaux, actus de plus de 14 jours)`)
+        `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus, brouillons et conversations de plus de 14 jours)`)
       return new Response('ok')
     }
 

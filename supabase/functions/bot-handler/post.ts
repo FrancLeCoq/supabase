@@ -7,6 +7,7 @@
 import { esc, formatCall, tfetch } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
+import { GIF_MAX, shrinkGif } from '../_shared/gif.ts'
 import { hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
@@ -53,22 +54,29 @@ export async function readMedia(token: string, msg: any): Promise<{ media: strin
   const mp4 = !!f && !msg.animation && (mime === 'video/mp4' || (!/^(image|video)\//.test(mime) && named(/\.mp4$/i)))
   if (!f || (!mp4 && !(mime === 'image/gif' || (mime !== 'video/mp4' && named(/\.gif$/i))))) return mediaOf(msg)
   const no = (why: string) => ({ media: '', error: '❌ ' + why + ' Rien n\'a été publié.' })
-  const mb = (Number(f.file_size) || 0) / 1048576, weight = (mb < 0.1 ? 'moins de 0,1' : mb.toFixed(1).replace('.', ',')) + ' Mo', what = mp4 ? 'ce MP4' : 'ce GIF'
+  const mb = (Number(f.file_size) || 0) / 1048576, mo = (n: number) => (n < 0.1 ? 'moins de 0,1' : n.toFixed(1).replace('.', ',')) + ' Mo', weight = mo(mb), what = mp4 ? 'ce MP4' : 'ce GIF'
   const convert = 'Convertis-le sur ezgif.com/gif-to-mp4, enregistre la vidéo obtenue (son nom finit par .mp4), puis renvoie-la-moi ici, même en fichier.'
   if (mb > 20) return no(mp4 ? 'Vidéo trop lourde : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). Raccourcis-la ou réduis sa qualité.'
     : 'GIF trop lourd : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). ' + convert)
-  let file: Blob
+  let file: Blob, lighter = ''
   try {
     const at = await tg(token, 'getFile', { file_id: f.file_id })
     if (!at?.file_path) throw new Error('getFile')
     const res = await tfetch('https://api.telegram.org/file/bot' + token + '/' + at.file_path, {}, 20000)
     if (!res.ok) throw new Error('HTTP ' + res.status)
-    file = new Blob([await res.arrayBuffer()], { type: mp4 ? 'video/mp4' : 'image/gif' })
+    let bytes = new Uint8Array(await res.arrayBuffer())
+    // Trop lourd pour etre anime : image reduite, vers 7 Mo. Telegram la ramene de toute facon a 320 pixels.
+    if (!mp4 && bytes.length > GIF_MAX * 0.97) {
+      const t = Date.now(), small = shrinkGif(bytes, Math.sqrt(7 * 1048576 / bytes.length))
+      console.log('gif: allege', bytes.length, '->', small?.length, (Date.now() - t) + ' ms')
+      if (small && small.length < GIF_MAX * 0.97) { bytes = small as Uint8Array<ArrayBuffer>; lighter = ' (allégé de ' + weight + ' à ' + mo(small.length / 1048576) + ')' }
+    }
+    file = new Blob([bytes], { type: mp4 ? 'video/mp4' : 'image/gif' })
   } catch (e) { console.error('gif: lecture', String(e)); return no('Impossible de relire ' + what + ' chez Telegram, renvoie-le.') }
   const form = new FormData()
   form.append('chat_id', String(OWNER_ID))
   form.append(mp4 ? 'video' : 'animation', file, mp4 ? 'francis.mp4' : 'francis.gif')
-  form.append('caption', mp4 ? '🎬 Aperçu de ta vidéo' : '🎞️ Aperçu de ton GIF')
+  form.append('caption', mp4 ? '🎬 Aperçu de ta vidéo' : '🎞️ Aperçu de ton GIF' + lighter)
   // Un MP4 sans son peut revenir en animation : il est alors traite comme un GIF.
   const sent = await tg(token, mp4 ? 'sendVideo' : 'sendAnimation', form), clip = sent?.animation || sent?.video
   if (clip?.mime_type === 'video/mp4') return { media: (sent.animation ? 'animation:' : 'video:') + clip.file_id, error: '' }

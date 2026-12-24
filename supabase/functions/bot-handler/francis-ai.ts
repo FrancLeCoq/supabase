@@ -128,7 +128,7 @@ const DM_LANGUAGE_RULE = `\n\n### PRIVATE 1:1 CHAT (secretary mode) — LANGUAGE
 - Keep the same 280-character ceiling and all the other rules (safety, no financial advice, stay Francis).`
 
 // -- Mémoire courte de conversation (cohérence) — table chat_memory ------
-// Vidée le dimanche à 23:30 (cron). On garde les N derniers messages.
+// Nettoyée chaque nuit (cron) : 14 jours. On garde les N derniers messages.
 export type ChatTurn = { role: 'user' | 'model'; text: string }
 
 export async function fetchChatMemory(sb: any, chatKey: string, limit = 5): Promise<ChatTurn[]> {
