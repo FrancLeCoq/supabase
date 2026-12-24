@@ -1,8 +1,9 @@
 // ================================================================
 //  /post (owner) — photo, video (ou GIF) ou rien, avec ou sans texte. Publie
-//  la ou le owner le choisit : tel quel dans un sujet Telegram (bouton de
-//  traduction vers l'autre langue ; French Coop toujours en francais), et en francais sur Threads, X (raccourci si besoin),
-//  Facebook, Instagram (photo ou video), TikTok et YouTube (video). /postprog (prog.ts) : idem, a l'heure choisie.
+//  la ou le owner le choisit. Son texte part tel quel, jamais traduit, sur Threads, X (raccourci si
+//  besoin), Facebook, Instagram (photo ou video), TikTok et YouTube (video). Sur Telegram seulement,
+//  un bouton le traduit vers l'autre langue (French Coop s'affiche toujours d'abord en francais).
+//  /postprog (prog.ts) : idem, a l'heure choisie.
 // ================================================================
 import { esc, formatCall, tfetch } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
@@ -14,7 +15,7 @@ import { size } from '../_shared/threads.ts'
 const MAX = 480   // choix du owner, sous la limite de Threads (500)
 // '' si la longueur convient, sinon le message a afficher.
 export const tooLong = (t: string, what = 'Texte') => size(t) > MAX ? what + ' trop long : ' + size(t) + ' caractères pour ' + MAX + ' au maximum. Retires-en environ ' + (size(t) - MAX) + ' et renvoie-le.' : ''
-// Texte visiblement francais : sans Telegram, aucun appel IA n'est alors utile.
+// Langue devinee sans IA, quand la traduction n'est pas demandee ou pas venue.
 const isFrench = (t: string) => (t.match(/(?<![\p{L}])(le|la|les|un|une|des|du|et|est|pour|dans|avec|sur|que|qui|je|tu|il|on|nous|vous|ce|cette|mon|ton|son|pas|plus|au|aux)(?![\p{L}])/giu) || []).length >= 2
 
 // Reponse en texte simple (1re ligne = langue), pas en JSON : un guillemet ou un saut de ligne suffisait a tout perdre.
@@ -87,31 +88,27 @@ export async function readMedia(token: string, msg: any): Promise<{ media: strin
 }
 
 const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']
+// home : langue du texte du owner. L'autre langue ne sert qu'a Telegram (vide = pas de bouton).
 export interface Ready { home: Lang; en: string; fr: string }
-// Verifie et traduit le texte pour les destinations choisies. Textes rendus en HTML.
+// Verifie le texte, et le traduit si Telegram est choisi. Textes rendus en HTML.
 export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
   const no = (error: string) => ({ home: 'fr' as Lang, en: '', fr: '', error })
-  const to = chosen(mask), telegram = to.includes('Telegram'), nets = to.some((n) => n !== 'Telegram'), own = esc(text)
+  const own = esc(text), telegram = chosen(mask).includes('Telegram')
   if (!text) return no('')
   if (tooLong(text)) return no(tooLong(text))
-  if (!telegram && isFrench(text)) return { home: 'fr', en: own, fr: own, error: '' }
-  const t = await translate(text)
-  // Texte deja en francais : l'anglais ne sert qu'au bouton de Telegram, il ne bloque rien (en vide = sans bouton).
-  if (!t) return isFrench(text) ? { home: 'fr', en: '', fr: own, error: '' } : no('Traduction en français indisponible, réessaie dans un instant.')
-  if (t.lang === 'fr') return { home: 'fr', en: esc(t.other), fr: own, error: '' }
-  const long = nets ? tooLong(t.other, 'Texte traduit en français') : ''
-  return long ? no(long) : { home: 'en', en: own, fr: esc(t.other), error: '' }
+  const t = telegram ? await translate(text) : null, home: Lang = t?.lang || (isFrench(text) ? 'fr' : 'en'), other = esc(t?.other || '')
+  return { home, en: home === 'en' ? own : other, fr: home === 'fr' ? own : other, error: '' }
 }
 // Envoie un texte pret la ou choix le dit. Rend '' si c'est parti, sinon la raison (rien n'est publie).
 export async function send(token: string, r: Ready, media: string, mask: number, title = 'Post'): Promise<string> {
   const to = chosen(mask), t = topic(mask)
   let telegram: { name: string; link: string } | null = null, fileId = media
   if (to.includes('Telegram')) {
-    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home: t.home || r.home, photo: media ? { url: media } : null, photoOnly: !!media, en: r.en, fr: r.fr })
+    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home: t.home && r[t.home] ? t.home : r.home, photo: media ? { url: media } : null, photoOnly: !!media, en: r.en, fr: r.fr })
     if (!sent.id) return 'Telegram a refusé la publication.'
     telegram = { name: t.name, link: t.link + sent.id }; fileId = sent.fileId
   }
-  await publishEverywhere(token, { title, telegram, fr: r.fr, fileId, only: to })
+  await publishEverywhere(token, { title, telegram, fr: r[r.home], fileId, only: to })
   return ''
 }
 export async function publishPost(token: string, text: string, media: string, mask: number): Promise<boolean> {

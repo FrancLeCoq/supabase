@@ -112,11 +112,14 @@ export async function progButton(token: string, data: string, message: any): Pro
 
 // A l'heure dite (fonction post-prog). La reservation empeche un double envoi.
 export async function publishScheduled(token: string, id: number): Promise<void> {
-  const [p] = await patch('id=eq.' + id + '&claimed_at=is.null&publish_at=lte.' + new Date().toISOString(), { claimed_at: new Date().toISOString(), error: null })
+  let [p] = await patch('id=eq.' + id + '&claimed_at=is.null&publish_at=lte.' + new Date().toISOString(), { claimed_at: new Date().toISOString(), error: null })
   if (!p) return
   let error = ''
-  // L'anglais du bouton Telegram manquait a la programmation : dernier essai.
-  if (p.text && !p.en) p.en = (await prepare(p.text, p.media, p.places).catch(() => null))?.en || ''
+  // La traduction du bouton Telegram manquait a la programmation : dernier essai.
+  if (p.text && !(p.en && p.fr)) {
+    const r = await prepare(p.text, p.media, p.places).catch(() => null)
+    if (r?.en && r.fr) p = { ...p, home: r.home, en: r.en, fr: r.fr }
+  }
   try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '' }, p.media, p.places, 'Post programmé') }
   catch (e) { console.error('post-prog', id, String(e)); error = 'envoi interrompu, vérifie tes réseaux avant de le relancer' }
   if (!error) { await db('scheduled_posts?id=eq.' + id, { method: 'DELETE' }); return }
