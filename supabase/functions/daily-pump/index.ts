@@ -1,24 +1,24 @@
 // ================================================================
-//  daily-pump - le "Cocorico Pump" de Francis le coq.
+//  daily-pump - plus forte hausse (pump) et plus forte baisse (dump) du Top 500.
 //  Brique ISOLEE du decoupage daily-fact.
 //
 //  Repere le plus gros gagnant 24h du Top 500 (CoinGecko), decrit sa
 //  chaine et son projet (faits CoinGecko), et EXPLIQUE le pump via
 //  Google Search grounding (news + posts X) -> la ligne "Catalyst"
 //  peut signaler une manip (dump+pump, wash trading...) si les
-//  donnees/chatter le suggerent. Termine par les market caps $FRANC.
+//  donnees/chatter le suggerent.
 //
 //  Pipeline : Chain/Project -> gemini-3.5-flash-lite (repli 3.1 ; faits CoinGecko) ;
 //  Catalyst -> grounding sur gemini-2.5-flash-lite (repli Gemma).
 //
-//  2 creneaux/jour (pg_cron, corps {}):  08:30 et 15:30 UTC.
-//  Diffusion : EN -> Crypto Coop (1490), FR -> Crypto Cocorico (43).
+//  2 creneaux/jour (pg_cron) : 09h45 (dump) et 17h05 (pump), heure de Paris.
+//  Diffusion : Crypto Coop (1490), texte seul, puis les reseaux en francais.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
 import { stripTags, translateFr, webSearch } from '../_shared/ai.ts'
-import { dmOwnerCopy, markSent, postI18n } from '../_shared/publish.ts'
+import { markSent, postI18n } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
@@ -27,9 +27,6 @@ const NL = String.fromCharCode(10)
 const FORMAT_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 
 const CRYPTO_THREAD_EN = 1490
-
-const FRANC_MINT_SOL = 'AacckLUizxHFpSGdcN9ppEfv2UCbdqZspEhHeR8Gpump'
-const FRANC_TON_MASTER = 'EQBMR3POM1sdShe7QoSVt6DDauoor4QOK4HsN7eBdoi5lrn6'
 
 // -- Reseau + Gemini -------------------------------------------
 async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promise<Response> {
@@ -62,72 +59,6 @@ async function formatCall(prompt: string, temperature = 0.4): Promise<string> {
     } catch (e) { console.error('formatCall exception', model, String(e)) }
   }
   return ''
-}
-
-// -- Market caps -----------------------------------------------
-function fmtUsd(n: number): string {
-  if (!isFinite(n) || n <= 0) return 'n/a'
-  if (n >= 1e9) return '$' + (n / 1e9).toFixed(2) + 'B'
-  if (n >= 1e6) return '$' + (n / 1e6).toFixed(2) + 'M'
-  if (n >= 1e3) return '$' + (n / 1e3).toFixed(1) + 'K'
-  return '$' + n.toFixed(0)
-}
-async function dexMarketCap(addr: string, chainId: string): Promise<number | null> {
-  try {
-    const res = await tfetch('https://api.dexscreener.com/latest/dex/tokens/' + addr)
-    if (!res.ok) return null
-    const data = await res.json()
-    const pairs = (data && data.pairs ? data.pairs : []).filter((p: any) => p && p.chainId === chainId)
-    if (pairs.length === 0) return null
-    pairs.sort((a: any, b: any) => ((b && b.liquidity && b.liquidity.usd) || 0) - ((a && a.liquidity && a.liquidity.usd) || 0))
-    const mc = Number(pairs[0].marketCap != null ? pairs[0].marketCap : pairs[0].fdv)
-    return isFinite(mc) && mc > 0 ? mc : null
-  } catch { return null }
-}
-async function solMarketCap(): Promise<number | null> {
-  try {
-    const res = await tfetch('https://frontend-api-v3.pump.fun/coins/' + FRANC_MINT_SOL)
-    if (!res.ok) return null
-    const d = await res.json()
-    const mc = Number(d && d.usd_market_cap)
-    return isFinite(mc) && mc > 0 ? mc : null
-  } catch { return null }
-}
-async function tonMarketCap(): Promise<number | null> {
-  const dex = await dexMarketCap(FRANC_TON_MASTER, 'ton')
-  if (dex) return dex
-  try {
-    const [rRates, rJetton] = await Promise.all([
-      tfetch('https://tonapi.io/v2/rates?tokens=' + FRANC_TON_MASTER + '&currencies=usd'),
-      tfetch('https://tonapi.io/v2/jettons/' + FRANC_TON_MASTER),
-    ])
-    if (!rRates.ok || !rJetton.ok) return null
-    const rates = await rRates.json()
-    const jetton = await rJetton.json()
-    const price = Number(rates && rates.rates && rates.rates[FRANC_TON_MASTER] && rates.rates[FRANC_TON_MASTER].prices && rates.rates[FRANC_TON_MASTER].prices.USD)
-    const decimals = Number(jetton && jetton.metadata && jetton.metadata.decimals != null ? jetton.metadata.decimals : 9)
-    const supply = Number(jetton && jetton.total_supply) / Math.pow(10, decimals)
-    if (!isFinite(price) || price <= 0 || !isFinite(supply) || supply <= 0) return null
-    return price * supply
-  } catch { return null }
-}
-async function francMc(): Promise<{ ton: number; sol: number }> {
-  const url = Deno.env.get('SUPABASE_URL')
-  const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-  const rows: Record<string, { mc: number; auto: boolean }> = {}
-  try {
-    const res = await tfetch(url + '/rest/v1/franc_market?select=chain,market_cap_usd,auto',
-      { headers: { apikey: key || '', Authorization: 'Bearer ' + (key || '') } })
-    if (res.ok) { for (const r of await res.json()) rows[r.chain] = { mc: Number(r.market_cap_usd) || 0, auto: !!r.auto } }
-  } catch { /* table injoignable -> valeurs par defaut */ }
-  const mcFor = async (chain: 'ton' | 'sol'): Promise<number> => {
-    const row = rows[chain]
-    if (row && !row.auto) return row.mc
-    const live = chain === 'sol' ? await solMarketCap() : await tonMarketCap()
-    return (live && live > 0) ? live : ((row && row.mc) || 1300)
-  }
-  const [ton, sol] = await Promise.all([mcFor('ton'), mcFor('sol')])
-  return { ton, sol }
 }
 
 // -- Coin gagnant + detail (CoinGecko) -------------------------
@@ -264,29 +195,22 @@ async function projectClause(coin: Coin, detail: CoinDetail): Promise<string> {
   return out || 'A top-500 crypto project.'
 }
 
-// -- Mise en forme HTML (nouveau format Cocorico Pump/Dump) ----
+// -- Mise en forme HTML ----------------------------------------
 function esc(s: string): string { return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') }
 function capWords(s: string): string { return (s || '').split(' ').map((w) => w ? w.charAt(0).toUpperCase() + w.slice(1) : w).join(' ') }
-function buildPump(lang: 'en' | 'fr', kind: 'pump' | 'dump', coin: Coin, chainName: string, project: string, catalyst: string, franc: { ton: number; sol: number }): string {
+function buildPump(lang: 'en' | 'fr', kind: 'pump' | 'dump', coin: Coin, chainName: string, project: string, catalyst: string): string {
   const fr = lang === 'fr'
   const L = fr ? {
-    gainer: kind === 'dump' ? 'Plus forte baisse du Top 500 — 24h' : 'Plus forte hausse du Top 500 — 24h',
+    gainer: (kind === 'dump' ? 'Plus forte baisse' : 'Plus forte hausse') + ' crypto du Top 500 (24h) :',
     token: 'Token', symbol: 'Symbole', chain: 'Chaîne', project: 'Projet', catalyst: 'Catalyseur',
-    about: 'Et $FRANC dans tout ça ?', waking: 'Le coq se réveille… 👀🔥', eco: 'Écosystème $FRANC',
-    story: "L'histoire ne fait que commencer.", coming: 'Cocorico arrive.',
   } : {
-    gainer: kind === 'dump' ? 'Top 500 Biggest Loser — Last 24h' : 'Top 500 Biggest Gainer — Last 24h',
+    gainer: 'Top 500 Biggest crypto ' + (kind === 'dump' ? 'Loser' : 'Gainer') + ' (Last 24h) :',
     token: 'Token', symbol: 'Symbol', chain: 'Chain', project: 'Project', catalyst: 'Catalyst',
-    about: 'And what about $FRANC?', waking: 'The rooster is waking up… 👀🔥', eco: '$FRANC Ecosystem',
-    story: 'The story is only beginning.', coming: 'Cocorico is coming.',
   }
-  const headTitle = kind === 'dump' ? 'COCORICO DUMP 📉' : 'COCORICO PUMP 🚀'
   const pct = (coin.change >= 0 ? '+' : '') + coin.change.toFixed(1) + '%'
   const moveEmoji = kind === 'dump' ? '🔻' : '📈'
   return [
-    '🐓 <b>' + headTitle + '</b>',
     '📊 <b>' + L.gainer + '</b>',
-    '',
     '🔥 <b>$' + esc(coin.symbol) + ' ' + pct + ' ' + moveEmoji + '</b>',
     '',
     '🪙 <b>' + L.token + ':</b> ' + esc(coin.name),
@@ -303,28 +227,21 @@ function buildPump(lang: 'en' | 'fr', kind: 'pump' | 'dump', coin: Coin, chainNa
 
 async function generateMove(kind: 'pump' | 'dump'): Promise<{ ok: boolean; en: string; fr: string; x?: string; logText: string; reason: string }> {
   const { coin, reason } = await fetchTopMover(kind)
-  if (!coin) return { ok: false, en: '', fr: '', logText: '', reason: '[Cocorico ' + (kind === 'dump' ? 'Dump' : 'Pump') + '] ' + reason }
+  if (!coin) return { ok: false, en: '', fr: '', logText: '', reason: '[' + kind + '] ' + reason }
   const detail = await fetchCoinDetail(coin.id)
-  const [projectEn, catalystEn, franc] = await Promise.all([projectClause(coin, detail), groundedCatalyst(coin, kind), francMc()])
+  const [projectEn, catalystEn] = await Promise.all([projectClause(coin, detail), groundedCatalyst(coin, kind)])
   // On ne traduit QUE les deux textes dynamiques (projet + catalyseur) ; les
   // libellés sont des gabarits bilingues fixes → jamais de mélange EN/FR.
   const [projectFr, catalystFr] = await Promise.all([translateFr(projectEn), translateFr(catalystEn)])
   const chainEn = detail.chain ? capWords(detail.chain) : 'its own native blockchain'
   const chainFr = detail.chain ? capWords(detail.chain) : 'blockchain native'
-  const en = buildPump('en', kind, coin, chainEn, projectEn, catalystEn, franc)
-  const fr = buildPump('fr', kind, coin, chainFr, projectFr, catalystFr, franc)
+  const en = buildPump('en', kind, coin, chainEn, projectEn, catalystEn)
+  const fr = buildPump('fr', kind, coin, chainFr, projectFr, catalystFr)
   const dump = kind === 'dump'
-  const x = (dump ? '📉 Cocorico Dump : ' : '🚀 Cocorico Pump : ') + esc(coin.name) + ' ($' + esc(coin.symbol) + ') ' + (coin.change >= 0 ? '+' : '') + coin.change.toFixed(1).replace('.', ',') + ' % en 24h, la plus forte ' + (dump ? 'baisse' : 'hausse') + ' du Top 500.' + NL + NL + esc(catalystFr)
+  const x = (dump ? '📉 ' : '🚀 ') + esc(coin.name) + ' ($' + esc(coin.symbol) + ') ' + (coin.change >= 0 ? '+' : '') + coin.change.toFixed(1).replace('.', ',') + ' % en 24h, la plus forte ' + (dump ? 'baisse' : 'hausse') + ' crypto du Top 500.' + NL + NL + esc(catalystFr)
   return { ok: true, en, fr, x, logText: coin.name + ' — ' + catalystEn, reason: '' }
 }
 
-// -- Telegram + bandeau ----------------------------------------
-const IMG_BASE = 'https://mubqtnqulpyehkgubhnh.supabase.co/storage/v1/object/public/assets/'
-function imageUrl(kind: 'pump' | 'dump'): string {
-  // URL STABLE (pas de cache-buster) : Telegram reutilise l'image en cache.
-  const file = kind === 'dump' ? 'Cocorico Dump.png' : 'Cocorico Pump.png'
-  return IMG_BASE + encodeURIComponent(file)
-}
 // -- Point d'entree --------------------------------------------
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('CRON_SECRET')
@@ -353,15 +270,13 @@ Deno.serve(async (req: Request) => {
     try {
       const result = await generateMove(kind)
       if (!result.ok) { console.error('daily-pump echec:', result.reason); return }
-      const img = imageUrl(kind)
       // EN (défaut) -> Crypto Coop, en HTML (gras). FR pré-enregistré (bouton 🇬🇧/🇫🇷).
-      const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: img }, en: result.en, fr: result.fr })
+      const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: null, en: result.en, fr: result.fr })
       if (!id) { console.error('daily-pump: envoi Telegram refuse'); return }
       // 480 caracteres au plus sur les reseaux : sans le projet si besoin, sinon la version courte.
       const fits = (s: string) => size(stripTags(s)) <= 480
       const slim = result.fr.replace(/\n\n🧩[^\n]*\n[^\n]*/u, '')
-      await queueNews(fits(result.fr) ? result.fr : fits(slim) ? slim : result.x || slim, '', result.x, undefined, result.fr)   // l'affiche reste sur Telegram
-      await dmOwnerCopy(botToken, stripTags(result.en))   // copie EN (texte brut) -> owner (pour X)
+      await queueNews(fits(result.fr) ? result.fr : fits(slim) ? slim : result.x || slim, '', result.x, undefined, result.fr)
       await markSent(slot)
       console.log('daily-pump poste:', result.logText.slice(0, 80))
     } catch (e) { console.error('daily-pump bg exception:', String(e)) }

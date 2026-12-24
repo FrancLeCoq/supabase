@@ -25,7 +25,7 @@
 
 import { esc, formatCall, isNone, stripTags } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { dmOwnerCopy, logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
+import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
@@ -33,21 +33,6 @@ const NL = String.fromCharCode(10)
 
 // -- Telegram : groupes & topics -------------------------------
 const CRYPTO_THREAD_EN = 1490       // topic EN " Crypto Coop "
-
-// -- Bandeaux (bucket public "assets") -------------------------
-const IMG_BASE = 'https://mubqtnqulpyehkgubhnh.supabase.co/storage/v1/object/public/assets/'
-const KIND_IMAGE: Record<string, string> = {
-  morning: 'Crypto Morning.png',
-  midday: 'Crypto Midday.png',
-  evening: 'Crypto Evening.png',
-}
-function imageUrlFor(kind: string): string {
-  const f = KIND_IMAGE[kind]
-  if (!f) return ''
-  // URL STABLE (pas de cache-buster) : Telegram met l'image en cache et la
-  // reutilise au lieu de la re-telecharger a chaque envoi.
-  return IMG_BASE + encodeURIComponent(f)
-}
 
 // -- Réseau ----------------------------------------------------
 async function tfetch(input: string, init: RequestInit = {}, ms = 10000): Promise<Response> {
@@ -291,7 +276,6 @@ Deno.serve(async (req: Request) => {
   let kind: 'morning' | 'midday' | 'evening' = 'morning'
   let dryRun = false
   let carry = readCarry(null)
-  let ownerOnly = false   // n'envoie QUE la copie owner (pour X), sans poster dans les groupes
   try {
     const body = await req.json()
     if (body && (body.kind === 'midday' || body.kind === 'midi')) kind = 'midday'
@@ -299,10 +283,9 @@ Deno.serve(async (req: Request) => {
     else if (body && (body.kind === 'morning' || body.kind === 'gm')) kind = 'morning'
     if (body && body.dryRun === true) dryRun = true
     carry = readCarry(body?.carry)
-    if (body && body.ownerOnly === true) ownerOnly = true
   } catch { /* corps vide -> morning */ }
 
-  const gen = () => kind === 'evening' ? generateEvening(carry) : generateNews(carry, dryRun ? undefined : { fn: 'daily-crypto', body: { kind, ownerOnly } })
+  const gen = () => kind === 'evening' ? generateEvening(carry) : generateNews(carry, dryRun ? undefined : { fn: 'daily-crypto', body: { kind } })
 
   if (dryRun) {
     const r: any = await gen()
@@ -314,23 +297,18 @@ Deno.serve(async (req: Request) => {
   const bg = (async () => {
     try {
       const result: any = await gen()
-      if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); if (result.next) await relay('daily-crypto', { kind, ownerOnly }, result.next); return }
+      if (!result.ok) { console.error('daily-crypto[' + kind + '] échec:', result.reason); if (result.next) await relay('daily-crypto', { kind }, result.next); return }
       const en = result.en, frText = result.fr
-      // Mode "ownerOnly" : uniquement la copie owner (pour X), AUCUN post groupe.
-      if (ownerOnly) { await dmOwnerCopy(botToken, stripTags(en)); console.log('daily-crypto[' + kind + '] ownerOnly envoyé'); return }
-      const imgUrl = imageUrlFor(kind)
       if (!await closeJob(result.job)) return   // deja publie par une autre execution
       if (result.review) {
-        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider', everywhere: true, banner: true })
+        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: null, textOnly: true, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider', everywhere: true })
         return
       }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
-      const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: { url: imgUrl }, en, fr: frText })
+      const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: null, en, fr: frText })
       if (!id) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse'); return }
-      await queueNews(result.social || frText, '', result.x, result.threads)   // l'affiche reste sur Telegram
+      await queueNews(result.social || frText, '', result.x, result.threads)
       await logTopic(kind, result.logText || stripTags(en))
-      // Copie EN -> owner (pour X) pour le Crypto Evening (19h50).
-      if (kind === 'evening') await dmOwnerCopy(botToken, stripTags(en))
       await markSent(KIND_JOB[kind] || ('crypto-' + kind))
       console.log('daily-crypto[' + kind + '] posté:', (result.logText || stripTags(en)).slice(0, 80))
     } catch (e) { console.error('daily-crypto[' + kind + '] bg exception:', String(e)) }

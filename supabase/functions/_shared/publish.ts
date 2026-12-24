@@ -106,7 +106,7 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   return { id, fileId }
 }
 
-// -- Copie pour X (owner) ---------------------------------------
+// -- Messages prives du owner -----------------------------------
 export function xRow(text: string): any[] {
   const x = { text: '📤 Publier sur X', url: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) }
   return text.length <= 256 ? [{ text: '📋 Copier', copy_text: { text } }, x] : [x]
@@ -114,7 +114,6 @@ export function xRow(text: string): any[] {
 export async function dmOwner(token: string, text: string, keyboard?: any[][]): Promise<void> {
   await tg(token, 'sendMessage', { chat_id: OWNER_ID, text, disable_web_page_preview: true, ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}) })
 }
-export const dmOwnerCopy = (token: string, text: string) => dmOwner(token, text, [xRow(text)])
 
 // -- Brouillons a valider ---------------------------------------
 //  L'image est envoyee au owner ; Telegram la garde et nous rend un file_id,
@@ -129,7 +128,6 @@ export interface Draft {
   xPost?: boolean                         // post X (/x) : le francais d'abord, bouton « X seulement »
   textOnly?: boolean                      // message sans photo par nature (/x)
   everywhere?: boolean                    // publie aussi sur Threads, X et Facebook
-  banner?: boolean                        // affiche : sur Telegram seulement, les reseaux recoivent le texte
 }
 export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const html = d.html !== false
@@ -143,7 +141,7 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   if (!id) { await dmOwner(token, '⚠️ ' + d.label + ' : brouillon non enregistré, réessaie.'); return false }
   const kb: any[][] = []
   const all = d.everywhere ? 'a' : '', where = d.everywhere ? ' partout' : ''   // pd:aimg / pd:atxt = tous les canaux
-  if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + (d.banner && all ? 'b' : all) + 'img:' + id }])
+  if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + all + 'img:' + id }])
   if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '🌐 Publier' + where : '📝 Publier' + where + ' sans image', callback_data: 'pd:' + all + 'txt:' + id }])
   if (d.xPost) kb.unshift([{ text: '🚀 Publier sur X seulement', callback_data: 'pd:x:' + id }])
   kb.push(xRow(stripTags(noCredit(d.xPost ? d.fr : d.en))))

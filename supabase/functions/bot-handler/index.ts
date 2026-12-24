@@ -652,7 +652,7 @@ Deno.serve(async (req) => {
       }
 
       // ── Brouillons d'actu : publier avec / sans image, ou annuler (OWNER) ──
-      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:bimg:<id> (idem, affiche sur Telegram seulement) | pd:x:<id> (X seulement) | pd:no:<id>  (table publish_drafts)
+      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:x:<id> (X seulement) | pd:no:<id>  (table publish_drafts)
       if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
         const [, action, draftId] = cb.data.split(':')
@@ -679,10 +679,10 @@ Deno.serve(async (req) => {
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
           // d.html = false : textes bruts, a proteger car les reseaux lisent du HTML.
           const safe = (s: string) => d.html === false ? esc(s) : s
-          if (/^[ab]/.test(action) || action === 'thr') {
+          if (action.startsWith('a') || action === 'thr') {
             nets = true
             const link = 'https://t.me/LeCoqFrancis/' + (d.thread_id || 1) + '/' + id
-            await publishEverywhere(cbToken, { title: d.log_slot === 'x_post' ? 'Post X' : 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId: action === 'bimg' ? '' : fileId })
+            await publishEverywhere(cbToken, { title: d.log_slot === 'x_post' ? 'Post X' : 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId })
           }
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
@@ -1110,7 +1110,7 @@ Deno.serve(async (req) => {
         `07h00 — 🌍 World Roost · Matin\n` +
         `07h55 — ⏰ Crypto Morning\n` +
         `08h50 — 😄 Bonjour du matin\n` +
-        `09h45 — ⚡ Cocorico Dump\n` +
+        `09h45 — 📉 Plus forte baisse crypto (Top 500)\n` +
         `10h40 — 🌍 World Roost · Éco\n` +
         `11h35 — 🇫🇷 Le Coq de Midi\n` +
         `12h30 — 🌞 Crypto Midday\n` +
@@ -1118,14 +1118,14 @@ Deno.serve(async (req) => {
         `14h20 — 📸 Photo Hot Wings (NAS)\n` +
         `15h15 — 🇪🇺 Le Cocorico Express\n` +
         `16h10 — 🌍 World Roost · Tech\n` +
-        `17h05 — 🚀 Cocorico Pump\n` +
+        `17h05 — 🚀 Plus forte hausse crypto (Top 500)\n` +
         `18h00 — 🌍 World Roost · Soir\n` +
         `18h55 — 🏁 Actu F1 ou MotoGP (sans redite sur 14 jours)\n` +
         `19h50 — 🌆 Crypto Evening\n` +
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post et /postprog tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou par /xp). Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
+        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post et /postprog tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou par /xp).\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
