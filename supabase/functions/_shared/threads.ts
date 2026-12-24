@@ -6,7 +6,7 @@ import { stripTags } from './ai.ts'
 import { isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
 const API = 'https://graph.threads.net/'
-const MAX = 500
+export const MAX = 500
 const RENEW_MS = 7 * 86400000
 
 export interface Account { token: string; id: string; username: string; renewed_at: string }

@@ -27,7 +27,8 @@ import { isClip, isGif } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
-import { askPlaces, choiceKeyboard, publishPost, readMedia } from './post.ts'
+import { askPlaces, choiceKeyboard, maxText, publishPost, readMedia } from './post.ts'
+import { askXp, xpButton } from './xp.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
 import { postSetup, refreshSetups, setupOf } from './setups.ts'
@@ -579,6 +580,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── /xp (OWNER) : xp:1 (X payant) | xp:0 (X gratuit) ──
+      if (/^xp:[01]$/.test(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(xpButton(cbToken, cb.data, cb.message).catch((e) => console.error('xp:', String(e))))
+        return new Response('ok')
+      }
+
       // ── /postprog, /postlist (OWNER) ──
       if (isProg(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(progButton(cbToken, cb.data, cb.message).catch((e) => console.error('postprog:', String(e))))
@@ -592,8 +599,8 @@ Deno.serve(async (req) => {
         const keyboard = (reply_markup: any) => tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup })
         const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés au bout de 14 jours). Relance /post.')
         if (action === 'pr') {
-          const { data: d } = await cbSupa.from('publish_drafts').select('photo_file_id').eq('id', id).is('claimed_at', null).maybeSingle()
-          if (d) await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || ''))
+          const { data: d } = await cbSupa.from('publish_drafts').select('photo_file_id,en').eq('id', id).is('claimed_at', null).maybeSingle()
+          if (d) await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || '', d.en || ''))
           else await gone()
           return new Response('ok')
         }
@@ -615,7 +622,7 @@ Deno.serve(async (req) => {
           }
           // Rien n'est parti : les cases reviennent pour changer le choix.
           await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', id)
-          await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || ''))
+          await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || '', d.en || ''))
         })().catch((e) => console.error('post:', String(e))))
         return new Response('ok')
       }
@@ -640,7 +647,7 @@ Deno.serve(async (req) => {
           return new Response('ok')
         }
         await cbSupa.from('admin_pending').upsert({ owner_id: OWNER_ID, action: 'breaking:' + meta.cat, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-        await said(bnTitle(meta) + ' — quel sujet ?\n' + (meta.cat === 'x' ? 'Écris-le ici, je rédige le post : une accroche, puis le sujet développé, en 280 caractères maximum.' : 'Réponds avec le sujet. Si c\'est un potin (X/Twitter…), ajoute la source, je le mettrai en forme comme rumeur.'))
+        await said(bnTitle(meta) + ' — quel sujet ?\n' + (meta.cat === 'x' ? 'Écris-le ici, je rédige le post : une accroche, puis le sujet développé.' : 'Réponds avec le sujet. Si c\'est un potin (X/Twitter…), ajoute la source, je le mettrai en forme comme rumeur.'))
         return new Response('ok')
       }
 
@@ -989,7 +996,7 @@ Deno.serve(async (req) => {
           await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':' + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
           await sendMessage(token, chatId, media
             ? (isGif(media) ? '🎞️ GIF reçu.' : isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou continue sans texte.'
-            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo ou un GIF (20 Mo maximum), ou juste un texte, de 480 caractères au plus. Avec une image, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : 'Tu choisiras ensuite où publier.'),
+            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo ou un GIF (20 Mo maximum), ou juste un texte, de ' + await maxText() + ' caractères au plus. Avec une image, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : 'Tu choisiras ensuite où publier.'),
             media ? { reply_markup: { inline_keyboard: [[{ text: '➡️ Continuer sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
           return new Response('ok')
         }
@@ -1074,7 +1081,7 @@ Deno.serve(async (req) => {
         `<i>(classements et calendriers en image)</i>\n\n` +
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
-        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X de 280 caractères maximum\n` +
+        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X : 280 caractères au plus, 480 avec X payant\n` +
         `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n` +
         `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
@@ -1091,7 +1098,7 @@ Deno.serve(async (req) => {
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
         `/buystars · /cashback — Stars & cashback\n/en · /fr — langue · /play · /skip — jeux\n\n` +
-        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/instagram — Relier le compte Instagram (direct ou Buffer)\n/tiktok — Relier le compte TikTok (Buffer)\n/youtube — Relier la chaîne YouTube (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
+        `<b>ℹ️ Utilitaires</b>\n/xfranc — Post X $FRANC (CA + liens)\n/threads — Relier le compte Threads\n/facebook — Relier la page Facebook\n/buffer — Relier le compte X (Buffer)\n/xp — X payant (posts entiers) ou gratuit (280 caractères)\n/instagram — Relier le compte Instagram (direct ou Buffer)\n/tiktok — Relier le compte TikTok (Buffer)\n/youtube — Relier la chaîne YouTube (Buffer)\n/commandes — cette liste\n/horaires — programme journalier\n/gemini — modèles IA par fonctionnalité`)
       return new Response('ok')
     }
 
@@ -1118,7 +1125,7 @@ Deno.serve(async (req) => {
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
-        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post et /postprog tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : version courte de 280 caractères maximum. Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
+        `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post et /postprog tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (/xp). Les affiches Crypto Coop restent sur Telegram\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement tes vidéos envoyées par /post ou /postprog\n\n` +
         `<b>2️⃣ Golden Rooster 🔞</b>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
@@ -1295,6 +1302,11 @@ Deno.serve(async (req) => {
         : '❌ Facebook refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }
+    // /xp (OWNER, prive) : X payant ou gratuit.
+    if (text === '/xp') {
+      if (userId === OWNER_ID && msg.chat?.type === 'private') await askXp(token)
+      return new Response('ok')
+    }
     // /buffer (OWNER, prive) : relie le compte X par Buffer (memes precautions).
     if (text.split(/\s+/)[0] === '/buffer') {
       if (userId !== OWNER_ID || msg.chat?.type !== 'private') return new Response('ok')
@@ -1307,7 +1319,7 @@ Deno.serve(async (req) => {
       await deleteMessage(token, chatId, messageId)
       const r = await connectBuffer(key)
       await sendMessage(token, chatId, r.name
-        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin.${r.ig ? `\n\n📸 Instagram relié aussi : <b>${esc(r.ig)}</b> (photos et vidéos).` : ''}${r.tt ? `\n\n🎵 TikTok relié aussi : <b>${esc(r.tt)}</b> (vidéos de /post et /postprog).` : ''}`
+        ? `✅ Compte X relié par Buffer : <b>${esc(r.name)}</b>\n\nLes prochaines actus World Roost, French Coop et Crypto Coop y seront publiées, raccourcies à 280 caractères si besoin (X payant : /xp).${r.ig ? `\n\n📸 Instagram relié aussi : <b>${esc(r.ig)}</b> (photos et vidéos).` : ''}${r.tt ? `\n\n🎵 TikTok relié aussi : <b>${esc(r.tt)}</b> (vidéos de /post et /postprog).` : ''}`
         : '❌ Buffer refuse : ' + esc(r.error) + '.')
       return new Response('ok')
     }

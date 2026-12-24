@@ -59,10 +59,10 @@ export async function deliver(token: string, name: string, body: any, run: () =>
 }
 // Actu automatique, TOUJOURS EN FRANCAIS sur les reseaux (la langue de Telegram ne
 // change rien). Instagram ne recoit que les actus avec photo.
-// x, threads : textes propres a ces reseaux, si leur mise en page differe.
-export async function queueNews(fr: string, fileId = '', x = fr, threads = fr): Promise<void> {
+// x, threads : textes propres a ces reseaux, si leur mise en page differe. Avec X payant (/xp), X recoit full, le texte entier.
+export async function queueNews(fr: string, fileId = '', x = fr, threads = fr, full = fr): Promise<void> {
   await queuePost('threads', threads, fileId)
-  await queuePost('buffer', x, fileId)
+  await queuePost('buffer', (await loadAccount('buffer'))?.paid ? full : x, fileId)
   await queuePost('facebook', fr, fileId)
   if (fileId && await hasInstagram()) await queuePost('buffer', fr, fileId, undefined, 'instagram')
 }

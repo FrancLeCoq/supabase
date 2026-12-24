@@ -360,7 +360,7 @@ Deno.serve(async (req: Request) => {
       // 480 caracteres au plus sur les reseaux : sans le projet si besoin, sinon la version courte.
       const fits = (s: string) => size(stripTags(s)) <= 480
       const slim = result.fr.replace(/\n\n🧩[^\n]*\n[^\n]*/u, '')
-      await queueNews(fits(result.fr) ? result.fr : fits(slim) ? slim : result.x || slim, '', result.x)   // l'affiche reste sur Telegram
+      await queueNews(fits(result.fr) ? result.fr : fits(slim) ? slim : result.x || slim, '', result.x, undefined, result.fr)   // l'affiche reste sur Telegram
       await dmOwnerCopy(botToken, stripTags(result.en))   // copie EN (texte brut) -> owner (pour X)
       await markSent(slot)
       console.log('daily-pump poste:', result.logText.slice(0, 80))

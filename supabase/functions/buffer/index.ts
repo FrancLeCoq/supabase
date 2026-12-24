@@ -1,9 +1,9 @@
 // ================================================================
-//  buffer — publie sur X (raccourci a 280 caracteres), TikTok, YouTube (Buffer) ou Instagram.
+//  buffer — publie sur X (raccourci a 280 caracteres, sauf X payant : /xp), TikTok, YouTube (Buffer) ou Instagram.
 //  POST (x-cron-secret) { text?, fileId?, asked?, report?, to?: 'instagram' | 'tiktok' | 'youtube' } ; dryRun: true -> texte seul.
 // ================================================================
 import { stripTags } from '../_shared/ai.ts'
-import { publishInstagram, publishTikTok, publishX, publishYouTube, xPost } from '../_shared/buffer.ts'
+import { publishInstagram, publishTikTok, publishX, publishYouTube, xAccount, xMax, xPost } from '../_shared/buffer.ts'
 import { deliver, type Result } from '../_shared/social.ts'
 
 const TO: Record<string, [string, (text: string, fileId: string) => Promise<Result>]> = {
@@ -19,7 +19,7 @@ Deno.serve(async (req: Request) => {
   const text = String(body?.text || '').trim(), fileId = String(body?.fileId || '')
   const [name, publish] = TO[String(body?.to || '')] || TO['']
   if (!text && !fileId) return new Response('bad request', { status: 400 })
-  if (body?.dryRun === true) return Response.json(await xPost(text, !!fileId))
+  if (body?.dryRun === true) return Response.json(await xPost(text, !!fileId, xMax(await xAccount())))
   ;(globalThis as any).EdgeRuntime?.waitUntil?.(deliver(token, name, body, () => publish(text, fileId), stripTags(text)))
   return new Response('accepted', { status: 202 })
 })
