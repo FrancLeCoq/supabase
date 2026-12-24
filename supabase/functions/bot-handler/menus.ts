@@ -37,6 +37,8 @@ export const MENU_DEEPLINK     = 'https://t.me/FrancisLeCoqBot?start=menu'     /
 
 export const RULES_DEEPLINK    = 'https://t.me/FrancisLeCoqBot?start=rules'    // ouvre le bot ET le menu des règles
 
+export const SPICY_DEEPLINK    = 'https://t.me/FrancisLeCoqBot?start=spicy'    // accès au Golden Rooster (18+)
+
 export const BUY_FRANC_SOL_URL = 'https://pump.fun/coin/AacckLUizxHFpSGdcN9ppEfv2UCbdqZspEhHeR8Gpump'
 
 export const BUY_FRANC_TON_URL = 'https://t.me/blum/app?startapp=memepadjetton_FRANC_Frudn-ref_E0h3KDx1jH'
@@ -108,7 +110,7 @@ export const GAMES: Array<{
       `🎯 11 levels — Level 11 is <b>Sudden Death</b> — fight to the end!\n\n` +
       `💎 <b>$FRANC Holder bonuses:</b>\n` +
       `❤️ 10 lives to start (instead of 1)\n` +
-      `💖 +1 life every 100 points\n\n` +
+      `💖 +1 life every 100 points (10 lives at most)\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {

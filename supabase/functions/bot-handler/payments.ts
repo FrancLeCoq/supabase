@@ -57,12 +57,12 @@ export async function sendCashbackOffer(token: string, chatId: number, isFR: boo
   const txt = isFR
     ? `🔓 <b>Débloque tout l'univers Francis — 100⭐</b>\n\n` +
       `Paye une fois avec des Telegram Stars et accède à vie à tout :\n` +
-      `• Écrire dans The Chicken Coop\n• Tous les bonus de jeu\n• Modes Holders\n\n` +
+      `• Tous les niveaux et modes des jeux\n• Tous les bonus de jeu\n\n` +
       `🎁 En retour, tu reçois <b>50⭐ d'équivalent $FRANC</b> en cashback.\n` +
       `Après le paiement, le bot te demandera ton adresse pour t'envoyer le cashback (ou tape <code>/cashback TON_ADRESSE</code>).`
     : `🔓 <b>Unlock the whole Francis universe — 100⭐</b>\n\n` +
       `Pay once with Telegram Stars for lifetime access to everything:\n` +
-      `• Write in The Chicken Coop\n• All game bonuses\n• Holder modes\n\n` +
+      `• Every level and mode in the games\n• All game bonuses\n\n` +
       `🎁 In return you get <b>50⭐ worth of $FRANC</b> as cashback.\n` +
       `After payment, the bot will ask for your address to send the cashback (or type <code>/cashback YOUR_ADDRESS</code>).`
   if (!link) {
