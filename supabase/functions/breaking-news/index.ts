@@ -73,7 +73,8 @@ async function writeX(subject: string, facts: string): Promise<string> {
       'ACCROCHE: <une phrase complète et percutante qui donne l\'essentiel>',
       'TEXTE: <une ou deux phrases qui développent le sujet sans répéter l\'accroche>',
       'RÈGLES :',
-      '- Les deux lignes ensemble : ' + goal + ' caractères maximum, espaces compris. Compte-les.',
+      '- Les deux lignes ensemble : entre ' + (goal - 50) + ' et ' + goal + ' caractères, espaces compris. Compte-les.',
+      '- Nombres en chiffres : 21e, 100 000 euros, 7,2 %.',
       '- Uniquement le sujet et les faits ci-dessus : aucun chiffre, nom, date ou résultat inventé, aucun lien de cause ajouté.',
       '- Vivant et clair, sans sensationnalisme ni opinion politique. Aucun émoji, hashtag, lien, guillemet autour du texte ni markdown. Garde les $TICKERS du sujet.',
       '- Si rien n\'a été trouvé en ligne : une annonce du propriétaire se présente comme une annonce, une information invérifiable comme une rumeur.',
@@ -131,7 +132,7 @@ async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<
   const note = [s.wide ? 'Rien d\'inédit sur 12 h : recherche élargie à 48 h.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : ''].filter(Boolean).join(NL)
   if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, everywhere: true } }
   const trend = (s.facts.match(/TREND\W{0,6}([^\n]+)/i)?.[1] || '').replace(/[*"»]+/g, '').trim()
-  const draft = await xDraft(s.item.head, stripTags(s.facts), s.en, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))
+  const draft = await xDraft(s.item.head, s.facts + NL + stripTags(s.en), s.en, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))
   return { draft, error: 'Impossible de rédiger ce post cette fois. Réessaie.', trace: s.trace, job: s.job }
 }
 const make = (ask: Ask, carry: Carry, dry = false) => ask.auto ? fromNews(ask, carry, dry) : fromSubject(ask, carry, dry)
