@@ -14,7 +14,7 @@ function pauseScopeLabel(scope: string): string {
   return scope === 'chickencoop' ? 'The Chicken Coop'
     : 'les échanges individuels (DM + Business)'
 }
-import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_MENU_TEXT, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, buildGameRulesKeyboard, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
+import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_MENU_TEXT, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, gameRules, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
 import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
@@ -29,6 +29,7 @@ import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, publishPost, readMedia } from './post.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
+import { RULES_MENU_FR } from './rules-fr.ts'
 import { postSetup, refreshSetups, setupOf } from './setups.ts'
 import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
@@ -731,6 +732,8 @@ Deno.serve(async (req) => {
       }
 
       // ── Menu "Rules" : liste des jeux (navigation sur place) ──
+      // En privé : langue choisie dans le bot. Dans le groupe : anglais.
+      const rulesInFrench = async () => cb.message?.chat?.type === 'private' && await getLang(cbSupa, cbUser.id.toString()) === 'fr'
       if (cb.data === 'rules_menu') {
         if (cb.message) {
           await fetch(`https://api.telegram.org/bot${cbToken}/editMessageText`, {
@@ -740,7 +743,7 @@ Deno.serve(async (req) => {
               message_id: cb.message.message_id,
               parse_mode: 'HTML',
               disable_web_page_preview: true,
-              text: RULES_MENU_TEXT,
+              text: await rulesInFrench() ? RULES_MENU_FR : RULES_MENU_TEXT,
               reply_markup: buildRulesMenuKeyboard()
             })
           })
@@ -759,8 +762,7 @@ Deno.serve(async (req) => {
               message_id: cb.message.message_id,
               parse_mode: 'HTML',
               disable_web_page_preview: true,
-              text: game.rules,
-              reply_markup: buildGameRulesKeyboard(game)
+              ...gameRules(game, await rulesInFrench())
             })
           })
         }
@@ -1653,7 +1655,7 @@ Deno.serve(async (req) => {
     }
 
     if (text === '/rules' || text === '/start rules' || btnIs(text, 'rules')) {
-      await sendMessage(token, chatId, RULES_MENU_TEXT, {
+      await sendMessage(token, chatId, tr(RULES_MENU_FR, RULES_MENU_TEXT), {
         reply_markup: buildRulesMenuKeyboard()
       })
       return new Response('ok')

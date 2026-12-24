@@ -1,4 +1,6 @@
 // Module issu du decoupage de bot-handler (logique identique, code deplace).
+import { RULES_FR } from './rules-fr.ts'
+
 export const FRANCRUN_URL   = 'https://t.me/FrancisLeCoqBot/FrancRun'
 
 export const ORMUZ_URL      = 'https://t.me/FrancisLeCoqBot/Hormuz'
@@ -91,7 +93,7 @@ export const GAMES: Array<{
       `💀 Level 11 = Sudden Death — fight to the end!\n\n` +
       `💎 <b>$FRANC Holder bonuses:</b>\n` +
       `❤️ 10 lives to start (instead of 1)\n` +
-      `🔫 Triple shot — auto-targets multiple enemies\n` +
+      `🔫 Triple shot — auto-targets multiple enemies\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {
@@ -205,7 +207,7 @@ export const GAMES: Array<{
       `🔤 Swipe across the hidden words — horizontal, vertical, diagonal & reversed\n` +
       `🎯 <b>5 difficulties</b>: Very Easy → Very Hard (bigger grids, more words, trickier paths)\n` +
       `🎮 <b>Single Grid</b> — pick a difficulty and clear the grid\n` +
-      `🏆 <b>Competition</b> — chain grids with lives, earn virtual $FRANC & climb the TOP 3\n` +
+      `🏆 <b>Competition</b> — chain grids with 3 lives, earn virtual $FRANC & climb the TOP 3\n` +
       `💡 Hints & first-letter Reveal available (at a $FRANC cost in Competition)\n\n` +
       `💎 <b>Trial vs $FRANC Holder:</b>\n` +
       `⏱️ <b>Free</b> — Very Easy & Easy grids\n` +
@@ -415,15 +417,19 @@ export function buildRulesMenuKeyboard() {
   return { inline_keyboard: rows }
 }
 
-// Clavier de l'écran "règles d'un jeu" : Play + Retour aux règles.
+// Écran "règles d'un jeu" : texte + Play + Retour aux règles, dans la langue du membre.
+// Un jeu sans version française (rules-fr.ts) s'affiche en anglais.
 
-export function buildGameRulesKeyboard(game: { playLabel: string; url: string }) {
-  return { inline_keyboard: [
-    [{ text: game.playLabel, url: game.url }],
-    [{ text: '⬅ Back to rules', callback_data: 'rules_menu' }]
-  ]}
+export function gameRules(game: { key: string; playLabel: string; url: string; rules: string }, isFR: boolean) {
+  const fr = isFR ? RULES_FR[game.key] : undefined
+  return {
+    text: fr?.rules ?? game.rules,
+    reply_markup: { inline_keyboard: [
+      [{ text: fr?.play ?? game.playLabel, url: game.url }],
+      [{ text: isFR ? '⬅ Retour aux règles' : '⬅ Back to rules', callback_data: 'rules_menu' }]
+    ]}
+  }
 }
-
 
 export const RULES_MENU_TEXT =
   `🎉 <b>Welcome to Francis' Games Universe</b>\n\n` +
