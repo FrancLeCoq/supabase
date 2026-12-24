@@ -4,7 +4,7 @@
 //  traduction vers l'autre langue ; French Coop toujours en francais), et en francais sur Threads, X (raccourci si besoin),
 //  Facebook, Instagram (photo ou video), TikTok et YouTube (video). /postprog (prog.ts) : idem, a l'heure choisie.
 // ================================================================
-import { esc, formatCall } from '../_shared/ai.ts'
+import { esc, formatCall, tfetch } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
 import { hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
@@ -42,8 +42,34 @@ export function mediaOf(msg: any): { media: string; error: string } {
     if (mb > 20) return { media: '', error: '❌ Vidéo trop lourde : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). Rien n\'a été publié. Raccourcis-la ou envoie-la en qualité réduite.' }
     return { media: (msg.animation ? 'animation:' : 'video:') + clip.file_id, error: '' }
   }
-  if (doc || msg.video_note) return { media: '', error: '❌ Envoie-le comme une photo, une vidéo ou un GIF normal, pas en fichier ni en message vidéo rond. Rien n\'a été publié.' }
+  if (doc?.mime_type === 'image/webp') return { media: '', error: '❌ C\'est une image WebP, pas un GIF : Telegram ne sait pas l\'animer. Récupère-la en GIF ou en vidéo MP4, puis renvoie-la. Rien n\'a été publié.' }
+  if (doc || msg.video_note) return { media: '', error: '❌ Envoie-le comme une photo, une vidéo ou un GIF normal, pas en fichier ni en message vidéo rond' + (doc?.mime_type ? ' (reçu : ' + esc(doc.mime_type) + ')' : '') + '. Rien n\'a été publié.' }
   return { media: String(msg.photo?.[msg.photo.length - 1]?.file_id || ''), error: '' }
+}
+// Idem, en acceptant un GIF arrive en fichier : renvoye a Telegram comme animation,
+// il devient un MP4 sans son, le seul format que les reseaux savent lire.
+export async function readMedia(token: string, msg: any): Promise<{ media: string; error: string }> {
+  const f = msg.animation || msg.document, mime = String(f?.mime_type || '')
+  if (!f || !(mime === 'image/gif' || (mime !== 'video/mp4' && /\.gif$/i.test(f.file_name || '')))) return mediaOf(msg)
+  const no = (why: string) => ({ media: '', error: '❌ ' + why + ' Rien n\'a été publié.' })
+  const mb = (Number(f.file_size) || 0) / 1048576
+  if (mb > 20) return no('GIF trop lourd : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots).')
+  let gif: Blob
+  try {
+    const file = await tg(token, 'getFile', { file_id: f.file_id })
+    if (!file?.file_path) throw new Error('getFile')
+    const res = await tfetch('https://api.telegram.org/file/bot' + token + '/' + file.file_path, {}, 20000)
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    gif = new Blob([await res.arrayBuffer()], { type: 'image/gif' })
+  } catch (e) { console.error('gif: lecture', String(e)); return no('Impossible de relire ce GIF chez Telegram, renvoie-le.') }
+  const form = new FormData()
+  form.append('chat_id', String(OWNER_ID))
+  form.append('animation', gif, 'francis.gif')
+  form.append('caption', '🎞️ Aperçu de ton GIF')
+  const clip = (await tg(token, 'sendAnimation', form))?.animation
+  if (clip?.mime_type === 'video/mp4') return { media: 'animation:' + clip.file_id, error: '' }
+  console.error('gif: non converti', mime, Math.round(mb * 10) / 10 + ' Mo', f.width + 'x' + f.height, clip?.mime_type || 'refus')
+  return no('Telegram n\'a pas réussi à convertir ce GIF (' + (mb < 0.1 ? 'moins de 0,1' : mb.toFixed(1).replace('.', ',')) + ' Mo). Envoie-le plutôt en vidéo MP4.')
 }
 
 const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']
