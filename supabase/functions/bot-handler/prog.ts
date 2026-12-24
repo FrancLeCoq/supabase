@@ -27,7 +27,7 @@ const state = (p: Post) => sending(p) ? '⏳ envoi en cours'
 
 const mode = (p: Post) => p.publish_at ? 'edit' as const : 'date' as const
 async function pickPlaces(token: string, p: Post): Promise<void> {
-  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(p.media), reply_markup: await choiceKeyboard(p.id, p.places, p.media, mode(p)) })
+  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(p.media, p.text), reply_markup: await choiceKeyboard(p.id, p.places, p.media, p.text, mode(p)) })
 }
 async function askWhen(token: string, id: number): Promise<void> {
   const ok = await db('admin_pending?on_conflict=owner_id', { method: 'POST', body: JSON.stringify({ owner_id: String(OWNER_ID), action: 'when:' + id, created_at: new Date().toISOString() }) }, 'resolution=merge-duplicates,return=minimal')
@@ -36,7 +36,8 @@ async function askWhen(token: string, id: number): Promise<void> {
 
 // Etape 1 : le contenu est enregistre, puis les cases.
 export async function askProg(token: string, text: string, media: string): Promise<void> {
-  if (tooLong(text)) { await dmOwner(token, '❌ ' + tooLong(text)); return }
+  const long = await tooLong(text)
+  if (long) { await dmOwner(token, '❌ ' + long); return }
   const [p] = await rows(await db('scheduled_posts', { method: 'POST', body: JSON.stringify({ text, media }) }, 'return=representation'))
   if (p) await pickPlaces(token, p)
   else await dmOwner(token, '❌ Post non enregistré, réessaie.')
@@ -78,13 +79,13 @@ export async function progButton(token: string, data: string, message: any): Pro
 
   if (action === 'pp' || action === 'ppgo' || action === 'ppno') {
     // Post deja programme : rien ne change avant « Enregistrer ».
-    if (action === 'pp') { if (!p.publish_at) await patch('id=eq.' + id, { places: mask }); await keyboard(await choiceKeyboard(id, mask, p.media, mode(p))); return }
+    if (action === 'pp') { if (!p.publish_at) await patch('id=eq.' + id, { places: mask }); await keyboard(await choiceKeyboard(id, mask, p.media, p.text, mode(p))); return }
     if (action === 'ppgo') {
       await keyboard({ inline_keyboard: [] })
       const r = await prepare(p.text, p.media, mask)
       if (r.error || !(await patch('id=eq.' + id + '&claimed_at=' + (p.claimed_at ? 'eq.' + encodeURIComponent(p.claimed_at) : 'is.null'), { places: mask, home: r.home, en: r.en, fr: r.fr }))[0]) {
         await dmOwner(token, '❌ ' + (r.error || 'Souci technique, réessaie.') + (p.publish_at ? ' Rien n\'a changé.' : ' Rien n\'a été programmé.'))
-        await keyboard(await choiceKeyboard(id, mask, p.media, mode(p)))
+        await keyboard(await choiceKeyboard(id, mask, p.media, p.text, mode(p)))
       } else if (p.publish_at) await say(token, '💾 <b>C\'est noté.</b>\n' + state(p) + '\n' + placesText(mask), actions(id))
       else await askWhen(token, id)
       return
@@ -94,7 +95,7 @@ export async function progButton(token: string, data: string, message: any): Pro
   if (action === 'when') { p.places && p.fr !== null ? await askWhen(token, id) : await pickPlaces(token, p); return }
   if (action === 'see') {
     if (p.media) await sendPhoto(token, OWNER_ID, { url: p.media }, '')
-    await say(token, state(p) + (p.places ? '\n<i>' + placesText(p.places) + '</i>' : '') + '\n\n' + (p.text ? esc(p.text.slice(0, 3500)) : '<i>sans texte</i>'), sending(p) ? undefined : actions(id))
+    await say(token, state(p) + (p.places ? '\n<i>' + placesText(p.places) + '</i>' : '') + '\n\n' + (p.text ? esc(p.text.slice(0, 3500)) + (p.text.length > 3500 ? '…' : '') : '<i>sans texte</i>'), sending(p) ? undefined : actions(id))
     return
   }
   if (action === 'no') { await keyboard({ inline_keyboard: [] }); await say(token, '👍 Post gardé.'); return }

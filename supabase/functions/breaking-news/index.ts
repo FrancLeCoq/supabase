@@ -14,7 +14,7 @@
 // ================================================================
 import { digits, esc, formatCall, isNone, type SearchResult, stripTags, writeNews } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
-import { xPost, xSize } from '../_shared/buffer.ts'
+import { xAccount, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { dmOwner, type Draft, sendDraft, withCredit } from '../_shared/publish.ts'
 import { franceTrends, short } from '../_shared/trends.ts'
@@ -28,7 +28,7 @@ const CAT: Record<string, { label: string; topic: string; threadId: number; logS
   frenchcoop: { label: '🇫🇷 French Coop', topic: 'French / European news', threadId: 2290, logSlot: 'fr_demand', home: 'fr', family: 'news', best: 'news story in FRANCE, by impact on the French public (politics, society, economy, justice, culture, sport)' },
   crypto: { label: '⚡ Crypto', topic: 'crypto news', threadId: 1490, logSlot: 'morning', family: 'news', best: 'CRYPTO news story (market move, regulation, ETF, hack, adoption, major institution)' },
 }
-const X_SLOT = 'x_post', X_MAX = 280
+const X_SLOT = 'x_post'
 interface Ask { category: string; subject: string; auto: boolean }
 const paris = () => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', dateStyle: 'full', timeStyle: 'short' }).format(new Date()) + ' (Paris time)'
 
@@ -60,20 +60,21 @@ async function trendPrompt(): Promise<string> {
 }
 
 // -- Post X ----------------------------------------------------
-// "🚨 accroche", ligne vide, sujet developpe : 280 caracteres au plus, toujours en
-// francais. Refuse si un chiffre ne vient ni du sujet ni des faits.
-async function writeX(subject: string, facts: string): Promise<string> {
+// "🚨 accroche", ligne vide, sujet developpe : max caracteres au plus (280, ou 480 avec
+// X payant, car le post part aussi sur Threads), toujours en francais. Refuse si un chiffre ne vient ni du sujet ni des faits.
+async function writeX(subject: string, facts: string, max: number): Promise<string> {
   const known = new Set(digits(subject + ' ' + facts))
-  let goal = 245, note = '', long = ''
+  const roomy = max > 280
+  let goal = max - 35, note = '', long = ''
   for (let i = 0; i < 4; i++) {
     const raw = await formatCall([
       'Tu rédiges un post X (Twitter) en français naturel et sans faute, pour un compte grand public. Pas de jeu de mots sur les coqs ou les animaux.',
       'SUJET :', subject, '', 'FAITS TROUVÉS EN LIGNE :', '---', isNone(facts) ? '(rien trouvé : appuie-toi uniquement sur le sujet)' : facts, '---',
       'Réponds avec exactement deux lignes, rien avant ni après :',
       'ACCROCHE: <une phrase complète et percutante qui donne l\'essentiel>',
-      'TEXTE: <une ou deux phrases qui développent le sujet sans répéter l\'accroche>',
+      'TEXTE: <' + (roomy ? 'deux à quatre' : 'une ou deux') + ' phrases qui développent le sujet sans répéter l\'accroche>',
       'RÈGLES :',
-      '- Les deux lignes ensemble : entre ' + (goal - 50) + ' et ' + goal + ' caractères, espaces compris. Compte-les.',
+      '- Les deux lignes ensemble : entre ' + (goal - (roomy ? 180 : 50)) + ' et ' + goal + ' caractères, espaces compris. Compte-les.',
       '- Nombres en chiffres : 21e, 100 000 euros, 7,2 %.',
       '- Uniquement le sujet et les faits ci-dessus : aucun chiffre, nom, date ou résultat inventé, aucun lien de cause ajouté.',
       '- Vivant et clair, sans sensationnalisme ni opinion politique. Aucun émoji, hashtag, lien, guillemet autour du texte ni markdown. Garde les $TICKERS du sujet.',
@@ -85,19 +86,19 @@ async function writeX(subject: string, facts: string): Promise<string> {
     const head = get('ACCROCHE'), body = get('TEXTE')
     if (!head || !body) { note = NL + 'Ta dernière réponse ne respectait pas les deux lignes ACCROCHE: et TEXTE:.'; continue }
     const post = '🚨 ' + head + NL + NL + body, made = digits(post).filter((n) => !known.has(n))
-    if (!made.length && xSize(post) <= X_MAX) return post
+    if (!made.length && xSize(post) <= max) return post
     if (made.length) note = NL + 'Ta dernière réponse contenait des chiffres absents des faits : ' + made.join(', ') + '.'
     else { long = post; goal -= 30; note = NL + 'Ta dernière réponse était trop longue (' + xSize(post) + '). Écris plus court.' }
   }
-  return long ? (await xPost(esc(long), false)).text : ''
+  return long ? (await xPost(esc(long), false, max)).text : ''
 }
 // Le francais part tel quel partout ; l'anglais ne sert qu'a Telegram.
 async function xDraft(subject: string, facts: string, en: string, trend = ''): Promise<Draft | null> {
-  const fr = await writeX(subject, facts)
+  const max = (await xAccount())?.paid ? 480 : 280, fr = await writeX(subject, facts, max)
   if (!fr) return null
   const other = en || esc((await formatCall(['Translate this French social media post into natural English. Keep the emoji, $tickers, figures, names and the empty line. No markdown, no comment.', 'Output ONLY the English text.', '', fr].join(NL), 0.3)).trim())
   return { en: other, fr: esc(fr), threadId: 0, photo: null, logSlot: X_SLOT, logText: fr.split(NL)[0].slice(3), textOnly: true, everywhere: true, xPost: true,
-    label: '📤 Post X · ' + xSize(fr) + '/' + X_MAX + ' caractères', note: trend }
+    label: '📤 Post X · ' + xSize(fr) + '/' + max + ' caractères', note: trend }
 }
 
 // -- Les deux modes --------------------------------------------
