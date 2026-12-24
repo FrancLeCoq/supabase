@@ -26,7 +26,7 @@ function make(w: number, h: number, n: number): Uint8Array {
 export async function gifTest(token: string, q: any): Promise<unknown> {
   let bytes = q.url ? new Uint8Array(await (await tfetch(q.url, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' } }, 25000)).arrayBuffer()) : make(q.w, q.h, q.n)
   const full = bytes.length, s = Date.now()
-  if (q.shrink) bytes = (shrinkGif(bytes, Math.sqrt(7 * 1048576 / full), 5000) || new Uint8Array(0)) as any
+  if (q.shrink) bytes = (shrinkGif(bytes) || new Uint8Array(0)) as any
   const calc = Date.now() - s
   const form = new FormData()
   form.append('chat_id', String(OWNER_ID)); form.append('disable_notification', 'true'); form.append('caption', 'Essai automatique, efface aussitot')
