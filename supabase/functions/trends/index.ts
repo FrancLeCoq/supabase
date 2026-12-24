@@ -4,6 +4,7 @@
 //    rank : classement des tendances X en France, a l'instant.
 //    post : le post X a ne pas louper des 12 dernieres heures.
 // ================================================================
+import { gifTest } from './giftest.ts'
 import { esc, formatCall } from '../_shared/ai.ts'
 import { OWNER_ID, tg } from '../_shared/publish.ts'
 import { bigPosts, franceTrends, type Post, short, xSearch } from '../_shared/trends.ts'
@@ -58,6 +59,7 @@ Deno.serve(async (req: Request) => {
   if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
   if (!token) return new Response('missing config', { status: 500 })
   const body = await req.json().catch(() => ({})), run = body?.kind === 'post' ? post : body?.kind === 'rank' ? rank : null
+  if (body?.kind === 'giftest') return Response.json(await gifTest(token, body))
   if (!run) return new Response('bad request', { status: 400 })
   if (body.dryRun === true) return Response.json(await (body.kind === 'post' ? post(body.google !== false) : rank()))
   ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
