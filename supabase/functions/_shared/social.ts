@@ -34,8 +34,10 @@ export const saveAccount = async (name: Vault, a: unknown) => !!await db('rpc/sa
 export const hasInstagram = async () => !!(await loadAccount('instagram') || (await loadAccount('buffer'))?.ig)
 
 // fileId : photo Telegram, ou "video:ID" / "animation:ID" (GIF, envoye comme une video).
+// "animation:ID|GIF" garde en plus le fichier .gif d'origine, pour les reseaux qui l'acceptent.
 export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
 export const isGif = (fileId: string) => fileId.startsWith('animation:')
+export const gifOf = (fileId: string) => isGif(fileId) ? fileId.split('|')[1] || '' : ''
 // asked : demande du owner -> immediat, resultat note dans son bilan (report.ts).
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
 export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number }, to = asked?.to): Promise<boolean> {
@@ -71,8 +73,9 @@ export async function sign(value: string): Promise<string> {
   const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode('threads-photo:' + value)))
   return [...mac].map((b) => b.toString(16).padStart(2, '0')).join('')
 }
+// "gif:ID" : lien vers le fichier .gif lui-meme.
 export async function photoLink(fileId: string, fit = false): Promise<string> {
-  const until = String(Date.now() + 3600000), clip = isClip(fileId)
-  fileId = fileId.replace(/^\w+:/, '')
-  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/' + (clip ? 'video.mp4?' : 'photo.jpg?') + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until), ...(fit ? { fit: '1' } : {}) })
+  const until = String(Date.now() + 3600000), name = isClip(fileId) ? 'video.mp4' : fileId.startsWith('gif:') ? 'animation.gif' : 'photo.jpg'
+  fileId = fileId.replace(/^\w+:/, '').split('|')[0]
+  return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/' + name + '?' + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until), ...(fit ? { fit: '1' } : {}) })
 }
