@@ -4,7 +4,7 @@
 // ================================================================
 import { formatCall, isNone, type NewsItem, type SearchMode, type SearchResult, tfetch, quickSearch, readLongSearch, startLongSearch, writeNews } from './ai.ts'
 import { checkSources, keywords, overlap, type Picture } from './article-image.ts'
-import { db, recentTopics, REFUSED, withCredit } from './publish.ts'
+import { db, ownerPosts, recentTopics, REFUSED, withCredit } from './publish.ts'
 
 const NL = String.fromCharCode(10)
 // Meme histoire si l'essentiel des mots forts des deux titres coincide.
@@ -23,21 +23,22 @@ export type Family = keyof typeof FAMILY
 const DAYS = 14
 const day = (iso: string) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit' }).format(new Date(iso))
 // Sujets des 14 derniers jours, du plus ancien au plus recent : "23/12 titre".
-// pending : aussi les brouillons en attente et les refus recents.
+// Les posts du owner comptent partout. pending : aussi ses posts programmes, les brouillons en attente et les refus recents.
 export async function published(family: Family, pending = true): Promise<string[]> {
   const slots = 'in.(' + [...FAMILY[family], ...(pending ? [REFUSED] : [])].join(',') + ')', fresh = Date.now() - 48 * 3600000
   const since = encodeURIComponent(new Date(fresh).toISOString())
-  const [topics, drafts] = await Promise.all([recentTopics(slots, DAYS * 24),
+  const [topics, posts, drafts] = await Promise.all([recentTopics(slots, DAYS * 24), ownerPosts(false, pending),
     pending ? db('publish_drafts?log_text=not.is.null&created_at=gte.' + since + '&log_slot=in.(' + FAMILY[family].join(',') + ')&select=log_text,created_at').then((r) => r ? r.json() : []) : []])
-  return [...topics.filter((t) => t.slot !== REFUSED || Date.parse(t.created_at) > fresh).map((t) => ({ at: t.created_at, text: t.summary })),
-    ...(drafts || []).map((d: any) => ({ at: d.created_at, text: d.log_text }))]
-    .map((t) => day(t.at) + ' ' + t.text.replace(/\s+/g, ' ').slice(0, 160))
+  return [...topics.filter((t) => t.slot !== REFUSED || Date.parse(t.created_at) > fresh).map((t) => ({ at: t.created_at, text: t.summary.slice(0, 160) })), ...posts,
+    ...(drafts || []).map((d: any) => ({ at: d.created_at, text: d.log_text.slice(0, 160) }))]
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((t) => day(t.at) + ' ' + t.text.replace(/\s+/g, ' '))
 }
 // L'IA compare l'actu a toute la memoire. dup = sujet deja publie ; vague = fourre-tout sans evenement precis.
 export async function judge(story: string, covered: string[]): Promise<{ dup: string; vague: boolean }> {
   const out = (await formatCall([
     'You protect a news channel against repeats. ALREADY PUBLISHED (oldest first):',
     ...covered.map((c, i) => (i + 1) + '. ' + c), '',
+    'Some published items are personal posts, humorous or in French: only the event they talk about matters.', '',
     'TODAY\'S CANDIDATE:', '---', story, '---',
     'Does the candidate tell a story that was already published?',
     'REPEAT = the same event, decision, death, attack, deal, launch, fine, report or study as a published item, even with other words, another angle, a reaction, a new figure or an extra detail.',
@@ -138,7 +139,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
   const fail = (reason: string, next?: Next): Story => ({ ok: false, reason, facts: '', en: '', fr: '', item: { theme: '', head: '', summary: '' }, logText: '', picture: null, trace, next })
   const again = (): Next => ({ carry: { retry: start.retry + 1, rejected, wide, unverified }, waitMs: freshWait() })
   const rules = NL + 'Report ONE single precise event, with its date. Never a round-up of several topics, never a general overview or mood.'
-    + (o.covered.length ? NL + 'ALREADY PUBLISHED (day/month) — these stories are forbidden, even from another angle, with a new figure or in other words. Choose a DIFFERENT event. Only exception: something decisive has happened since (vote result, verdict, signature, arrest, resignation, ceasefire).' + NL + o.covered.slice(-45).map((c) => '- ' + c).join(NL) : '')
+    + (o.covered.length ? NL + 'ALREADY PUBLISHED (day/month) — these stories are forbidden, even from another angle, with a new figure or in other words. Choose a DIFFERENT event. Only exception: something decisive has happened since (vote result, verdict, signature, arrest, resignation, ceasefire).' + NL + o.covered.slice(-70).map((c) => '- ' + c).join(NL) : '')
   for (let attempt = 0; attempt < 3; attempt++) {
     // Nouvelle recherche apres un sujet ecarte : ici s'il reste du temps, sinon en relais.
     if (attempt > 0 && left() < 90000) return fail('sujet ecarte, nouvelle recherche', again())

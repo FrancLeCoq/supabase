@@ -2,6 +2,7 @@
 //  _shared/publish.ts — envois Telegram, journal et brouillons.
 // ================================================================
 import { stripTags, tfetch } from './ai.ts'
+import { isAdult } from './topics.ts'
 
 export const COOP_CHAT_ID = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104')
 export const OWNER_ID = 6593812300
@@ -36,6 +37,17 @@ export async function recentTopics(slotFilter: string, hours?: number): Promise<
 export const REFUSED = 'refused'   // slot d'un brouillon annule par le owner : pas repropose pendant 48 h
 export async function logTopic(slot: string, summary: string, imageUrl = '', credit = ''): Promise<void> {
   await db('daily_news_log', { method: 'POST', body: JSON.stringify({ day: today(), slot, summary: summary.slice(0, 600), image_url: imageUrl || null, image_credit: credit || null }) })
+}
+// Posts du owner (/post, /postprog) : meme memoire de 14 jours que les actus, pour que l'automatique ne les
+// repete pas. Ceux des sujets adultes sont a part : leur texte ferait refuser une recherche d'actualite.
+export const logPost = (text: string, places: number) => logTopic(isAdult(places) ? 'post_hot' : 'post', stripTags(text))
+// soon : aussi ceux qui sont programmes, pour que l'automatique ne passe pas devant.
+export async function ownerPosts(adult = false, soon = true): Promise<{ at: string; text: string }[]> {
+  const [sent, waiting] = await Promise.all([recentTopics(adult ? 'in.(post,post_hot)' : 'eq.post', 14 * 24),
+    soon ? db('scheduled_posts?publish_at=not.is.null&text=neq.&select=text,places,created_at').then((r) => r ? r.json() : []) : []])
+  return [...sent.map((t) => ({ at: t.created_at, text: t.summary })),
+    ...waiting.filter((p: any) => adult || !isAdult(p.places)).map((p: any) => ({ at: p.created_at, text: p.text }))]
+    .map((p) => ({ at: p.at, text: p.text.replace(/\s+/g, ' ').slice(0, 300) }))
 }
 // Marque l'ENVOI REEL pour le rapport quotidien.
 export async function markSent(jobKey: string): Promise<void> {
