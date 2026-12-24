@@ -144,21 +144,21 @@ export const SETUPS: Record<string, Setup> = {
   '/setupcryptocoop': {
     name: 'Crypto Coop', thread: 1490,
     en: `💰 <b>Crypto Coop</b>\n\n` +
-      `Non-stop crypto news, decoded for everyone: the biggest market moves, regulation, ETFs, hacks and adoption — plus the daily "Cocorico Dump" and "Cocorico Pump" (biggest 24h drop and biggest 24h gain), and an end-of-day wrap. 🐓\n\n` +
+      `Non-stop crypto news, decoded for everyone: the biggest market moves, regulation, ETFs, hacks and adoption — plus the biggest 24h drop and the biggest 24h gain of the Top 500, and an end-of-day wrap. 🐓\n\n` +
       `🕒 <b>Posted every day (Paris time):</b>\n` +
       `👉 07:55 — GM / Morning\n` +
-      `👉 09:45 — 📉 Cocorico Dump\n` +
+      `👉 09:45 — 📉 Biggest 24h drop (Top 500)\n` +
       `👉 12:30 — Midday\n` +
-      `👉 17:05 — 🚀 Cocorico Pump\n` +
+      `👉 17:05 — 🚀 Biggest 24h gain (Top 500)\n` +
       `👉 19:50 — Evening wrap`,
     enKb: [MENU_EN, BUY_EN],
     fr: `💰 <b>Crypto Cocorico</b>\n\n` +
-      `L'actu crypto en continu, décryptée pour tous : les gros mouvements de marché, la régulation, les ETF, les hacks et l'adoption — plus les « Cocorico Dump » et « Cocorico Pump » du jour (plus forte baisse et plus forte hausse sur 24h), et un récap de fin de journée. 🐓\n\n` +
+      `L'actu crypto en continu, décryptée pour tous : les gros mouvements de marché, la régulation, les ETF, les hacks et l'adoption — plus la plus forte baisse et la plus forte hausse du Top 500 sur 24h, et un récap de fin de journée. 🐓\n\n` +
       `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
       `👉 07:55 — GM / Matin\n` +
-      `👉 09:45 — 📉 Cocorico Dump\n` +
+      `👉 09:45 — 📉 Plus forte baisse sur 24h (Top 500)\n` +
       `👉 12:30 — Midi\n` +
-      `👉 17:05 — 🚀 Cocorico Pump\n` +
+      `👉 17:05 — 🚀 Plus forte hausse sur 24h (Top 500)\n` +
       `👉 19:50 — Récap du soir`,
     frKb: [MENU_FR, BUY_FR],
   },
