@@ -1989,9 +1989,9 @@ Deno.serve(async (req) => {
         // Rafraîchit le solde Solana si une adresse Solana est liée
         if (access.row.wallet_address) {
           const balance  = await getFrancBalance(access.row.wallet_address)
-          const hasFranc = balance > 0
-          await supabase.from('wallets').update({
-            franc_balance: balance, has_franc: hasFranc,
+          // Solana injoignable (-1) : on garde le dernier solde connu
+          if (balance >= 0) await supabase.from('wallets').update({
+            franc_balance: balance, has_franc: balance > 0,
             balance_checked_at: new Date().toISOString()
           }).eq('telegram_id', userId)
         }
@@ -2528,9 +2528,9 @@ Deno.serve(async (req) => {
         // Rafraîchit le solde Solana si une adresse Solana est liée
         if (access.row.wallet_address) {
           const balance  = await getFrancBalance(access.row.wallet_address)
-          const hasFranc = balance > 0
-          await supabase.from('wallets').update({
-            franc_balance: balance, has_franc: hasFranc,
+          // Solana injoignable (-1) : on garde le dernier solde connu
+          if (balance >= 0) await supabase.from('wallets').update({
+            franc_balance: balance, has_franc: balance > 0,
             balance_checked_at: new Date().toISOString()
           }).eq('telegram_id', userId)
         }
@@ -2583,7 +2583,9 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      const balance  = await getFrancBalance(walletAddr)
+      // -1 = Solana injoignable : on lie quand meme, le controle sera refait par les jeux ou /status
+      const read     = await getFrancBalance(walletAddr)
+      const balance  = Math.max(0, read)
       const hasFranc = balance > 0
 
       try {
@@ -2596,7 +2598,7 @@ Deno.serve(async (req) => {
       const { error } = await supabase.from('wallets').upsert({
         telegram_id: userId, wallet_address: walletAddr,
         franc_balance: balance, has_franc: hasFranc,
-        balance_checked_at: new Date().toISOString(),
+        balance_checked_at: new Date(read >= 0 ? Date.now() : 0).toISOString(),
         updated_at: new Date().toISOString()
       }, { onConflict: 'telegram_id' })
 

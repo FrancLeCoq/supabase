@@ -4,26 +4,8 @@ import { WALLET_URL } from './menus.ts'
 export const FRANC_MINT   = 'AacckLUizxHFpSGdcN9ppEfv2UCbdqZspEhHeR8Gpump'
 // ── Adresses de contrat $FRANC (affichées sur demande "CA") ──
 
-export const SOLANA_RPC   = 'https://api.mainnet-beta.solana.com'
-
-export async function getFrancBalance(wallet: string): Promise<number> {
-  try {
-    const res = await fetch(SOLANA_RPC, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        jsonrpc: '2.0', id: 1,
-        method: 'getTokenAccountsByOwner',
-        params: [wallet, { mint: FRANC_MINT }, { encoding: 'jsonParsed' }]
-      })
-    })
-    const data = await res.json()
-    const accounts = data?.result?.value ?? []
-    if (!accounts.length) return 0
-    return accounts[0].account.data.parsed.info.tokenAmount.uiAmount ?? 0
-  } catch { return 0 }
-}
-
+/** Solde $FRANC sur Solana ; -1 = verification impossible, garder l'ancienne valeur. */
+export { solanaBalance as getFrancBalance } from '../_shared/franc-balance.ts'
 
 export function isValidSolana(addr: string): boolean {
   return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(addr.trim())
