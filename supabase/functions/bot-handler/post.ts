@@ -13,13 +13,13 @@ import { gifOf, hasInstagram, isClip, isGif, loadAccount } from '../_shared/soci
 import { MAX as THREADS_MAX, size } from '../_shared/threads.ts'
 import { xAccount } from '../_shared/buffer.ts'
 
-// 480 : choix du owner, sous la limite de Threads (500). X payant (/xp) : tout ce qu'un message Telegram peut contenir.
+// 480 : choix du owner, sous la limite de Threads (500). X payant (syncX) : tout ce qu'un message Telegram peut contenir.
 export const maxText = async () => (await xAccount())?.paid ? 4096 : 480
 // '' si la longueur convient, sinon le message a afficher.
 export async function tooLong(t: string): Promise<string> {
   if (size(t) <= 480) return ''
   const max = await maxText(), n = max > 480 ? t.length : size(t)
-  return n > max ? 'Texte trop long : ' + n + ' caractères pour ' + max + ' au maximum. Retires-en environ ' + (n - max) + ' et renvoie-le.' + (max > 480 ? '' : ' (Avec X payant, /xp lève cette limite.)') : ''
+  return n > max ? 'Texte trop long : ' + n + ' caractères pour ' + max + ' au maximum. Retires-en environ ' + (n - max) + ' et renvoie-le.' + (max > 480 ? '' : ' (X payant lève cette limite. Tu viens de t\'abonner ? Tape /xp.)') : ''
 }
 // Longueur maximale de chaque endroit ; ceux ou le texte ne tient pas ne sont pas proposes.
 const ROOM: Record<string, (text: string, media: string) => number> = {
