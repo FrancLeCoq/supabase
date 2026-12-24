@@ -1,0 +1,101 @@
+// ================================================================
+//  _shared/trends.ts — ce qui fait parler sur X en France.
+//    franceTrends : classement du moment (trends24.in, repli getdaytrends.com).
+//    bigPosts     : posts X de moins de 12 h cites par la presse francaise.
+//  X ne donne pas gratuitement ses classements par « j'aime » : les posts que les
+//  redactions reprennent sont le meilleur indice accessible. Leur age se lit dans
+//  leur numero, et leur texte vient du service officiel d'integration de X.
+// ================================================================
+import { tfetch } from './ai.ts'
+
+const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }
+const decode = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&#(x?)([0-9a-f]+);/gi, (_, x, n) => String.fromCodePoint(parseInt(n, x ? 16 : 10) || 32))
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&mdash;/g, '—').replace(/&amp;/g, '&').trim()
+async function page(url: string, ms = 10000): Promise<string> {
+  try {
+    const res = await tfetch(url, { headers: UA, redirect: 'follow' }, ms)
+    if (res.ok) return await res.text()
+    await res.body?.cancel()
+  } catch { /* source muette */ }
+  return ''
+}
+
+// -- Classement ------------------------------------------------
+export interface Trend { name: string; count: number }
+export const xSearch = (q: string, top = false) => 'https://x.com/search?q=' + encodeURIComponent(q) + (top ? '&f=top' : '')
+export function parseTrends24(html: string): Trend[] {
+  const start = html.search(/<ol\b[^>]*trend-card__list/)   // 1re liste = heure en cours
+  if (start < 0) return []
+  const list = html.slice(start, html.indexOf('</ol>', start))
+  return [...list.matchAll(/class=["']?trend-link["']?>([^<]+)<\/a>(?:<span[^>]*data-count=["']?(\d*))?/g)].map((m) => ({ name: decode(m[1]), count: Number(m[2]) || 0 }))
+}
+export function parseDayTrends(html: string): Trend[] {
+  const size = (s = '') => Math.round(parseFloat(s) * (/M/.test(s) ? 1e6 : /K/.test(s) ? 1e3 : 1)) || 0
+  const body = html.slice(Math.max(0, html.indexOf('id="trends"')))
+  return [...body.matchAll(/href="\/france\/trend\/[^"]*">([^<]+)<\/a>(?:<div class="desc"><span[^>]*>([\d.]+[KM]?))?/g)].map((m) => ({ name: decode(m[1]), count: size(m[2]) }))
+}
+export async function franceTrends(): Promise<{ list: Trend[]; site: string }> {
+  for (const [site, parse] of [['https://trends24.in/france/', parseTrends24], ['https://getdaytrends.com/france/', parseDayTrends]] as const) {
+    const seen = new Set<string>()
+    const list = parse(await page(site)).filter((t) => t.name && !seen.has(t.name.toLowerCase()) && seen.add(t.name.toLowerCase()))
+    if (list.length >= 5) return { list, site }
+    console.warn('tendances: rien de lisible sur', site)
+  }
+  return { list: [], site: '' }
+}
+// 813353 -> "813 k", 3958767 -> "4 M"
+export const short = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '').replace('.', ',') + ' M' : n >= 1000 ? Math.round(n / 1000) + ' k' : String(n)
+
+// -- Gros posts ------------------------------------------------
+const FEEDS = ['https://www.bfmtv.com/rss/news-24-7/', 'https://www.bfmtv.com/rss/people/', 'https://rmcsport.bfmtv.com/rss/fil-sport/', 'https://www.20minutes.fr/feeds/rss-une.xml',
+  'https://www.lefigaro.fr/rss/figaro_actualites.xml', 'https://www.huffingtonpost.fr/rss/all_headline.xml', 'https://feeds.leparisien.fr/leparisien/rss', 'https://www.cnews.fr/rss.xml',
+  'https://www.francetvinfo.fr/titres.rss', 'https://www.ouest-france.fr/rss/une', 'https://www.tf1info.fr/feeds/rss-une.xml', 'https://www.sudouest.fr/rss.xml', 'https://www.ladepeche.fr/rss.xml',
+  'https://www.europe1.fr/rss.xml', 'https://www.lemonde.fr/rss/une.xml', 'https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml', 'https://www.footmercato.net/flux-rss', 'https://www.jeuxvideo.com/rss/rss.xml']
+const HOURS = 12, MAX_PAGES = 90
+// Numero de post X -> date (ms).
+export const postTime = (id: string) => Number(BigInt(id) >> 22n) + 1288834974657
+export interface Post { id: string; url: string; author: string; text: string; at: number; press: string[]; titles: string[] }
+interface Article { url: string; title: string; at: number }
+export function parseFeed(xml: string): Article[] {
+  const field = (it: string, k: string) => decode((it.match(new RegExp('<' + k + '\\b[^>]*>([\\s\\S]*?)</' + k + '>'))?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, ''))
+  return xml.split(/<item\b/).slice(1).map((it) => ({ url: field(it, 'link'), title: field(it, 'title'), at: Date.parse(field(it, 'pubDate')) || 0 })).filter((a) => /^https:/.test(a.url))
+}
+const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
+// Execute les taches par vagues, sans depasser l'heure limite.
+async function pool<T>(items: T[], width: number, end: number, run: (t: T) => Promise<void>): Promise<void> {
+  let i = 0
+  await Promise.all(Array.from({ length: width }, async () => { while (i < items.length && Date.now() < end) await run(items[i++]) }))
+}
+export async function bigPosts(): Promise<{ posts: Post[]; articles: number }> {
+  const now = Date.now(), since = now - HOURS * 3600000
+  const feeds = await Promise.all(FEEDS.map(async (f) => parseFeed(await page(f, 8000)).filter((a) => !a.at || a.at > since)))
+  // Un article de chaque journal a tour de role ; d'abord ceux dont le titre parle d'un post.
+  const talk = (a: Article) => /\b(tweets?|twitter|sur x|post(e|é|s)?|r[ée]agi\w*|r[ée]pon\w*|message|hommages?|clash\w*|tacle\w*|pol[ée]mique|buzz|viral\w*|annonce)\b/i.test(a.title) ? 1 : 0
+  const seen = new Set<string>(), queue: Article[] = []
+  feeds.forEach((f) => f.sort((a, b) => talk(b) - talk(a)))
+  for (let i = 0; i < Math.max(0, ...feeds.map((f) => f.length)) && queue.length < MAX_PAGES; i++) for (const f of feeds) if (f[i] && !seen.has(f[i].url)) { seen.add(f[i].url); queue.push(f[i]) }
+  const found = new Map<string, { press: Set<string>; titles: string[] }>()
+  let articles = 0
+  await pool(queue.slice(0, MAX_PAGES), 14, now + 60000, async (a) => {
+    const html = await page(a.url, 8000)
+    if (!html) return
+    articles++
+    for (const id of new Set([...html.matchAll(/(?:twitter|x)\.com(?:\\?\/)[A-Za-z0-9_]{1,15}(?:\\?\/)status(?:es)?(?:\\?\/)(\d{17,20})/g)].map((m) => m[1]))) {
+      const at = postTime(id)
+      if (at < since || at > now) continue
+      const f = found.get(id) || { press: new Set<string>(), titles: [] }
+      f.press.add(host(a.url)); f.titles.push(a.title); found.set(id, f)
+    }
+  })
+  const top = [...found].sort((a, b) => b[1].press.size - a[1].press.size || Number(BigInt(b[0]) - BigInt(a[0]))).slice(0, 20)
+  const posts = await Promise.all(top.map(async ([id, f]): Promise<Post | null> => {
+    try {
+      const res = await tfetch('https://publish.x.com/oembed?omit_script=1&dnt=1&lang=fr&url=' + encodeURIComponent('https://x.com/i/status/' + id), { headers: UA }, 8000)
+      if (!res.ok) { await res.body?.cancel(); return null }   // efface ou compte ferme
+      const d = await res.json(), html = String(d.html || '')
+      const text = decode(html.match(/<p\b[^>]*>([\s\S]*?)<\/p>/)?.[1] || ''), handle = String(d.author_url || '').split('/').pop() || ''
+      return text ? { id, url: String(d.url || 'https://x.com/i/status/' + id).replace('twitter.com', 'x.com'), author: decode(String(d.author_name || handle)) + (handle ? ' (@' + handle + ')' : ''), text: text.replace(/\s*(?:https:\/\/t\.co|pic\.(?:twitter|x)\.com)\/\w+/g, '').trim(), at: postTime(id), press: [...f.press], titles: f.titles.slice(0, 2) } : null
+    } catch { return null }
+  }))
+  return { posts: posts.filter((p): p is Post => !!p && !!p.text), articles }
+}

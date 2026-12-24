@@ -24,8 +24,8 @@
 // ================================================================
 
 import { esc, formatCall, isNone, stripTags } from '../_shared/ai.ts'
-import { type Carry, closeJob, findStory, type Job, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { dmOwnerCopy, logTopic, markSent, postI18n, recentTopics, sendDraft } from '../_shared/publish.ts'
+import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
+import { dmOwnerCopy, logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
@@ -82,14 +82,10 @@ async function fetchFngPiece(): Promise<{ value: number; cls: string; emoji: str
 }
 
 // == ACTU CRYPTO (morning / midday / evening) ==================
-function searchPromptNews(coveredToday: string[]): string {
-  const dedup = coveredToday.length
-    ? NL + 'ALREADY COVERED IN THE LAST 36 HOURS (below). Strongly PREFER a genuinely DIFFERENT SUBJECT (different event/company/institution, not the same one from another angle). You may revisit one of these subjects ONLY if there is a SIGNIFICANT, GENUINELY NEW development on it since it was covered — otherwise do NOT repeat it. Example: if an SEC/regulation story is listed, avoid more SEC/regulation news unless something genuinely new just happened.' + NL + coveredToday.map((s) => '- ' + s).join(NL) + NL
-    : ''
+function searchPromptNews(): string {
   return [
     'You are a crypto news researcher for the $FRANC community.',
     'Use Google Search to find the SINGLE most impactful crypto news of the LAST 24 HOURS, from reputable crypto/finance outlets (major market moves, big regulation, ETFs, major hacks/security, big adoption or institutional moves, key macro affecting crypto). Judge by IMPORTANCE and IMPACT.',
-    dedup,
     'Report the VERIFIED FACTS you found: what happened, key figures/names/dates, why it matters for crypto, and the outlet name(s). 4 to 7 short factual lines, no styling.',
     'If you truly cannot find any real crypto news, reply with exactly: NONE',
   ].join(NL)
@@ -105,8 +101,7 @@ async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string
 // Crypto Morning / Midday : format epure (accroche + explication). Le titre est
 // deja dans le bandeau image de la rubrique.
 async function generateNews(carry: Carry, job?: Job): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next; job?: number; review?: boolean }> {
-  const covered = (await recentTopics('in.(morning,midday,evening)', 36)).map((t) => t.summary)   // anti-doublon sur 36h glissantes
-  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered, prompt: searchPromptNews, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
+  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered: await published('news'), prompt: searchPromptNews(), extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
   if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
   return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next, job: s.job, review: s.review }
 }
