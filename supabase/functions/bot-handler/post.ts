@@ -46,30 +46,35 @@ export function mediaOf(msg: any): { media: string; error: string } {
   if (doc || msg.video_note) return { media: '', error: '❌ Envoie-le comme une photo, une vidéo ou un GIF normal, pas en fichier ni en message vidéo rond' + (doc?.mime_type ? ' (reçu : ' + esc(doc.mime_type) + ')' : '') + '. Rien n\'a été publié.' }
   return { media: String(msg.photo?.[msg.photo.length - 1]?.file_id || ''), error: '' }
 }
-// Idem, en acceptant un GIF arrive en fichier : renvoye a Telegram comme animation,
-// il devient un MP4 sans son, le seul format que les reseaux savent lire.
+// Idem, en acceptant un GIF ou un MP4 arrive en fichier : renvoye a Telegram comme animation
+// ou comme video. Un GIF y devient un MP4 sans son, le seul format que les reseaux savent lire.
 export async function readMedia(token: string, msg: any): Promise<{ media: string; error: string }> {
-  const f = msg.animation || msg.document, mime = String(f?.mime_type || '')
-  if (!f || !(mime === 'image/gif' || (mime !== 'video/mp4' && /\.gif$/i.test(f.file_name || '')))) return mediaOf(msg)
+  const f = msg.animation || msg.document, mime = String(f?.mime_type || ''), named = (ext: RegExp) => ext.test(f.file_name || '')
+  const mp4 = !!f && !msg.animation && (mime === 'video/mp4' || (!/^(image|video)\//.test(mime) && named(/\.mp4$/i)))
+  if (!f || (!mp4 && !(mime === 'image/gif' || (mime !== 'video/mp4' && named(/\.gif$/i))))) return mediaOf(msg)
   const no = (why: string) => ({ media: '', error: '❌ ' + why + ' Rien n\'a été publié.' })
-  const mb = (Number(f.file_size) || 0) / 1048576
-  if (mb > 20) return no('GIF trop lourd : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). Convertis-le en vidéo MP4 sur ezgif.com/gif-to-mp4, il sera bien plus léger, puis renvoie-moi le MP4.')
-  let gif: Blob
+  const mb = (Number(f.file_size) || 0) / 1048576, weight = (mb < 0.1 ? 'moins de 0,1' : mb.toFixed(1).replace('.', ',')) + ' Mo', what = mp4 ? 'ce MP4' : 'ce GIF'
+  const convert = 'Convertis-le sur ezgif.com/gif-to-mp4, enregistre la vidéo obtenue (son nom finit par .mp4), puis renvoie-la-moi ici, même en fichier.'
+  if (mb > 20) return no(mp4 ? 'Vidéo trop lourde : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). Raccourcis-la ou réduis sa qualité.'
+    : 'GIF trop lourd : ' + Math.ceil(mb) + ' Mo, 20 Mo maximum (limite de Telegram pour les bots). ' + convert)
+  let file: Blob
   try {
-    const file = await tg(token, 'getFile', { file_id: f.file_id })
-    if (!file?.file_path) throw new Error('getFile')
-    const res = await tfetch('https://api.telegram.org/file/bot' + token + '/' + file.file_path, {}, 20000)
+    const at = await tg(token, 'getFile', { file_id: f.file_id })
+    if (!at?.file_path) throw new Error('getFile')
+    const res = await tfetch('https://api.telegram.org/file/bot' + token + '/' + at.file_path, {}, 20000)
     if (!res.ok) throw new Error('HTTP ' + res.status)
-    gif = new Blob([await res.arrayBuffer()], { type: 'image/gif' })
-  } catch (e) { console.error('gif: lecture', String(e)); return no('Impossible de relire ce GIF chez Telegram, renvoie-le.') }
+    file = new Blob([await res.arrayBuffer()], { type: mp4 ? 'video/mp4' : 'image/gif' })
+  } catch (e) { console.error('gif: lecture', String(e)); return no('Impossible de relire ' + what + ' chez Telegram, renvoie-le.') }
   const form = new FormData()
   form.append('chat_id', String(OWNER_ID))
-  form.append('animation', gif, 'francis.gif')
-  form.append('caption', '🎞️ Aperçu de ton GIF')
-  const clip = (await tg(token, 'sendAnimation', form))?.animation
-  if (clip?.mime_type === 'video/mp4') return { media: 'animation:' + clip.file_id, error: '' }
-  console.error('gif: non converti', mime, Math.round(mb * 10) / 10 + ' Mo', f.width + 'x' + f.height, clip?.mime_type || 'refus')
-  return no('Telegram n\'a pas réussi à convertir ce GIF (' + (mb < 0.1 ? 'moins de 0,1' : mb.toFixed(1).replace('.', ',')) + ' Mo). Envoie-le plutôt en vidéo MP4.')
+  form.append(mp4 ? 'video' : 'animation', file, mp4 ? 'francis.mp4' : 'francis.gif')
+  form.append('caption', mp4 ? '🎬 Aperçu de ta vidéo' : '🎞️ Aperçu de ton GIF')
+  // Un MP4 sans son peut revenir en animation : il est alors traite comme un GIF.
+  const sent = await tg(token, mp4 ? 'sendVideo' : 'sendAnimation', form), clip = sent?.animation || sent?.video
+  if (clip?.mime_type === 'video/mp4') return { media: (sent.animation ? 'animation:' : 'video:') + clip.file_id, error: '' }
+  console.error('gif: non converti', mime, weight, f.width + 'x' + f.height, sent ? 'rendu en fichier ' + (sent.document?.mime_type || '') : 'refus')
+  return no(mp4 ? 'Telegram n\'arrive pas à lire ' + what + ' (' + weight + ') comme une vidéo.'
+    : 'J\'ai reçu un fichier GIF de ' + weight + ', et Telegram a refusé de l\'animer. ' + convert)
 }
 
 const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']
