@@ -222,7 +222,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       // Plus le temps de rediger et de verifier : les evenements restants partent en relais, sans nouvelle recherche.
       if (n && left() < 75000) return fail('evenement suivant en relais', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: freshWait() })
       const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 400) + '". HEAD must give what has happened SINCE.'] : [])])
-      if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
+      if (!news || (news.unchecked && o.mode === 'scheduled')) return fail(news ? 'controle final indisponible' : 'redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
       const { theme, head } = news.item, before = found.trace.length
       if (news.fixed) trace.push('CORRIGE: ' + news.fixed)
       if (news.errors && o.mode === 'scheduled') { refuse('CONTRAIRE AUX ARTICLES (' + news.errors + ')', head); continue }
