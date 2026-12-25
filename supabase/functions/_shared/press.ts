@@ -50,10 +50,11 @@ export function articleText(html: string): string {
   }
   return text.replace(/\s+/g, ' ').slice(0, SIZE)
 }
-// "2. [4, 17] titre" -> numeros des titres et evenement.
-export const readRanking = (out: string) => [...out.matchAll(/^\W*\d+\W{1,6}\[([\d,\s]+)\]\W*(.+)$/gm)]
-  .map((m) => ({ ids: [...new Set(m[1].split(',').map(Number))], head: m[2].replace(/[*_]+/g, '').trim().replace(/^([\s\S]{1,150})(?:\s[\s\S]*)?$/, '$1') }))
+// "2. [4, 17] IMPACT 8: titre" -> numeros des titres, importance et evenement.
+export const readRanking = (out: string) => [...out.matchAll(/^\W*\d+\W{1,6}\[([\d,\s]+)\]\W*(?:IMPACT\W*(\d+)(?:\/10)?)?\W*(.+)$/gim)]
+  .map((m) => ({ ids: [...new Set(m[1].split(',').map(Number))], impact: Math.min(10, Number(m[2] || 5)), head: m[3].replace(/[*_]+/g, '').trim().replace(/^([\s\S]{1,150})(?:\s[\s\S]*)?$/, '$1') }))
 
+const weight = (e: { impact: number; outlets: number }) => e.impact + Math.min(e.outlets, 6) / 2
 // found absent : rien d'exploitable, la recherche Google prend le relais avec leads.
 export async function pressEvents(o: Press, covered: string[], days: number): Promise<{ found?: SearchResult; leads: string[]; trace: string[] }> {
   const now = Date.now(), since = now - Math.max(30, days * 24) * HOUR, seen = new Set<string>()
@@ -68,16 +69,19 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     'PRESS HEADLINES (number | outlet | published | headline):',
     ...list.map((a, i) => (i + 1) + ' | ' + (a.outlet || host(a.url)) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
     'Group the headlines that report the SAME precise event, in French or in English, then give the ' + (EVENTS + 1) + ' most important events that fit this edition, the most important first.',
-    'How to rank: first what the major outlets are leading with (the number of different outlets is the best clue), then the real impact on people, then how fresh it is. A local crime or accident, or an official greeting, ranks below any national or international event.',
+    'How to rank: first what the major outlets are leading with (the number of different outlets is the best clue), then the real impact on people, then how fresh it is.',
+    'IMPACT is a mark for this edition: 10 = a turning point for the world or for what this edition puts first, 8 = changes the life, the money or the safety of millions of people, 6 = clear national or sector-wide consequences, 3 = a local crime, accident or court case, however shocking, 2 = speeches, greetings, videos, celebrities, curiosities.',
     'SKIP opinion, analysis, recaps, retrospectives and year reviews, interviews without a new fact, guides, reviews, rumours, adverts, gossip, forecasts, and events older than ' + days + ' day(s).',
     'Always give ' + (EVENTS + 1) + ' events, unless the headlines hold fewer real ones. One line per event and nothing else, exactly like this:',
-    '1. [12, 40, 57] <what happened, in English, 18 words at most>', '2. [3, 88] <what happened, in English, 18 words at most>',
+    '1. [12, 40, 57] IMPACT 8: <what happened, in English, 18 words at most>', '2. [3, 88] IMPACT 6: <what happened, in English, 18 words at most>',
     'The brackets hold the numbers of ALL the headlines about this event. If no headline fits at all, reply exactly: NONE',
   ].join(NL), 0.1)
   const events = isNone(out) ? [] : readRanking(out).slice(0, EVENTS + 1).map((e) => {
     const items = e.ids.map((n) => list[n - 1]).filter(Boolean).sort((a, b) => b.at - a.at)
     return { ...e, items, outlets: new Set(items.map((a) => a.outlet || host(a.url))).size }
   }).filter((e) => e.items.length)
+    // Importance d'abord, puis le nombre de medias : un fait divers tres repris ne passe pas devant une decision nationale.
+    .sort((a, b) => weight(b) - weight(a))
   const leads: string[] = [], texts: string[] = [], sources: SearchResult['sources'] = []
   // Un article par media d'abord : des sources differentes valent mieux que plusieurs pages du meme site.
   const opened = await Promise.all(events.map(async ({ items }) => {
@@ -88,7 +92,7 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
   events.forEach((e, i) => {
     // Page fermee aux robots : le resume du flux suffit parfois.
     const pages = opened[i].map((p) => ({ a: p.a, text: p.text.length >= 400 ? p.text : p.a.desc.length >= 100 ? p.a.desc : '' })).filter((p) => p.text).sort((x, y) => Number(y.text.length >= 400) - Number(x.text.length >= 400))
-    trace.push('[' + e.outlets + ' medias, ' + pages.length + ' lus] ' + e.head)
+    trace.push('[impact ' + e.impact + ', ' + e.outlets + ' medias, ' + pages.length + ' lus] ' + e.head)
     if (texts.length >= EVENTS || pages.reduce((n, p) => n + p.text.length, 0) < 300) { leads.push(e.head); return }
     const head = e.head.replace(/^[^\p{L}\d$€"«]+/u, ''), sport = o.beat === 'racing' ? ['SPORT: ' + (e.items.filter((a) => /moto-?gp/i.test(a.url + ' ' + a.title)).length * 2 > e.items.length ? 'MotoGP' : 'F1')] : []
     texts.push(['EVENT ' + (texts.length + 1) + ': ' + head, ...sport, 'PRESS ARTICLES about this event (' + e.outlets + ' outlets report it):',
