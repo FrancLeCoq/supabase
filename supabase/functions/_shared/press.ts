@@ -10,25 +10,25 @@ import { formatCall, isNone, type SearchResult } from './ai.ts'
 import { type Article, decode, host, open, parseFeed } from './trends.ts'
 
 const NL = String.fromCharCode(10), HOUR = 3600000
-const google = (path: string, lang = 'hl=en-US&gl=US&ceid=US:en') => 'https://news.google.com/rss' + path + (path.includes('?') ? '&' : '?') + lang
-const topic = (t: string) => google('/headlines/section/topic/' + t)
-const F1 = ['https://www.motorsport.com/rss/f1/news/', 'https://www.autosport.com/rss/f1/news/', 'https://feeds.bbci.co.uk/sport/formula1/rss.xml', 'https://www.the-race.com/rss/', 'https://www.planetf1.com/feed', google('/search?q=%22Formula%201%22%20when:2d')]
-const GP = ['https://www.motorsport.com/rss/motogp/news/', 'https://www.autosport.com/rss/motogp/news/', 'https://www.crash.net/rss/motogp', 'https://www.gpone.com/en/rss.xml', google('/search?q=MotoGP%20when:2d')]
-// Flux verifies depuis Supabase. Google Actualites compte les medias, mais ses liens ne s'ouvrent pas.
+const BBC = 'https://feeds.bbci.co.uk/news/world/rss.xml', ALJ = 'https://www.aljazeera.com/xml/rss/all.xml', EURONEWS = 'https://www.euronews.com/rss?level=theme&name=news'
+const F1 = ['https://www.motorsport.com/rss/f1/news/', 'https://www.autosport.com/rss/f1/news/', 'https://feeds.bbci.co.uk/sport/formula1/rss.xml', 'https://www.the-race.com/rss/', 'https://www.planetf1.com/feed', 'https://www.crash.net/rss/f1',
+  'https://racingnews365.com/feed/news.xml', 'https://motorsport.nextgen-auto.com/spip.php?page=backend', 'https://www.formula1.com/en/latest/all.xml']
+const GP = ['https://www.motorsport.com/rss/motogp/news/', 'https://www.autosport.com/rss/motogp/news/', 'https://www.crash.net/rss/motogp', 'https://www.gpone.com/en/rss.xml', 'https://www.paddock-gp.com/feed/']
+// Flux verifies depuis Supabase (ai-check « feeds »). Google Actualites, Le Figaro, Les Echos et Politico refusent les robots.
 const FEEDS = {
-  world: ['https://feeds.bbci.co.uk/news/world/rss.xml', 'https://www.theguardian.com/world/rss', 'https://www.aljazeera.com/xml/rss/all.xml', 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml', 'https://rss.dw.com/rdf/rss-en-world',
-    'https://feeds.skynews.com/feeds/rss/world.xml', 'https://www.cbsnews.com/latest/rss/world', 'https://www.france24.com/en/rss', 'https://feeds.npr.org/1004/rss.xml', 'https://www.euronews.com/rss?level=theme&name=news', topic('WORLD')],
-  eco: ['https://feeds.bbci.co.uk/news/business/rss.xml', 'https://www.theguardian.com/uk/business/rss', 'https://www.cnbc.com/id/100003114/device/rss/rss.html', 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml',
-    'https://www.euronews.com/rss?level=vertical&name=business', 'https://www.france24.com/en/business-tech/rss', 'https://feeds.skynews.com/feeds/rss/business.xml', topic('BUSINESS')],
+  world: [BBC, 'https://www.theguardian.com/world/rss', ALJ, 'https://rss.nytimes.com/services/xml/rss/nyt/World.xml', 'https://feeds.washingtonpost.com/rss/world', 'https://rss.dw.com/rdf/rss-en-world', 'https://feeds.skynews.com/feeds/rss/world.xml',
+    'https://www.cbsnews.com/latest/rss/world', 'https://abcnews.go.com/abcnews/internationalheadlines', 'https://www.independent.co.uk/news/world/rss', 'https://www.france24.com/en/rss', 'https://feeds.npr.org/1004/rss.xml', EURONEWS, 'https://www.scmp.com/rss/91/feed', 'https://www.lemonde.fr/international/rss_full.xml'],
+  eco: ['https://feeds.bbci.co.uk/news/business/rss.xml', 'https://www.theguardian.com/uk/business/rss', 'https://www.cnbc.com/id/100003114/device/rss/rss.html', 'https://www.cnbc.com/id/100727362/device/rss/rss.html', 'https://rss.nytimes.com/services/xml/rss/nyt/Business.xml',
+    'https://www.ft.com/rss/home', 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain', 'https://feeds.content.dowjones.io/public/rss/mw_topstories', 'https://fortune.com/feed/', 'https://www.euronews.com/rss?level=vertical&name=business',
+    'https://www.france24.com/en/business-tech/rss', 'https://feeds.skynews.com/feeds/rss/business.xml', BBC, ALJ],
   tech: ['https://www.theverge.com/rss/index.xml', 'https://feeds.arstechnica.com/arstechnica/index', 'https://techcrunch.com/feed/', 'https://feeds.bbci.co.uk/news/technology/rss.xml', 'https://www.theguardian.com/uk/technology/rss',
-    'https://www.wired.com/feed/rss', 'https://www.engadget.com/rss.xml', 'https://openai.com/news/rss.xml', topic('TECHNOLOGY'), google('/search?q=%22AI%20model%22%20when:1d')],
-  france: ['https://www.francetvinfo.fr/titres.rss', 'https://www.lemonde.fr/rss/une.xml', 'https://www.bfmtv.com/rss/news-24-7/', 'https://www.20minutes.fr/feeds/rss-une.xml', 'https://www.lefigaro.fr/rss/figaro_actualites.xml',
-    'https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml', 'https://www.tf1info.fr/feeds/rss-une.xml', 'https://www.huffingtonpost.fr/rss/all_headline.xml', 'https://www.france24.com/fr/france/rss', 'https://www.rfi.fr/fr/france/rss',
-    'https://www.ouest-france.fr/rss/une', 'https://feeds.leparisien.fr/leparisien/rss', google('', 'hl=fr&gl=FR&ceid=FR:fr')],
+    'https://www.wired.com/feed/rss', 'https://www.engadget.com/rss.xml', 'https://openai.com/news/rss.xml', 'https://the-decoder.com/feed/', 'https://www.technologyreview.com/feed/', 'https://www.space.com/feeds/all'],
+  france: ['https://www.francetvinfo.fr/titres.rss', 'https://www.lemonde.fr/rss/une.xml', 'https://www.bfmtv.com/rss/news-24-7/', 'https://www.20minutes.fr/feeds/rss-une.xml', 'https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml',
+    'https://www.tf1info.fr/feeds/rss-une.xml', 'https://www.huffingtonpost.fr/rss/all_headline.xml', 'https://www.france24.com/fr/france/rss', 'https://www.rfi.fr/fr/france/rss', 'https://www.ouest-france.fr/rss/une', 'https://www.europe1.fr/rss.xml', 'https://www.cnews.fr/rss.xml'],
   europe: ['https://www.euractiv.com/feed/', 'https://www.theguardian.com/world/europe-news/rss', 'https://feeds.bbci.co.uk/news/world/europe/rss.xml', 'https://www.lemonde.fr/europe/rss_full.xml', 'https://www.france24.com/fr/europe/rss',
-    'https://rss.dw.com/rdf/rss-en-eu', 'https://www.euronews.com/rss?level=theme&name=news', google('/search?q=(%22European%20Union%22%20OR%20%22European%20Commission%22%20OR%20%22European%20Parliament%22)%20when:1d')],
+    'https://rss.dw.com/rdf/rss-en-eu', 'https://rss.nytimes.com/services/xml/rss/nyt/Europe.xml', 'https://www.rfi.fr/fr/europe/rss', EURONEWS],
   crypto: ['https://cointelegraph.com/rss', 'https://decrypt.co/feed', 'https://www.theblock.co/rss.xml', 'https://bitcoinmagazine.com/.rss/full/', 'https://cryptoslate.com/feed/', 'https://beincrypto.com/feed/', 'https://crypto.news/feed/',
-    google('/search?q=crypto%20OR%20bitcoin%20when:1d')],
+    'https://www.dlnews.com/arc/outboundfeeds/rss/', 'https://blockworks.co/feed'],
   f1: F1, motogp: GP, racing: [...F1, ...GP],
 }
 export type Beat = keyof typeof FEEDS
@@ -67,7 +67,7 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     'WHAT THIS EDITION WANTS: ' + o.brief, '',
     'ALREADY PUBLISHED (day/month), never again unless something important has happened since:', ...(covered.length ? covered.slice(-70).map((c) => '- ' + c) : ['(nothing yet)']), '',
     'PRESS HEADLINES (number | outlet | published | headline):',
-    ...list.map((a, i) => (i + 1) + ' | ' + (a.outlet || host(a.url)) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
+    ...list.map((a, i) => (i + 1) + ' | ' + host(a.url) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
     'Group the headlines that report the SAME precise event, in French or in English, then give the ' + (EVENTS + 1) + ' most important events that fit this edition, the most important first.',
     'How to rank: first what the major outlets are leading with (the number of different outlets is the best clue), then the real impact on people, then how fresh it is.',
     'IMPACT is a mark for this edition: 10 = a turning point for the world or for what this edition puts first, 8 = changes the life, the money or the safety of millions of people, 6 = clear national or sector-wide consequences, 3 = a local crime, accident or court case, however shocking, 2 = speeches, greetings, videos, celebrities, curiosities.',
@@ -78,15 +78,15 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
   ].join(NL), 0.1)
   const events = isNone(out) ? [] : readRanking(out).slice(0, EVENTS + 1).map((e) => {
     const items = e.ids.map((n) => list[n - 1]).filter(Boolean).sort((a, b) => b.at - a.at)
-    return { ...e, items, outlets: new Set(items.map((a) => a.outlet || host(a.url))).size }
+    return { ...e, items, outlets: new Set(items.map((a) => host(a.url))).size }
   }).filter((e) => e.items.length)
     // Importance d'abord, puis le nombre de medias : un fait divers tres repris ne passe pas devant une decision nationale.
     .sort((a, b) => weight(b) - weight(a))
   const leads: string[] = [], texts: string[] = [], sources: SearchResult['sources'] = []
   // Un article par media d'abord : des sources differentes valent mieux que plusieurs pages du meme site.
   const opened = await Promise.all(events.map(async ({ items }) => {
-    const usable = items.filter((a) => !/^https:\/\/news\.google\./.test(a.url)), first = new Set<string>()
-    const order = [...usable.filter((a) => !first.has(host(a.url)) && first.add(host(a.url))), ...usable].filter((a, i, all) => all.indexOf(a) === i).slice(0, 6)
+    const first = new Set<string>()
+    const order = [...items.filter((a) => !first.has(host(a.url)) && first.add(host(a.url))), ...items].filter((a, i, all) => all.indexOf(a) === i).slice(0, 6)
     return await Promise.all(order.map(async (a) => ({ a, text: articleText((await open(a.url, 9000)).html) })))
   }))
   events.forEach((e, i) => {
