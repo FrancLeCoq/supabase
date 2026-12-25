@@ -38,12 +38,14 @@ export const REFUSED = 'refused'   // slot d'un brouillon annule par le owner : 
 export async function logTopic(slot: string, summary: string, imageUrl = '', credit = ''): Promise<void> {
   await db('daily_news_log', { method: 'POST', body: JSON.stringify({ day: today(), slot, summary: summary.slice(0, 600), image_url: imageUrl || null, image_credit: credit || null }) })
 }
-// Posts du owner (/post, /postprog) : meme memoire de 14 jours que les actus, pour que l'automatique ne les
+// Memoire anti-repetition des actus, de Hot Wings et des posts du owner. Le nettoyage de nuit efface au-dela.
+export const MEMORY_DAYS = 7
+// Posts du owner (/post, /postprog) : meme memoire que les actus, pour que l'automatique ne les
 // repete pas. Ceux des sujets adultes sont a part : leur texte ferait refuser une recherche d'actualite.
 export const logPost = (text: string, places: number) => logTopic(isAdult(places) ? 'post_hot' : 'post', stripTags(text))
 // soon : aussi ceux qui sont programmes, pour que l'automatique ne passe pas devant.
 export async function ownerPosts(adult = false, soon = true): Promise<{ at: string; text: string }[]> {
-  const [sent, waiting] = await Promise.all([recentTopics(adult ? 'in.(post,post_hot)' : 'eq.post', 14 * 24),
+  const [sent, waiting] = await Promise.all([recentTopics(adult ? 'in.(post,post_hot)' : 'eq.post', MEMORY_DAYS * 24),
     soon ? db('scheduled_posts?publish_at=not.is.null&text=neq.&select=text,places,created_at').then((r) => r ? r.json() : []) : []])
   return [...sent.map((t) => ({ at: t.created_at, text: t.summary })),
     ...waiting.filter((p: any) => adult || !isAdult(p.places)).map((p: any) => ({ at: p.created_at, text: p.text }))]

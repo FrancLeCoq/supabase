@@ -1120,7 +1120,7 @@ Deno.serve(async (req) => {
         `16h10 — 🌍 World Roost · Tech\n` +
         `17h05 — 🚀 Plus forte hausse crypto (Top 500)\n` +
         `18h00 — 🌍 World Roost · Soir\n` +
-        `18h55 — 🏁 Actu F1 ou MotoGP (sans redite sur 14 jours)\n` +
+        `18h55 — 🏁 Actu F1 ou MotoGP (sans redite sur 7 jours)\n` +
         `19h50 — 🌆 Crypto Evening\n` +
         `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
@@ -1134,8 +1134,8 @@ Deno.serve(async (req) => {
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `🧠 Les actus automatiques évitent les sujets déjà publiés depuis 14 jours, et ceux de tes /post et /postprog (même programmés)\n` +
-        `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
+        `🧠 Actus automatiques : seulement du jour ou de la veille (F1 et MotoGP : 2 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post et /postprog, n'est pas répété ; une vraie suite ou un nouveau sondage passe\n` +
+        `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus de plus de 7 jours, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
       return new Response('ok')
     }
 
