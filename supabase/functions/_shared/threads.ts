@@ -3,13 +3,13 @@
 //  traitement de la photo avant de publier.
 // ================================================================
 import { stripTags } from './ai.ts'
-import { isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
+import { accessError, isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
 const API = 'https://graph.threads.net/'
 export const MAX = 500
 const RENEW_MS = 7 * 86400000
 
-export interface Account { token: string; id: string; username: string; renewed_at: string }
+export interface Account { token: string; id: string; username: string; renewed_at: string; blocked?: boolean }   // blocked : acces refuse par Meta, deja signale
 const call = (path: string, params: Record<string, string>, method = 'GET') => meta(API + path, params, method)
 
 // -- Compte -----------------------------------------------------
@@ -91,7 +91,10 @@ export async function publish(html: string, fileId = ''): Promise<{ link: string
     console.error('threads: photo refusee, texte seul', c.error)
     c = await container(a, threadsText(html, false), '')
   }
-  if (!c.id) return { link: '', error: c.expired ? 'jeton expiré, refais /threads avec un nouveau jeton' : c.error, connected: true }
+  // Acces refuse : une seule alerte pour les actus automatiques, jusqu'au retour a la normale.
+  if (!c.id && c.expired && !a.blocked) await save({ ...a, blocked: true })
+  if (!c.id) return { link: '', error: c.expired ? accessError(c.error, '/threads avec un nouveau jeton', 'threads.com') : c.error, connected: !(c.expired && a.blocked) }
+  if (a.blocked) await save({ ...a, blocked: false })
   // Une seule tentative : la relancer pourrait publier deux fois.
   const p = await call('v1.0/' + a.id + '/threads_publish', { creation_id: c.id, access_token: a.token }, 'POST')
   if (!p.data?.id) return { link: '', error: p.error, connected: true }

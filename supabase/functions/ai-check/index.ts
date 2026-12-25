@@ -9,12 +9,14 @@
 //         { "translate": [{ "head", "summary" }] } -> traduction francaise des actus
 //         { "write": true, "ask" }     -> reponse des modeles de redaction, sans recherche
 //         { "press": "world", "brief", "days" } -> sujets tires de la presse et verdicts, sans recherche
+//           + "compose": n -> redige et controle les n premiers sujets, sans rien publier
+//         { "check": { "en", "fr", "facts" } } -> controle final d'un texte
 //         { "feeds": ["https://..."] } -> flux lisibles depuis Supabase ? read : taille du texte de 3 articles
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { formatCall, startLongSearch, translateNews } from '../_shared/ai.ts'
-import { judge, published, readEvents } from '../_shared/news.ts'
+import { factCheck, formatCall, startLongSearch, translateNews, writeNews } from '../_shared/ai.ts'
+import { judge, PRESS_RULES, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
 import { open, parseFeed } from '../_shared/trends.ts'
 
@@ -72,8 +74,10 @@ Deno.serve(async (req: Request) => {
   else if (body.press) {
     const covered = await published(/^(f1|motogp|racing)$/.test(body.press) ? 'racing' : 'news'), days = Number(body.days) || 1
     const p = await pressEvents({ beat: body.press as Beat, brief: String(body.brief || 'the biggest news of the last 24 hours') }, covered, days)
-    r = { trace: p.trace, leads: p.leads, verdicts: p.found ? await judge(readEvents(p.found.text), covered, days) : [], text: p.found?.text }
+    const events = p.found ? readEvents(p.found.text) : []
+    r = { trace: p.trace, leads: p.leads, verdicts: await judge(events, covered, days), news: await Promise.all(events.slice(0, Number(body.compose) || 0).map((e) => writeNews('general news', e.text, PRESS_RULES))), text: p.found?.text }
   }
+  else if (body.check) r = { errors: await factCheck(String(body.check.en), String(body.check.fr), String(body.check.facts)) }
   else if (body.write) r = { text: await formatCall(ask) }
   else if (body.translate) r = await Promise.all(body.translate.map((n: any) => translateNews({ theme: '', head: String(n.head), summary: String(n.summary || '') })))
   else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask, body.search !== false))])

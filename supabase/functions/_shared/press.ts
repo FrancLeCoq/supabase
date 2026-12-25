@@ -27,7 +27,7 @@ const FEEDS = {
     'https://www.france24.com/en/business-tech/rss', 'https://feeds.skynews.com/feeds/rss/business.xml', TRIBUNE, BBC, ALJ],
   tech: ['https://www.theverge.com/rss/index.xml', 'https://feeds.arstechnica.com/arstechnica/index', 'https://techcrunch.com/feed/', 'https://feeds.bbci.co.uk/news/technology/rss.xml', 'https://www.theguardian.com/uk/technology/rss',
     'https://www.wired.com/feed/rss', 'https://www.engadget.com/rss.xml', 'https://openai.com/news/rss.xml', 'https://the-decoder.com/feed/', 'https://www.technologyreview.com/feed/', 'https://www.space.com/feeds/all',
-    'https://blog.google/technology/ai/rss/', 'https://spacenews.com/feed/', 'https://www.numerama.com/feed/', 'https://next.ink/feed/'],
+    'https://blog.google/technology/ai/rss/', 'https://spacenews.com/feed/', 'https://www.numerama.com/feed/', 'https://www.frandroid.com/feed', 'https://next.ink/feed/'],
   france: ['https://www.francetvinfo.fr/titres.rss', 'https://www.lemonde.fr/rss/une.xml', 'https://www.bfmtv.com/rss/news-24-7/', 'https://www.20minutes.fr/feeds/rss-une.xml', 'https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml',
     'https://www.tf1info.fr/feeds/rss-une.xml', 'https://www.huffingtonpost.fr/rss/all_headline.xml', 'https://www.france24.com/fr/france/rss', 'https://www.rfi.fr/fr/france/rss', 'https://www.ouest-france.fr/rss/une', 'https://www.europe1.fr/rss.xml', 'https://www.cnews.fr/rss.xml',
     'https://www.la-croix.com/RSS/UNIVERS', 'https://www.lexpress.fr/arc/outboundfeeds/rss/alaune.xml', TRIBUNE, 'https://www.sudouest.fr/rss.xml', 'https://www.ladepeche.fr/rss.xml', 'https://www.leprogres.fr/rss', 'https://www.nicematin.com/rss'],

@@ -159,9 +159,9 @@ export async function relay(fn: string, body: Record<string, unknown>, next?: Ne
   return false
 }
 
-export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean }
-const PRESS_RULES = [
-  '- The facts are press articles about the event given on the first line. Ignore anything they say about other events, and write in your own words.',
+export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean; doubt?: string }   // doubt : erreurs relevees par le controle final (a la demande seulement)
+export const PRESS_RULES = [
+  '- The facts are press articles about the event given on the first line. That line is only a label: the articles prevail. Ignore anything they say about other events, and write in your own words.',
   '- Use the newest state of the facts. If the articles give different figures, use the one of the most recent article, or "at least". A claim or an accusation stays attributed to its author.',
   '- Keep the exact degree of certainty, in HEAD too: "likely", "probably", "suspected" or "alleged" in the articles must stay in your text, never turned into a fact. If one article is more affirmative than the others, follow the most cautious ones.',
 ]
@@ -224,6 +224,8 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 400) + '". HEAD must give what has happened SINCE.'] : [])])
       if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
       const { theme, head } = news.item, before = found.trace.length
+      if (news.fixed) trace.push('CORRIGE: ' + news.fixed)
+      if (news.errors && o.mode === 'scheduled') { refuse('CONTRAIRE AUX ARTICLES (' + news.errors + ')', head); continue }
       // 4 passages au plus pour verifier l'info ; ensuite le owner tranche.
       const checks = attempt === 0 && !n ? start.checks || 0 : 0, strict = o.mode === 'scheduled' && checks < 4
       const { outdated, verified, busy, picture } = await checkSources(one, news, left(), o.photo !== false, strict && !(unverified && last), maxAge ? maxAge + 1 : 5)
@@ -235,7 +237,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       if (!verified && busy && strict) return fail('verification en attente', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job, checks: checks + 1 }, waitMs: 60000 })
       if (!verified && !busy && o.mode === 'scheduled' && !(unverified && last)) { refuse('NON VERIFIE', head); if (last) unverified = true; continue }
       if (known) trace.push('SUITE DE (' + known.slice(0, 60) + ')')
-      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head + ' ' + news.item.summary, picture, trace }
+      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, doubt: news.errors, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head + ' ' + news.item.summary, picture, trace }
     }
     wide = true; dry++
     await closeJob(step.job)

@@ -102,6 +102,7 @@ async function xDraft(subject: string, facts: string, en: string, trend = ''): P
     label: '📤 Post X · ' + xSize(fr) + '/' + max + ' caractères', note: trend }
 }
 
+const doubt = (errors?: string) => errors ? '⚠️ À vérifier, le contrôle a un doute : ' + errors : ''
 // -- Les deux modes --------------------------------------------
 interface Made { draft: Draft | null; error: string; trace: string[]; next?: Next; job?: number }
 const alert = async (story: string, family: Family) => {
@@ -125,13 +126,13 @@ async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolea
       : '- Nothing is confirmed online: HEAD must clearly say it is an unconfirmed rumour. Cite the source if the editor gives one. Add nothing else.'])
   if (!news) return { draft: null, error: vague, trace: found.trace, job }
   const [picture, note] = await Promise.all([confirmed ? checkSources(found, news).then((c) => c.picture) : null, alert(news.item.head + NL + news.item.summary, cat.family)])
-  return { error: '', trace: found.trace, job, draft: { en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head + ' ' + news.item.summary, label: cat.label, note, everywhere: true } }
+  return { error: '', trace: found.trace, job, draft: { en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head + ' ' + news.item.summary, label: cat.label, note: [note, doubt(news.errors)].filter(Boolean).join(NL), everywhere: true } }
 }
 async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<Made> {
   const cat = CAT[category]
   const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), single: !cat, maxAge: !cat ? 0 : cat.family === 'racing' ? 3 : 1, prompt: cat ? autoPrompt(cat.best) : await trendPrompt(), press: cat && { beat: cat.beat, brief: cat.family === 'racing' ? RACING_BRIEF : 'the BIGGEST ' + cat.best + ' right now, the one the major outlets are leading with.' } })
   if (!s.ok) return { draft: null, trace: s.trace, next: s.next && s.next.carry.retry <= 6 ? s.next : undefined, error: 'Rien de neuf et d\'important à publier pour l\'instant : ce qui sort a déjà été traité. Réessaie plus tard, ou donne-moi un sujet.' }
-  const note = [s.wide ? 'Les plus gros titres étaient déjà publiés ou trop anciens : voici une autre actu du moment.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : ''].filter(Boolean).join(NL)
+  const note = [s.wide ? 'Les plus gros titres étaient déjà publiés ou trop anciens : voici une autre actu du moment.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : '', doubt(s.doubt)].filter(Boolean).join(NL)
   if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, everywhere: true } }
   const trend = (s.facts.match(/TREND\W{0,6}([^\n]+)/i)?.[1] || '').replace(/[*"»]+/g, '').trim()
   const draft = await xDraft(s.item.head, s.facts + NL + stripTags(s.en), s.en, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))

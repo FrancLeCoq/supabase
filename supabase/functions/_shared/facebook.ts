@@ -2,7 +2,7 @@
 //  _shared/facebook.ts — publication sur la page Facebook (en francais).
 // ================================================================
 import { stripTags } from './ai.ts'
-import { isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
+import { accessError, isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
 export const API = 'https://graph.facebook.com/v26.0/'
 export interface Page { token: string; id: string; name: string }
@@ -41,7 +41,7 @@ export async function publishPage(html: string, fileId = ''): Promise<{ link: st
   if (isClip(fileId)) {
     const v = await meta(API + page.id + '/videos', { file_url: await photoLink(fileId), description: facebookText(html, true), ...auth }, 'POST', 90000)
     return v.data?.id ? { link: 'https://www.facebook.com/' + page.id + '/videos/' + v.data.id, error: '', connected: true }
-      : { link: '', error: v.expired ? 'jeton expiré, refais /facebook' : v.error, connected: true }
+      : { link: '', error: v.expired ? accessError(v.error, '/facebook', 'facebook.com') : v.error, connected: true }
   }
   let r = fileId ? await meta(API + page.id + '/photos', { url: await photoLink(fileId), caption: facebookText(html, true), ...auth }, 'POST') : null
   // Texte seul uniquement si Meta a REFUSE la photo (sans reponse, elle a pu partir).
@@ -50,6 +50,6 @@ export async function publishPage(html: string, fileId = ''): Promise<{ link: st
     r = await meta(API + page.id + '/feed', { message: facebookText(html, false), ...auth }, 'POST')
   }
   const id = r.data?.post_id || r.data?.id
-  if (!id) return { link: '', error: r.expired ? 'jeton expiré, refais /facebook' : r.error, connected: true }
+  if (!id) return { link: '', error: r.expired ? accessError(r.error, '/facebook', 'facebook.com') : r.error, connected: true }
   return { link: 'https://www.facebook.com/' + id, error: '', connected: true }
 }

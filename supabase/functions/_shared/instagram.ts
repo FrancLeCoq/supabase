@@ -5,7 +5,7 @@
 // ================================================================
 import { stripTags } from './ai.ts'
 import { API, type Page } from './facebook.ts'
-import { isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
+import { accessError, isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
 
 interface Account { token: string; id: string; username: string }
 export const instagram = (): Promise<Account | null> => loadAccount('instagram')
@@ -28,7 +28,7 @@ export async function linkInstagram(page: Page): Promise<{ username: string; err
 // sure : rien n'a pu partir, un autre chemin peut prendre le relais sans doublon.
 export async function publishDirect(a: Account, html: string, fileId: string): Promise<{ link: string; error: string; sure: boolean }> {
   const clip = isClip(fileId), auth = { access_token: a.token }
-  const no = (r: { error: string; expired?: boolean }, sure: boolean) => ({ link: '', error: r.expired ? 'jeton expiré, refais /facebook' : r.error, sure })
+  const no = (r: { error: string; expired?: boolean }, sure: boolean) => ({ link: '', error: r.expired ? accessError(r.error, '/facebook', 'instagram.com') : r.error, sure })
   const c = await meta(API + a.id + '/media', { caption: stripTags(html).trim().slice(0, 2200), ...(clip ? { media_type: 'REELS', share_to_feed: 'true', video_url: await photoLink(fileId) } : { image_url: await photoLink(fileId, true) }), ...auth }, 'POST', 60000)
   if (!c.data?.id) return no(c, true)
   let ready = false
