@@ -25,14 +25,14 @@ function prompt(sport: 'F1' | 'MotoGP' | 'any'): string {
     'If you find nothing real, reply exactly: NONE',
   ].join(NL)
 }
-export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean }
+export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; doubt?: string }
 export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null), job?: Job): Promise<RacingNews> {
   const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered: await published('racing'), prompt: prompt(sport), maxAge: RACING_DAYS, press: { beat: sport === 'any' ? 'racing' : sport === 'F1' ? 'f1' : 'motogp', brief: RACING_BRIEF },
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
   // 18h55 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')
-  const { ok, reason, en, fr, logText, picture, trace, next, review } = s
-  return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace, next, review, job: s.job }
+  const { ok, reason, en, fr, logText, picture, trace, next, review, doubt } = s
+  return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace, next, review, doubt, job: s.job }
 }
 export async function publishDailyRacingNews(token: string, carry: Carry): Promise<void> {
   const n = await makeRacingNews('any', carry, { fn: 'racing', body: { action: 'daily_news' } })

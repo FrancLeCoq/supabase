@@ -141,7 +141,7 @@ async function prepare(command: string, carry: Carry, dry = false): Promise<Prep
     const n = await makeRacingNews(isF1 ? 'F1' : 'MotoGP', carry, dry ? undefined : { fn: 'racing', body: { command } })
     if (!n.ok) return ko(n.reason, n.trace, n.next)
     if (!await closeJob(n.job)) return ko('deja traite', n.trace)
-    return { error: '', trace: n.trace, draft: { en: n.en, fr: n.fr, threadId, photo: n.picture, logSlot: newsSlot(isF1), logText: n.logText, label: label + (n.review ? ' — ⚠️ aucun article retrouvé' : '') } }
+    return { error: '', trace: n.trace, draft: { en: n.en, fr: n.fr, threadId, photo: n.picture, logSlot: newsSlot(isF1), logText: n.logText, label: label + (n.review ? ' — ⚠️ aucun article retrouvé' : ''), note: n.doubt ? '⚠️ À vérifier, le contrôle a un doute : ' + n.doubt : '' } }
   }
   if (type === 'prog') {
     const { png, year, list } = await renderCalendar(isF1)

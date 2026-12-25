@@ -23,6 +23,10 @@ export async function meta(url: string, params: Record<string, string>, method =
   } catch (_) { return { data: null, error: 'Meta ne répond pas', expired: false } }
 }
 
+// Code 190 : jeton perime, ou compte bloque par Meta tant que son proprietaire n'a pas suivi ses instructions.
+export const accessError = (error: string, command: string, site: string) => /log in to|instructions given/i.test(error)
+  ? 'Meta attend une action sur ton compte. Ouvre ' + site + ' dans un navigateur, connecte-toi et suis ses instructions. Ensuite tout repart seul, sauf si je te redemande un jeton'
+  : 'jeton expiré, refais ' + command
 export async function loadAccount(name: Vault): Promise<any> {
   const res = await db('rpc/social_account', { method: 'POST', body: JSON.stringify({ p_name: name }) })
   const a = res ? await res.json() : null

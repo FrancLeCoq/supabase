@@ -7,7 +7,7 @@
 //    3. Gemini Live 1 (20/jour, sans liens)
 //    4. Gemma 26B / 31B en alternance, jusqu'a 5 minutes (startLongSearch)
 //  La fonction ai-check liste les modeles capables de chercher avec la cle.
-//  REDACTION / TRADUCTION : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite.
+//  REDACTION / TRADUCTION / CONTROLE : Gemini 3.5 Flash-Lite, repli 3.1 Flash-Lite.
 // ================================================================
 import { db } from './publish.ts'
 
@@ -279,9 +279,41 @@ export async function translateNews(en: NewsItem): Promise<NewsItem | null> {
   }
   return best
 }
-// Redige l'EN d'apres les faits, puis le traduit : les deux langues disent la meme chose.
-export async function writeNews(topic: string, facts: string, extra: string[] = []): Promise<{ en: string; fr: string; item: NewsItem } | null> {
-  const item = parseNews(await formatCall(newsPrompt(topic, facts, extra)))
-  if (!item.head) return null
-  return { en: buildNews(item), fr: buildNews(await translateNews(item) || item), item }
+// Controle final : les deux versions sont comparees aux articles, affirmation par affirmation. '' = conforme.
+// Le titre "EVENT n:" de la presse vient du classement, pas d'un article : ce n'est pas une preuve.
+export async function factCheck(en: string, fr: string, facts: string): Promise<string> {
+  const proof = facts.replace(/^EVENT \d+:.*\n(?=(?:SPORT:.*\n)?PRESS ARTICLES)/, ''), given = digits(proof)
+  const odd = [...new Set(digits(en))].filter((n) => !given.includes(n))
+  const out = await formatCall([
+    'You are the fact-checker of a news channel. Before publication, compare the NEWS ITEM with its SOURCES, statement by statement.',
+    'SOURCES:', '---', proof, '---',
+    'NEWS ITEM, English version:', en, '', 'NEWS ITEM, French version:', fr, '---',
+    'An ERROR is:',
+    '- a figure, name, place, date, cause or consequence that no source gives, or that contradicts them;',
+    '- a certainty the sources do not have: "likely", "probably", "suspected", "alleged" or "highly likely" turned into a fact, or a verb like "confirms" when the person only said it is likely;',
+    '- a plan, a bill, a proposal or a threat presented as already done; a claim presented as an established fact, or attributed to the wrong person;',
+    '- the French version saying something else than the English one.',
+    'NOT an error: rounding, other words with the same meaning, a detail left out, the newest figure when the sources differ, a date deduced from the publication dates.',
+    ...(odd.length ? ['These figures of the item do not appear as such in the sources, check them first: ' + odd.join(', ')] : []),
+    'Reply exactly OK if there is no error. Otherwise reply with one line per error and nothing else:',
+    'WRONG: "<the words of the item>" = <what the sources really say, in French, 20 words at most>',
+  ].join(NL), 0.1)
+  if (!out) console.warn('factCheck: controle indisponible')
+  return [...out.matchAll(/^\W*WRONG[*\s:]+(.+)$/gim)].slice(0, 4).map((m) => m[1].trim().slice(0, 220)).join(' | ')
+}
+// Redige l'EN d'apres les faits, le traduit, puis controle le tout. Une erreur : une seule reecriture, controlee aussi.
+// fixed : erreurs corrigees. errors : erreurs restantes, a ne pas publier sans l'accord du owner.
+export interface Written { en: string; fr: string; item: NewsItem; errors: string; fixed: string }
+export async function writeNews(topic: string, facts: string, extra: string[] = []): Promise<Written | null> {
+  let made: Written | null = null
+  for (let i = 0; i < 2; i++) {
+    const note: string[] = made ? ['- Your previous version was refused by the fact-checker. HEAD: ' + made.item.head + ' SUMMARY: ' + made.item.summary, '- Errors to correct, without adding anything new: ' + made.errors] : []
+    const item = parseNews(await formatCall(newsPrompt(topic, facts, [...extra, ...note])))
+    if (!item.head) return made
+    const en = buildNews(item), fr = buildNews(await translateNews(item) || item)
+    const errors = await factCheck(stripTags(en), stripTags(fr), facts)
+    made = { en, fr, item, errors, fixed: made && !errors ? made.errors : '' }
+    if (!errors) break
+  }
+  return made
 }
