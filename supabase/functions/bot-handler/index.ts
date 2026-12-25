@@ -23,11 +23,11 @@ import { esc } from '../_shared/ai.ts'
 import { connectBuffer, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
 import { publishEverywhere, SENT } from '../_shared/report.ts'
-import { isClip, isGif } from '../_shared/social.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, maxText, publishPost, readMedia } from './post.ts'
+import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
 import { checkXp } from './xp.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
@@ -586,6 +586,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── Video lourde deposee par la page d'envoi : « C'est charge », « Annuler » (OWNER) ──
+      if (isUp(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(upButton(cbToken, cb.data, cb.message, POST_KINDS).catch((e) => console.error('envoi:', String(e))))
+        return new Response('ok')
+      }
+
       // ── /postprog, /postlist (OWNER) ──
       if (isProg(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(progButton(cbToken, cb.data, cb.message).catch((e) => console.error('postprog:', String(e))))
@@ -975,7 +981,7 @@ Deno.serve(async (req) => {
     if (userId === OWNER_ID && msg.chat?.type === 'private') {
       const words = (msg.text || msg.caption || '').trim()
       const isCmd = /^\/post(prog)?(@\w+)?(\s|$)/i.test(words)
-      const body = isCmd ? words.replace(/^\S+\s*/, '') : words
+      let body = isCmd ? words.replace(/^\S+\s*/, '') : words
       let go = isCmd, kept = '', claimed = '', kind = /^\/postp/i.test(words) ? 'postp' : 'post'
       if (/^\/postlist(@\w+)?$/i.test(words)) { await postList(token); return new Response('ok') }
       if (!isCmd && !words.startsWith('/')) {
@@ -986,18 +992,21 @@ Deno.serve(async (req) => {
           if (await setWhen(token, Number(pend.action.slice(5)), words)) await supabase.from('admin_pending').delete().eq('owner_id', userId).eq('action', pend.action)
           return new Response('ok')
         }
+        // Video lourde attendue : son texte peut arriver avant elle, une autre image la remplace.
+        const wait = fresh && pend.action.startsWith('up:') ? await expected(pend.action) : undefined
+        if (wait && msg.text && !isKeyboardButton(text)) { await keepText(token, wait, words); return new Response('ok') }
+        if (wait && (msg.photo || msg.video || msg.animation || msg.document)) { go = true; claimed = pend.action; kind = wait.kind; body ||= wait.text }
         if (fresh && /^postp?:/.test(pend.action)) { go = true; claimed = pend.action; kind = claimed.split(':')[0]; kept = claimed.slice(claimed.indexOf(':') + 1) }
       }
       if (go) {
-        const { media: own, error } = await readMedia(token, msg)
+        const { media: own, error, heavy } = await readMedia(token, msg)
         if (error) { await sendMessage(token, chatId, error); return new Response('ok') }
+        if (heavy) { await askUpload(token, kind, body, heavy); return new Response('ok') }
         const media = own || kept
+        if (!body && media) { await askText(token, kind, media); return new Response('ok') }
         if (!body) {
-          await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':' + media, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-          await sendMessage(token, chatId, media
-            ? (isGif(media) ? '🎞️ GIF reçu.' : isClip(media) ? '🎬 Vidéo reçue.' : '🖼️ Photo reçue.') + ' Envoie maintenant le texte, en français ou en anglais, ou continue sans texte.'
-            : (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo ou un GIF (20 Mo maximum), ou juste un texte, de ' + await maxText() + ' caractères au plus. Avec une image, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : 'Tu choisiras ensuite où publier.'),
-            media ? { reply_markup: { inline_keyboard: [[{ text: '➡️ Continuer sans texte', callback_data: 'post:go' }], [{ text: '❌ Annuler', callback_data: 'post:no' }]] } } : undefined)
+          await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':', created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+          await sendMessage(token, chatId, (kind === 'postp' ? '🗓 <b>Nouveau post programmé</b>' : '📣 <b>Nouveau post</b>') + '\n\nEnvoie une photo, une vidéo ou un GIF (50 Mo maximum), ou juste un texte, de ' + await maxText() + ' caractères au plus. Avec une image, mets le texte en légende si tu en veux un.\n\n' + (kind === 'postp' ? 'Tu choisiras ensuite où et quand publier.' : 'Tu choisiras ensuite où publier.'))
           return new Response('ok')
         }
         // Suppression = reservation : une reponse rejouee ne publie pas deux fois.

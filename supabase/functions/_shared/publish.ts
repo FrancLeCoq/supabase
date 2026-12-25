@@ -57,12 +57,12 @@ export async function markSent(jobKey: string): Promise<void> {
 }
 
 // -- Telegram ---------------------------------------------------
-export async function tg(token: string, method: string, body: Record<string, any> | FormData, attempt = 1): Promise<any> {
+export async function tg(token: string, method: string, body: Record<string, any> | FormData, attempt = 1, ms = 25000): Promise<any> {
   try {
     const form = body instanceof FormData
     const res = await tfetch('https://api.telegram.org/bot' + token + '/' + method, form
       ? { method: 'POST', body }
-      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, 25000)
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, ms)
     const data = await res.json()
     if (!data?.ok) { console.error('tg', method, JSON.stringify(data).slice(0, 200)); return null }
     return data.result
@@ -71,14 +71,14 @@ export async function tg(token: string, method: string, body: Record<string, any
     // Connexion jamais etablie : rien n'est parti, on peut renvoyer sans risque de doublon.
     if (attempt < 3 && /client error \(Connect\)/.test(String(e))) {
       await new Promise((r) => setTimeout(r, attempt * 1500))
-      return tg(token, method, body, attempt + 1)
+      return tg(token, method, body, attempt + 1, ms)
     }
     return null
   }
 }
 export interface Sent { id: number; fileId: string }
 // photo.url accepte aussi "video:ID" et "animation:ID" (video ou GIF deja chez Telegram),
-// rendus tels quels dans fileId, avec le "|GIF" d'origine s'il y en a un.
+// rendus tels quels dans fileId, avec le "|GIF" d'origine ou le "|up:ID" depose s'il y en a un.
 // extra : champs Telegram en plus (message_thread_id, reply_markup, parse_mode).
 export async function sendPhoto(token: string, chatId: number, photo: Photo, caption: string, extra: Record<string, any> = {}): Promise<Sent> {
   if (!photo) return { id: 0, fileId: '' }
