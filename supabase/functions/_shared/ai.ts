@@ -315,8 +315,9 @@ function gap(a: string, b: string): number {   // nombre de lettres a changer
 export function safeFix(bad: string, good: string): boolean {
   const names = (s: string) => (s.match(/(?<!\p{L})\p{Lu}[\p{L}'’-]*/gu) || []).map(bare).join(' ')
   if (!good || bad === good || bad.length > 60 || /[$@#<>&\d]|https?:/.test(bad + good) || names(bad) !== names(good)) return false
-  const letters = (s: string) => s.replace(/[^\p{L}]/gu, ''), firsts = (s: string) => (bare(s).match(/\p{L}+/gu) || []).map((w) => w[0]).join('')
-  // Une faute touche rarement la premiere lettre d'un mot : "hausse" ne deviendra jamais "baisse".
+  const letters = (s: string) => s.replace(/[^\p{L}]/gu, '')
+  // Une faute touche rarement la premiere lettre d'un mot : "hausse" ne deviendra jamais "baisse". Sauf "a repris" -> "ont repris", "ce" -> "se".
+  const firsts = (s: string) => (bare(s).match(/\p{L}+/gu) || []).map((w) => /^(a|ai|as|ont|est|sont|ces?|ses?|is|are)$/.test(w) ? '*' : w[0]).join('')
   if (firsts(bad).length === firsts(good).length ? firsts(bad) !== firsts(good) : bare(bad)[0] !== bare(good)[0]) return false
   return letters(bad).length > 1 && letters(bad) !== letters(good) && gap(bad, good) <= Math.max(3, bad.length * 0.4)
 }
@@ -333,7 +334,7 @@ export async function proofread(texts: string[]): Promise<string[]> {
   const fixed = [...texts], clean = (s: string) => s.replace(/^["«“'`*\s]+|["»”'`*\s]+$/g, '')
   for (const m of [...out.matchAll(/^\W*TYPO\W*(\d+)\W+?\s*(.+?)\s*(?:=>|→)\s*(.+)$/gim)].slice(0, 8)) {
     const n = Number(m[1]) - 1, bad = clean(m[2]), good = clean(m[3])
-    if (!fixed[n] || !safeFix(bad, good)) continue
+    if (!fixed[n] || !safeFix(bad, good)) { console.log('orthographe, non retenu : ' + bad + ' -> ' + good); continue }
     const parts = fixed[n].split(new RegExp('(?<![\\p{L}\\p{N}])' + bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\p{N}])', 'u'))
     // Mot court present plusieurs fois : impossible de savoir lequel est fautif.
     if (parts.length < 2 || (parts.length > 2 && bad.length < 6)) continue
