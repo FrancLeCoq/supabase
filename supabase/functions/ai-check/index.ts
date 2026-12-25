@@ -8,12 +8,12 @@
 //         { "long": 0 }                 -> attente longue sur Gemma (0 = 26B, 1 = 31B)
 //         { "translate": [{ "head", "summary" }] } -> traduction francaise des actus
 //         { "write": true, "ask" }     -> reponse des modeles de redaction, sans recherche
-//         { "press": "world", "brief", "days" } -> sujets tires de la presse, sans recherche
+//         { "press": "world", "brief", "days" } -> sujets tires de la presse et verdicts, sans recherche
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { formatCall, startLongSearch, translateNews } from '../_shared/ai.ts'
-import { published } from '../_shared/news.ts'
+import { judge, published, readEvents } from '../_shared/news.ts'
 import { type Beat, pressEvents } from '../_shared/press.ts'
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
@@ -60,7 +60,11 @@ Deno.serve(async (req: Request) => {
   const ask = String(body.ask || DEFAULT_ASK)
   let r: unknown
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
-  else if (body.press) r = await pressEvents({ beat: body.press as Beat, brief: String(body.brief || 'the biggest news of the last 24 hours') }, await published(/^(f1|motogp|racing)$/.test(body.press) ? 'racing' : 'news'), Number(body.days) || 1)
+  else if (body.press) {
+    const covered = await published(/^(f1|motogp|racing)$/.test(body.press) ? 'racing' : 'news'), days = Number(body.days) || 1
+    const p = await pressEvents({ beat: body.press as Beat, brief: String(body.brief || 'the biggest news of the last 24 hours') }, covered, days)
+    r = { trace: p.trace, leads: p.leads, verdicts: p.found ? await judge(readEvents(p.found.text), covered, days) : [], text: p.found?.text }
+  }
   else if (body.write) r = { text: await formatCall(ask) }
   else if (body.translate) r = await Promise.all(body.translate.map((n: any) => translateNews({ theme: '', head: String(n.head), summary: String(n.summary || '') })))
   else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask, body.search !== false))])

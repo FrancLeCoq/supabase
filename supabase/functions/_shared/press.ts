@@ -36,7 +36,7 @@ export interface Press { beat: Beat; brief: string }   // brief : ce que cherche
 
 const PER_FEED = 25, EVENTS = 4, READ = 3, SIZE = 1800
 const when = (at: number) => new Date(at).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })
-const JUNK = /cookie|newsletter|s['’]abonner|abonnez|subscribe|sign up|copyright|all rights reserved|droits réservés|javascript/i
+const JUNK = /cookie|newsletter|s['’]abonner|abonnez|navigateur|n['’]est plus disponible|your browser|subscribe|sign up|copyright|all rights reserved|droits réservés|javascript/i
 // Texte d'un article : donnees structurees, sinon ses paragraphes.
 export function articleText(html: string): string {
   let text = ''
@@ -52,13 +52,14 @@ export function articleText(html: string): string {
 }
 // "2. [4, 17] titre" -> numeros des titres et evenement.
 export const readRanking = (out: string) => [...out.matchAll(/^\W*\d+\W{1,6}\[([\d,\s]+)\]\W*(.+)$/gm)]
-  .map((m) => ({ ids: [...new Set(m[1].split(',').map(Number))], head: m[2].replace(/[*_]+/g, '').trim().slice(0, 150) }))
+  .map((m) => ({ ids: [...new Set(m[1].split(',').map(Number))], head: m[2].replace(/[*_]+/g, '').trim().replace(/^([\s\S]{1,150})(?:\s[\s\S]*)?$/, '$1') }))
 
 // found absent : rien d'exploitable, la recherche Google prend le relais avec leads.
 export async function pressEvents(o: Press, covered: string[], days: number): Promise<{ found?: SearchResult; leads: string[]; trace: string[] }> {
   const now = Date.now(), since = now - Math.max(30, days * 24) * HOUR, seen = new Set<string>()
   const read = await Promise.all(FEEDS[o.beat].map(async (f) => parseFeed((await open(f, 9000)).html).filter((a) => a.title && a.at > since && a.at < now + HOUR).sort((a, b) => b.at - a.at).slice(0, PER_FEED)))
-  const list = read.flat().filter((a) => !seen.has(a.url) && seen.add(a.url)), trace = ['presse: ' + read.filter((r) => r.length).length + '/' + read.length + ' flux, ' + list.length + ' titres']
+  const list = read.flat().filter((a) => !seen.has(a.url) && seen.add(a.url)), mute = FEEDS[o.beat].filter((_, i) => !read[i].length).map(host)
+  const trace = ['presse: ' + read.filter((r) => r.length).length + '/' + read.length + ' flux, ' + list.length + ' titres' + (mute.length ? ' (rien de recent : ' + mute.join(', ') + ')' : '')]
   if (list.length < 5) return { leads: [], trace }
   const out = await formatCall([
     'You are the news editor of a channel that publishes ONE important and fresh story at a time. It is ' + when(now) + ' in Paris.',
@@ -67,10 +68,11 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     'PRESS HEADLINES (number | outlet | published | headline):',
     ...list.map((a, i) => (i + 1) + ' | ' + (a.outlet || host(a.url)) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
     'Group the headlines that report the SAME precise event, in French or in English, then give the ' + (EVENTS + 1) + ' most important events that fit this edition, the most important first.',
-    'How to rank: first what the major outlets are leading with (the number of different outlets is the best clue), then the real impact on people, then how fresh it is.',
+    'How to rank: first what the major outlets are leading with (the number of different outlets is the best clue), then the real impact on people, then how fresh it is. A local crime or accident, or an official greeting, ranks below any national or international event.',
     'SKIP opinion, analysis, recaps, retrospectives and year reviews, interviews without a new fact, guides, reviews, rumours, adverts, gossip, forecasts, and events older than ' + days + ' day(s).',
-    'Answer with one line per event and nothing else, for example: 1. [12, 40, 57] <what happened, one factual sentence in English>',
-    'The brackets hold the numbers of ALL the headlines about this event. If no headline fits, reply exactly: NONE',
+    'Always give ' + (EVENTS + 1) + ' events, unless the headlines hold fewer real ones. One line per event and nothing else, exactly like this:',
+    '1. [12, 40, 57] <what happened, in English, 18 words at most>', '2. [3, 88] <what happened, in English, 18 words at most>',
+    'The brackets hold the numbers of ALL the headlines about this event. If no headline fits at all, reply exactly: NONE',
   ].join(NL), 0.1)
   const events = isNone(out) ? [] : readRanking(out).slice(0, EVENTS + 1).map((e) => {
     const items = e.ids.map((n) => list[n - 1]).filter(Boolean).sort((a, b) => b.at - a.at)
