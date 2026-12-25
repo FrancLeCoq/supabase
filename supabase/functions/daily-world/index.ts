@@ -16,6 +16,7 @@
 // ================================================================
 import { buildNews } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Next, published, readCarry, relay } from '../_shared/news.ts'
+import type { Beat } from '../_shared/press.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
 import { logTopic, markSent, type Photo, postI18n, sendDraft, withCredit } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
@@ -25,37 +26,37 @@ const WORLD_THREAD = 1489          // World Roost
 const FRENCH_COOP_THREAD = 2290    // French Coop
 
 // Rubrique -> cle du rapport quotidien + consigne de recherche.
-const SLOTS: Record<string, { job: string; directive: string }> = {
+const SLOTS: Record<string, { job: string; beat: Beat; directive: string }> = {
   wr_morning: {
-    job: 'world-morning',
+    job: 'world-morning', beat: 'world',
     directive: "Recherche l'actualité INTERNATIONALE majeure des 12 dernières heures. Classe en premier l'événement ayant le plus fort impact potentiel mondial.",
   },
   wr_eco: {
-    job: 'world-eco',
+    job: 'world-eco', beat: 'eco',
     directive: "Recherche les actualités ÉCONOMIQUES mondiales des 24 dernières heures. Choisis la plus importante en termes d'impact sur les marchés ou l'économie mondiale.",
   },
   wr_midday: {
-    job: 'world-midday',
+    job: 'world-midday', beat: 'world',
     directive: "Recherche la plus grosse actualité INTERNATIONALE des 24 dernières heures (portée mondiale, tous continents). Si l'actu concerne un pays en particulier, précise-le impérativement pour que ce soit clair.",
   },
   wr_tech: {
-    job: 'world-tech',
+    job: 'world-tech', beat: 'tech',
     directive: "Recherche la principale actualité TECH des 24 dernières heures. PRIORITÉ ABSOLUE à l'IA : si un nouveau MODÈLE d'IA plus puissant est sorti ou qu'un modèle a évolué (nouvelle version, capacités, benchmarks), c'est LE sujet à placer en premier — annonce-le clairement. Les autres actus IA viennent ensuite, puis l'ESPACE et les autres nouvelles technologies.",
   },
   wr_evening: {
-    job: 'world-evening',
+    job: 'world-evening', beat: 'world',
     directive: "Recherche l'actualité INTERNATIONALE la plus FRAÎCHE de cette FIN DE JOURNÉE (dernières 6 à 8 heures) : le fait marquant le plus récent, à fort impact mondial.",
   },
   fr_morning: {
-    job: 'fr-morning',
+    job: 'fr-morning', beat: 'france',
     directive: "Recherche LA plus grosse actualité FRANÇAISE (France) des dernières 24 heures : politique, société, économie, faits marquants. Choisis l'événement au plus fort impact pour le public français.",
   },
   fr_eu: {
-    job: 'fr-eu',
+    job: 'fr-eu', beat: 'europe',
     directive: "Recherche LA plus grosse actualité de l'UNION EUROPÉENNE des dernières 24 heures (institutions UE, décisions de Bruxelles, actualité d'un État membre à portée européenne). Choisis l'événement au plus fort impact européen.",
   },
   fr_evening: {
-    job: 'fr-evening',
+    job: 'fr-evening', beat: 'france',
     directive: "Recherche LA plus grosse actualité FRANÇAISE (France) des dernières 24 heures qui marque cette fin de journée. Choisis l'événement au plus fort impact pour le public français.",
   },
 }
@@ -74,7 +75,7 @@ interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: st
 const fail = (reason: string, trace: string[] = []): Post => ({ ok: false, en: '', fr: '', photo: null, imageUrl: '', logText: '', reason, trace })
 
 async function generateNews(slot: string, carry: Carry, dry: boolean): Promise<Post> {
-  const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: await published('news'), prompt: searchPromptWorld(SLOTS[slot].directive) })
+  const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: await published('news'), prompt: searchPromptWorld(SLOTS[slot].directive), press: { beat: SLOTS[slot].beat, brief: SLOTS[slot].directive } })
   if (!s.ok) return { ...fail(s.reason, s.trace), next: s.next }
   return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review, credit: s.picture?.credit || '' }
 }

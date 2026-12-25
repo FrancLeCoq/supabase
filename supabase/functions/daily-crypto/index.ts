@@ -67,6 +67,7 @@ async function fetchFngPiece(): Promise<{ value: number; cls: string; emoji: str
 }
 
 // == ACTU CRYPTO (morning / midday / evening) ==================
+const CRYPTO_BRIEF = 'the most impactful crypto news of the last 24 hours (big regulation, ETFs, major hacks, big adoption or institutional moves, major market moves, key macro affecting crypto). Never a price prediction, a small token or a promotion.'
 function searchPromptNews(): string {
   return [
     'You are a crypto news researcher for the $FRANC community.',
@@ -86,7 +87,7 @@ async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string
 // Crypto Morning / Midday : format epure (accroche + explication). Le titre est
 // deja dans le bandeau image de la rubrique.
 async function generateNews(carry: Carry, job?: Job): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next; job?: number; review?: boolean }> {
-  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered: await published('news'), prompt: searchPromptNews(), extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
+  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered: await published('news'), prompt: searchPromptNews(), press: { beat: 'crypto', brief: CRYPTO_BRIEF }, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
   if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
   return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next, job: s.job, review: s.review }
 }

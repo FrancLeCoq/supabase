@@ -10,9 +10,9 @@
 import { tfetch, webSearch } from './ai.ts'
 
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }
-const decode = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&#(x?)([0-9a-f]+);/gi, (_, x, n) => String.fromCodePoint(parseInt(n, x ? 16 : 10) || 32))
+export const decode = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&#(x?)([0-9a-f]+);/gi, (_, x, n) => String.fromCodePoint(parseInt(n, x ? 16 : 10) || 32))
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&mdash;/g, '—').replace(/&amp;/g, '&').trim()
-async function open(url: string, ms = 10000): Promise<{ html: string; url: string }> {
+export async function open(url: string, ms = 10000): Promise<{ html: string; url: string }> {
   try {
     const res = await tfetch(url, { headers: UA, redirect: 'follow' }, ms)
     if (res.ok) return { html: await res.text(), url: res.url || url }
@@ -57,12 +57,18 @@ const HOUR = 3600000, HOURS = 12, MAX_PAGES = 140
 // Numero de post X -> date (ms).
 export const postTime = (id: string) => Number(BigInt(id) >> 22n) + 1288834974657
 export interface Post { id: string; url: string; author: string; text: string; at: number; press: string[]; titles: string[] }
-interface Article { url: string; title: string; at: number }
+// outlet : media cite par Google Actualites ; desc : resume du flux.
+export interface Article { url: string; title: string; at: number; desc: string; outlet: string }
 export function parseFeed(xml: string): Article[] {
   const field = (it: string, k: string) => decode((it.match(new RegExp('<' + k + '\\b[^>]*>([\\s\\S]*?)</' + k + '>'))?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, ''))
-  return xml.split(/<item\b/).slice(1).map((it) => ({ url: field(it, 'link'), title: field(it, 'title'), at: Date.parse(field(it, 'pubDate')) || 0 })).filter((a) => /^https:/.test(a.url))
+  const google = /<link>https:\/\/news\.google\./.test(xml)
+  return xml.split(/<(?:item|entry)\b/).slice(1).map((it) => {
+    const source = google ? it.match(/<source\b[^>]*url="([^"]+)"/)?.[1] || '' : ''
+    return { url: field(it, 'link') || decode(it.match(/<link\b[^>]*href=["']([^"']+)/)?.[1] || ''), title: google ? field(it, 'title').replace(/ - [^-]{2,60}$/, '') : field(it, 'title'), at: Date.parse(field(it, 'pubDate') || field(it, 'dc:date') || field(it, 'published') || field(it, 'updated')) || 0,
+      desc: google ? '' : decode(field(it, 'description') || field(it, 'summary')).replace(/\s+/g, ' ').slice(0, 600), outlet: source && host(source) }
+  }).filter((a) => /^https:/.test(a.url))
 }
-const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
+export const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
 // Execute les taches par vagues, sans depasser l'heure limite.
 async function pool<T>(items: T[], width: number, end: number, run: (t: T) => Promise<void>): Promise<void> {
   let i = 0
@@ -99,7 +105,7 @@ export async function bigPosts(google = true): Promise<{ posts: Post[]; articles
     }
   }
   await Promise.all([pool(queue.slice(0, MAX_PAGES), 16, now + 60000, read),
-    search.then((r) => pool((r?.sources || []).slice(0, 15).map((s) => ({ url: s.uri, title: '', at: 0 })), 8, now + 70000, read))])
+    search.then((r) => pool((r?.sources || []).slice(0, 15).map((s) => ({ url: s.uri, title: '', at: 0, desc: '', outlet: '' })), 8, now + 70000, read))])
   for (const [s, t] of Object.entries(tally)) stats[s] = t.join('/')
   console.log('gros posts:', articles, 'pages,', JSON.stringify(stats))
   const fresh = [...found].filter(([id]) => postTime(id) > now - HOURS * HOUR), wide = fresh.length < 3 && found.size > fresh.length

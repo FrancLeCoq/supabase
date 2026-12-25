@@ -1,10 +1,12 @@
 // ================================================================
 //  _shared/news.ts — une actu fiable : recherche, redaction, controle.
-//  Une recherche rapporte plusieurs evenements dates ; le premier qui est du
-//  jour et pas deja publie est retenu. Un sujet ecarte ne revient pas.
+//  Le sujet vient d'abord de la presse (press.ts), sinon d'une recherche Google.
+//  Plusieurs evenements sont rapportes ; le premier qui est du jour et pas deja
+//  publie est retenu. Un sujet ecarte ne revient pas.
 // ================================================================
 import { formatCall, isNone, type NewsItem, type SearchMode, type SearchResult, tfetch, quickSearch, readLongSearch, startLongSearch, writeNews } from './ai.ts'
 import { checkSources, keywords, overlap, type Picture } from './article-image.ts'
+import { type Press, pressEvents } from './press.ts'
 import { db, MEMORY_DAYS, ownerPosts, recentTopics, REFUSED, withCredit } from './publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -81,7 +83,7 @@ export async function judge(events: Event[], covered: string[], maxAge = 0): Pro
 // Une fonction Supabase est coupee a 150 s, alors que Gemma peut etre sature ou
 // reflechir longtemps. Ce qui n'est pas fini est transmis (Carry) a une nouvelle
 // execution via retry-later : le resultat d'une recherche n'est jamais perdu.
-export interface Carry { retry: number; wide?: boolean; found?: SearchResult; rejected?: string[]; job?: number; unverified?: boolean; checks?: number; wait?: number; dry?: number }
+export interface Carry { retry: number; wide?: boolean; found?: SearchResult; rejected?: string[]; job?: number; unverified?: boolean; checks?: number; wait?: number; dry?: number; leads?: string[] }
 export interface Next { carry: Carry; waitMs: number }
 export const MAX_RETRY = 15
 const LIFE = 120000          // duree utile d'une execution
@@ -91,7 +93,7 @@ const LIFE = 120000          // duree utile d'une execution
 const BORN = Date.now()
 const left = () => LIFE - (Date.now() - BORN)
 const freshWait = () => Math.max(0, 80000 - (Date.now() - BORN))
-export const readCarry = (v: any): Carry => ({ retry: Number(v?.retry) || 0, wide: v?.wide === true, found: v?.found?.text ? v.found : undefined, job: Number(v?.job) || undefined, unverified: v?.unverified === true, checks: Number(v?.checks) || 0, wait: Number(v?.wait) || undefined, dry: Number(v?.dry) || 0, rejected: Array.isArray(v?.rejected) ? v.rejected : [] })
+export const readCarry = (v: any): Carry => ({ retry: Number(v?.retry) || 0, wide: v?.wide === true, found: v?.found?.text ? v.found : undefined, job: Number(v?.job) || undefined, unverified: v?.unverified === true, checks: Number(v?.checks) || 0, wait: Number(v?.wait) || undefined, dry: Number(v?.dry) || 0, leads: Array.isArray(v?.leads) ? v.leads : undefined, rejected: Array.isArray(v?.rejected) ? v.rejected : [] })
 
 // -- Sauvegarde ------------------------------------------------
 // Une info trouvee est enregistree AUSSITOT (table news_jobs) : si l'execution
@@ -125,7 +127,7 @@ export async function searchStep(request: string, mode: SearchMode, carry: Carry
     const res = await db('news_jobs?id=eq.' + carry.job, { method: 'PATCH', body: JSON.stringify({ updated_at: new Date().toISOString(), carry }) }, 'return=representation')
     if (res && !(await res.json()).length) return { trace: ['deja traitee par une autre execution'] }
   }
-  if (carry.found) return { found: carry.found, job: carry.job, trace: [...carry.found.trace, '(relais)'] }
+  if (carry.found) return { found: carry.found, job: carry.job, trace: [...carry.found.trace, '(info en main)'] }
   const trace: string[] = [], found = await quickSearch(request, mode, 0.3, carry.retry, false, left() - 5000, trace)
   if (!found) {
     const wait = await startLongSearch(request, 0.3, carry.retry)
@@ -155,15 +157,20 @@ export async function relay(fn: string, body: Record<string, unknown>, next?: Ne
 }
 
 export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean }
+const PRESS_RULES = [
+  '- The facts are press articles about the event given on the first line. Ignore anything they say about other events, and write in your own words.',
+  '- Use the newest state of the facts. If the articles give different figures, use the one of the most recent article, or "at least". A claim, an accusation or a probability stays attributed to its author.',
+]
 const MAX_DRY = 5   // recherches de suite sans rien de publiable : le creneau est saute, le quota sert aux suivants
 // covered : resultat de published(). maxAge : 1 = evenement d'hier ou d'aujourd'hui, 0 = sans limite.
+// press : lire d'abord la presse ; Google ne sert que si elle ne donne rien de publiable.
 // single : un seul evenement demande (tendance X). Le reste de la consigne est complete ici.
-export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMode; topic: string; covered: string[]; prompt: string; extra?: string[]; carry?: Carry; maxAge?: number; single?: boolean }): Promise<Story> {
+export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMode; topic: string; covered: string[]; prompt: string; extra?: string[]; carry?: Carry; maxAge?: number; single?: boolean; press?: Press }): Promise<Story> {
   const start = o.carry || { retry: 0 }, maxAge = o.maxAge ?? 1
   const trace: string[] = [], rejected: string[] = [...(start.rejected || [])]
-  let wide = start.wide === true, unverified = start.unverified === true, dry = start.dry || 0
+  let wide = start.wide === true, unverified = start.unverified === true, dry = start.dry || 0, leads = start.leads, held = start.found, job = start.job
   const fail = (reason: string, next?: Next): Story => ({ ok: false, reason, facts: '', en: '', fr: '', item: { theme: '', head: '', summary: '' }, logText: '', picture: null, trace, next })
-  const state = () => ({ rejected: rejected.slice(-16), wide, unverified, dry })
+  const state = () => ({ rejected: rejected.slice(-16), wide, unverified, dry, leads })
   const again = (): Next => ({ carry: { retry: start.retry + 1, ...state() }, waitMs: freshWait() })
   const refuse = (why: string, head: string) => { trace.push(why + ': ' + head); rejected.push(head) }
   const rules = (o.covered.length ? NL + NL + 'ALREADY PUBLISHED (day/month). Never report the same fact again, even from another angle or in other words. A story of this list is acceptable ONLY if something important has happened since (vote, verdict, arrest, truce taking effect, much heavier toll, new poll, new official figures): then report that new fact.' + NL + o.covered.slice(-70).map((c) => '- ' + c).join(NL) : '')
@@ -174,6 +181,13 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       'DATE: <YYYY-MM-DD, the day the event itself happened according to the sources, not the day of the article>',
       '<3 to 6 short factual lines about this event only>',
       'Each event is ONE precise fact, never a round-up of several topics, a general overview or a mood. Fewer than 4 real events of the period: give only those.'].join(NL))
+  if (o.press && !leads && !held && !start.wait && !start.retry) {
+    if (left() < 90000) return fail('execution deja entamee', { carry: start, waitMs: freshWait() || 5000 })
+    const p = await pressEvents(o.press, o.covered, maxAge || 1)
+    leads = p.leads; held = p.found
+    if (!held) trace.push(...p.trace)
+    else if (o.job) job = await openJob(o.job, { retry: 0, ...state(), found: held })
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     if (dry >= MAX_DRY) return fail('rien de frais et d\'inedit apres ' + dry + ' recherches')
     // Nouvelle recherche apres un refus : ici s'il reste du temps, sinon en relais.
@@ -181,7 +195,8 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
     const ban = rejected.length ? NL + NL + 'REJECTED — outdated or already covered, do NOT return these:' + NL + rejected.slice(-16).map((r) => '- ' + r).join(NL) : ''
     // Rien trouve ou tout refuse : on elargit les sujets, jamais la periode.
     const hint = wide ? NL + NL + 'The previous search only brought back known stories. Run several DIFFERENT queries now, with today\'s date: other countries, other sectors, other media. There is always real news of the day, even smaller.' : ''
-    const step = await searchStep(o.prompt + rules + ban + hint, o.mode, { retry: start.retry, ...state(), ...(attempt === 0 ? { found: start.found, job: start.job, wait: start.wait } : {}) }, o.job)
+    const lead = leads?.length ? NL + NL + 'The major outlets are also reporting these stories right now. Search them first when they fit the request and are not already covered:' + NL + leads.map((l) => '- ' + l).join(NL) : ''
+    const step = await searchStep(o.prompt + rules + lead + ban + hint, o.mode, { retry: start.retry, ...state(), ...(attempt === 0 ? { found: held, job, wait: start.wait } : {}) }, o.job)
     trace.push(...step.trace)
     const found = step.found
     if (!found) return fail(step.next?.waitMs ? 'recherche: modeles indisponibles' : 'recherche longue, suite en relais', step.next)
@@ -199,10 +214,10 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
     if (!good.length && blurry.length) { if (hadRefusals) good.push(blurry[0]); else blurry.forEach(({ e }) => refuse('TROP VAGUE', e.head)) }
     if (good.length) dry = 0
     for (let n = 0; n < good.length; n++) {
-      const { e, known } = good[n], rest = good.slice(n), one: SearchResult = { ...found, text: e.text }, last = n === good.length - 1
+      const { e, known } = good[n], rest = good.slice(n), one: SearchResult = { ...found, text: e.text, sources: found.sources.filter((s) => !s.head || s.head === e.head) }, last = n === good.length - 1
       // Plus le temps de rediger et de verifier : les evenements restants partent en relais, sans nouvelle recherche.
       if (n && left() < 75000) return fail('evenement suivant en relais', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: freshWait() })
-      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(known ? ['- Readers already know this: "' + known.slice(6, 160) + '". HEAD must give what has happened SINCE.'] : [])])
+      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 160) + '". HEAD must give what has happened SINCE.'] : [])])
       if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
       const { theme, head } = news.item, before = found.trace.length
       // 4 passages au plus pour verifier l'info ; ensuite le owner tranche.
