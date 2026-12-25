@@ -5,7 +5,7 @@
 //  un bouton le traduit vers l'autre langue (French Coop s'affiche toujours d'abord en francais).
 //  /postprog (prog.ts) : idem, a l'heure choisie.
 // ================================================================
-import { esc, formatCall, tfetch } from '../_shared/ai.ts'
+import { esc, formatCall, proofread, tfetch } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, logPost, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
 import { fitsX, GIF_MAX, shrinkGif } from '../_shared/gif.ts'
@@ -44,7 +44,10 @@ async function translate(text: string, max: number): Promise<{ lang: Lang; other
   for (let i = 0; i < 2; i++) {
     const out = (await formatCall(prompt)).replace(/^```\w*\n|\n?```$/g, '').trim()
     const m = out.match(/^\W*(FR|EN)\b\W*?\n([\s\S]+)$/i), other = m?.[2].trim() || ''
-    if (m && other && other !== text && other.length <= max) return { lang: m[1].toLowerCase() as Lang, other }
+    if (m && other && other !== text && other.length <= max) {
+      const [clean] = await proofread([other])   // la traduction seulement, jamais le texte du owner
+      return { lang: m[1].toLowerCase() as Lang, other: clean.length <= max ? clean : other }
+    }
     console.warn('traduction du post refusee', JSON.stringify(out.slice(0, 300)))
   }
   return null

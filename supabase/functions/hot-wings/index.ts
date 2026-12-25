@@ -10,7 +10,7 @@
 //  deja), ou x-cron-secret. Avec x-cron-secret, corps JSON { photo: <url> }.
 //  Reponse : { ok, error? }.
 // ================================================================
-import { esc, formatCall } from '../_shared/ai.ts'
+import { esc, formatCall, proofread } from '../_shared/ai.ts'
 import { fromNas } from '../_shared/nas.ts'
 import { db, logTopic, markSent, OWNER_ID, type Photo, postI18n, recentTopics } from '../_shared/publish.ts'
 
@@ -59,7 +59,7 @@ async function write(slot: Slot): Promise<[string, string]> {
   const get = (k: string) => (out.match(new RegExp('^\\W*' + k + '\\W*:\\s*(.+)$', 'mi'))?.[1] || '').replace(/\*+/g, '').trim()
   const en = get('EN'), fr = get('FR')
   const good = (t: string) => t.length >= 15 && t.length <= 350 && !/https?:|t\.me/i.test(t)
-  if (good(en) && good(fr)) return [en, fr]
+  if (good(en) && good(fr)) return await proofread([en, fr]) as [string, string]
   console.error('hot-wings: texte de secours', out.slice(0, 120))
   return pick(slot.backup)
 }

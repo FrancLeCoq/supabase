@@ -23,7 +23,7 @@
 //  Sécurité : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
-import { esc, formatCall, isNone, stripTags } from '../_shared/ai.ts'
+import { esc, formatCall, isNone, proofread, stripTags } from '../_shared/ai.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
@@ -220,7 +220,8 @@ async function writeSnapshot(facts: string, max: { en: number; fr: number; short
     if (s.en && s.fr) best = s
     if (s.en && s.fr && s.short && s.en.length <= max.en && s.fr.length <= max.fr && s.short.length <= max.short) break
   }
-  return { en: fit(best.en, max.en), fr: fit(best.fr, max.fr), short: fit(best.short, max.short) }
+  const [en, fr, short] = await proofread([best.en, best.fr, best.short])
+  return { en: fit(en, max.en), fr: fit(fr, max.fr), short: fit(short, max.short) }
 }
 
 // Assemble le Crypto Evening (HTML) dans une langue donnée. Données (Top 6,

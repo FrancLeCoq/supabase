@@ -17,7 +17,7 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
-import { stripTags, translateFr, webSearch } from '../_shared/ai.ts'
+import { proofread, stripTags, translateFr, webSearch } from '../_shared/ai.ts'
 import { markSent, postI18n } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
@@ -229,10 +229,10 @@ async function generateMove(kind: 'pump' | 'dump'): Promise<{ ok: boolean; en: s
   const { coin, reason } = await fetchTopMover(kind)
   if (!coin) return { ok: false, en: '', fr: '', logText: '', reason: '[' + kind + '] ' + reason }
   const detail = await fetchCoinDetail(coin.id)
-  const [projectEn, catalystEn] = await Promise.all([projectClause(coin, detail), groundedCatalyst(coin, kind)])
+  const raw = await Promise.all([projectClause(coin, detail), groundedCatalyst(coin, kind)])
   // On ne traduit QUE les deux textes dynamiques (projet + catalyseur) ; les
   // libellés sont des gabarits bilingues fixes → jamais de mélange EN/FR.
-  const [projectFr, catalystFr] = await Promise.all([translateFr(projectEn), translateFr(catalystEn)])
+  const [projectEn, catalystEn, projectFr, catalystFr] = await proofread([...raw, ...await Promise.all(raw.map(translateFr))])
   const chainEn = detail.chain ? capWords(detail.chain) : 'its own native blockchain'
   const chainFr = detail.chain ? capWords(detail.chain) : 'blockchain native'
   const en = buildPump('en', kind, coin, chainEn, projectEn, catalystEn)
