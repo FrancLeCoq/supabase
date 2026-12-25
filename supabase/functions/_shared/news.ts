@@ -24,6 +24,8 @@ const FAMILY = {
 }
 export type Family = keyof typeof FAMILY
 const day = (iso: string) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit' }).format(new Date(iso))
+// Titre ET resume : sans le resume, un detail deja publie passerait pour une suite.
+const KEEP = 420, brief = (c: string) => c.slice(0, 166)   // brief : le titre seul, pour les consignes de recherche
 // Sujets des 7 derniers jours, du plus ancien au plus recent : "23/12 titre".
 // Les posts du owner comptent partout. pending : aussi ses posts programmes, les brouillons en attente et les refus recents.
 export async function published(family: Family, pending = true): Promise<string[]> {
@@ -31,8 +33,8 @@ export async function published(family: Family, pending = true): Promise<string[
   const since = encodeURIComponent(new Date(fresh).toISOString())
   const [topics, posts, drafts] = await Promise.all([recentTopics(slots, MEMORY_DAYS * 24), ownerPosts(false, pending),
     pending ? db('publish_drafts?log_text=not.is.null&created_at=gte.' + since + '&log_slot=in.(' + FAMILY[family].join(',') + ')&select=log_text,created_at').then((r) => r ? r.json() : []) : []])
-  return [...topics.filter((t) => t.slot !== REFUSED || Date.parse(t.created_at) > fresh).map((t) => ({ at: t.created_at, text: t.summary.slice(0, 160) })), ...posts,
-    ...(drafts || []).map((d: any) => ({ at: d.created_at, text: d.log_text.slice(0, 160) }))]
+  return [...topics.filter((t) => t.slot !== REFUSED || Date.parse(t.created_at) > fresh).map((t) => ({ at: t.created_at, text: t.summary.slice(0, KEEP) })), ...posts,
+    ...(drafts || []).map((d: any) => ({ at: d.created_at, text: d.log_text.slice(0, KEEP) }))]
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((t) => day(t.at) + ' ' + t.text.replace(/\s+/g, ' '))
 }
 // -- Evenements rapportes par une recherche ----------------------
@@ -64,8 +66,9 @@ export async function judge(events: Event[], covered: string[], maxAge = 0): Pro
     ...ask.map(({ e, i }) => '--- ' + letter(i) + ' ---' + NL + e.text.slice(0, 1200)), '---',
     'Would a reader who saw the published items learn something important from the candidate?',
     ...(limit ? ['OLD = the newest fact it reports happened before ' + limit + ', even if a recent article talks about it.'] : []),
+    'First find ALL the published items about the same story, and read the most recent one: what matters is whether ITS reader already knows the main fact of the candidate.',
     'REPEAT = the same fact as a published item: same event, decision, death, attack, deal, launch, fine or report, told with other words, another angle, a comment, or a minor detail (a toll that barely moves).',
-    'UPDATE = the same story as a published item, but something important has happened SINCE: a truce taking effect, a vote, a verdict, an appeal, an arrest, a claim of responsibility, a resignation, a much heavier toll, a new poll or new official figures, the author or the cause officially identified (a mystery drone turns out to be a Russian missile), an ambassador summoned, sanctions or military action in response.',
+    'UPDATE = the same story as a published item, but something important has happened SINCE: a truce taking effect, a vote, a verdict, an appeal, an arrest, a claim of responsibility, a resignation, a much heavier toll, a new poll or new official figures, the author or the cause officially identified (a mystery drone turns out to be a Russian missile), an ambassador summoned, sanctions or military action in response. If any published item already reports that development, it is a REPEAT of that item, not an UPDATE.',
     'NEW = another event, even if it shares the theme, country, company or person of a published item. Two different polls or two different reports are always two different events, and so are two disasters, attacks or accidents in two different places (floods in Kinshasa, a storm in Texas).',
     'VAGUE = not one precise event but a round-up of several topics or a general mood ("tensions rise", "global crises").',
     'Answer with one line per candidate and nothing else: <letter> ' + (limit ? 'OLD, or <letter> ' : '') + 'REPEAT <number of the published item>, or <letter> UPDATE <number of the published item>, or <letter> NEW, or <letter> VAGUE.',
@@ -74,7 +77,7 @@ export async function judge(events: Event[], covered: string[], maxAge = 0): Pro
     if (late(e)) return { dup: '', known: '', old: true, vague: false }
     const m = out.match(new RegExp('^\\W*' + letter(i) + '\\W+(OLD|REPEAT|UPDATE|NEW|VAGUE)\\D{0,12}(\\d*)', 'im')), word = (m?.[1] || '').toUpperCase(), item = covered[Number(m?.[2] || 0) - 1] || ''
     // Modele muet : comparaison des mots.
-    const dup = !m ? covered.find((c) => sameStory(c, e.head)) || '' : word === 'REPEAT' ? item : ''
+    const dup = !m ? covered.find((c) => sameStory(brief(c), e.head)) || '' : word === 'REPEAT' ? item : ''
     return { dup, known: word === 'UPDATE' ? item : '', old: word === 'OLD', vague: word === 'VAGUE' }
   })
 }
@@ -174,7 +177,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
   const state = () => ({ rejected: rejected.slice(-16), wide, unverified, dry, leads })
   const again = (): Next => ({ carry: { retry: start.retry + 1, ...state() }, waitMs: freshWait() })
   const refuse = (why: string, head: string) => { trace.push(why + ': ' + head); rejected.push(head) }
-  const rules = (o.covered.length ? NL + NL + 'ALREADY PUBLISHED (day/month). Never report the same fact again, even from another angle or in other words. A story of this list is acceptable ONLY if something important has happened since (vote, verdict, arrest, truce taking effect, much heavier toll, new poll, new official figures): then report that new fact.' + NL + o.covered.slice(-70).map((c) => '- ' + c).join(NL) : '')
+  const rules = (o.covered.length ? NL + NL + 'ALREADY PUBLISHED (day/month). Never report the same fact again, even from another angle or in other words. A story of this list is acceptable ONLY if something important has happened since (vote, verdict, arrest, truce taking effect, much heavier toll, new poll, new official figures): then report that new fact.' + NL + o.covered.slice(-70).map((c) => '- ' + brief(c)).join(NL) : '')
     + (maxAge ? NL + NL + 'FRESHNESS: the event ITSELF must have happened between ' + parisDay(maxAge) + ' and ' + parisDay() + '. A recent article about an older decision, fine, launch, attack or death is NOT acceptable. A smaller story of today is always better than a big story of last week.' : '')
     + NL + NL + (o.single ? 'Report ONE single precise event, with its date. Never a round-up of several topics, never a general overview or mood.' : [
       'OUTPUT FORMAT (it replaces any instruction above about choosing a single story): give 4 DIFFERENT events, the most important first, each one exactly like this:',
@@ -184,7 +187,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       'Each event is ONE precise fact, never a round-up of several topics, a general overview or a mood. Fewer than 4 real events of the period: give only those.'].join(NL))
   if (o.press && !leads && !held && !start.wait && !start.retry) {
     if (left() < 90000) return fail('execution deja entamee', { carry: start, waitMs: freshWait() || 5000 })
-    const p = await pressEvents(o.press, o.covered, maxAge || 1)
+    const p = await pressEvents(o.press, o.covered.map(brief), maxAge || 1)
     leads = p.leads; held = p.found
     if (!held) trace.push(...p.trace)
     else if (o.job) job = await openJob(o.job, { retry: 0, ...state(), found: held })
@@ -218,7 +221,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       const { e, known } = good[n], rest = good.slice(n), one: SearchResult = { ...found, text: e.text, sources: found.sources.filter((s) => !s.head || s.head === e.head) }, last = n === good.length - 1
       // Plus le temps de rediger et de verifier : les evenements restants partent en relais, sans nouvelle recherche.
       if (n && left() < 75000) return fail('evenement suivant en relais', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: freshWait() })
-      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 160) + '". HEAD must give what has happened SINCE.'] : [])])
+      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 400) + '". HEAD must give what has happened SINCE.'] : [])])
       if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
       const { theme, head } = news.item, before = found.trace.length
       // 4 passages au plus pour verifier l'info ; ensuite le owner tranche.
@@ -232,7 +235,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       if (!verified && busy && strict) return fail('verification en attente', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job, checks: checks + 1 }, waitMs: 60000 })
       if (!verified && !busy && o.mode === 'scheduled' && !(unverified && last)) { refuse('NON VERIFIE', head); if (last) unverified = true; continue }
       if (known) trace.push('SUITE DE (' + known.slice(0, 60) + ')')
-      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
+      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head + ' ' + news.item.summary, picture, trace }
     }
     wide = true; dry++
     await closeJob(step.job)

@@ -98,7 +98,7 @@ async function xDraft(subject: string, facts: string, en: string, trend = ''): P
   const max = (await xAccount())?.paid ? 480 : 280, fr = await writeX(subject, facts, max)
   if (!fr) return null
   const other = en || esc((await formatCall(['Translate this French social media post into natural English. Keep the emoji, $tickers, figures, names and the empty line. No markdown, no comment.', 'Output ONLY the English text.', '', fr].join(NL), 0.3)).trim())
-  return { en: other, fr: esc(fr), threadId: 0, photo: null, logSlot: X_SLOT, logText: fr.split(NL)[0].slice(3), textOnly: true, everywhere: true, xPost: true,
+  return { en: other, fr: esc(fr), threadId: 0, photo: null, logSlot: X_SLOT, logText: fr.slice(3).replace(/\s+/g, ' '), textOnly: true, everywhere: true, xPost: true,
     label: '📤 Post X · ' + xSize(fr) + '/' + max + ' caractères', note: trend }
 }
 
@@ -125,7 +125,7 @@ async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolea
       : '- Nothing is confirmed online: HEAD must clearly say it is an unconfirmed rumour. Cite the source if the editor gives one. Add nothing else.'])
   if (!news) return { draft: null, error: vague, trace: found.trace, job }
   const [picture, note] = await Promise.all([confirmed ? checkSources(found, news).then((c) => c.picture) : null, alert(news.item.head + NL + news.item.summary, cat.family)])
-  return { error: '', trace: found.trace, job, draft: { en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head, label: cat.label, note, everywhere: true } }
+  return { error: '', trace: found.trace, job, draft: { en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head + ' ' + news.item.summary, label: cat.label, note, everywhere: true } }
 }
 async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<Made> {
   const cat = CAT[category]
