@@ -51,7 +51,7 @@ async function pauseUntilReset(model: string): Promise<void> {
   await db('model_pause', { method: 'POST', body: JSON.stringify({ model, until }) }, 'resolution=merge-duplicates,return=minimal')
 }
 
-export interface Source { uri: string; title: string; head?: string }   // head : evenement raconte (presse)
+export interface Source { uri: string; title: string; head?: string; at?: number }   // presse : evenement raconte, date donnee par le flux
 export interface SearchResult { text: string; sources: Source[]; model: string; trace: string[] }
 
 // La date du jour est toujours rappelee : sans elle, « dernieres 24 h » peut
