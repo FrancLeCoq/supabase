@@ -9,12 +9,14 @@
 //         { "translate": [{ "head", "summary" }] } -> traduction francaise des actus
 //         { "write": true, "ask" }     -> reponse des modeles de redaction, sans recherche
 //         { "press": "world", "brief", "days" } -> sujets tires de la presse et verdicts, sans recherche
+//         { "feeds": ["https://..."] } -> flux ou pages lisibles depuis Supabase ?
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { formatCall, startLongSearch, translateNews } from '../_shared/ai.ts'
 import { judge, published, readEvents } from '../_shared/news.ts'
-import { type Beat, pressEvents } from '../_shared/press.ts'
+import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
+import { parseFeed } from '../_shared/trends.ts'
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
 const DEFAULT_ASK = 'Use Google Search: give one important world news headline from today with its media source. One sentence.'
@@ -60,6 +62,12 @@ Deno.serve(async (req: Request) => {
   const ask = String(body.ask || DEFAULT_ASK)
   let r: unknown
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
+  else if (body.feeds) r = await Promise.all(body.feeds.map(async (u: string) => {
+    try {
+      const res = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }, signal: AbortSignal.timeout(12000) }), html = await res.text(), items = parseFeed(html).sort((a, b) => b.at - a.at)
+      return { u, http: res.status, to: res.url === u ? undefined : res.url.slice(0, 120), size: html.length, items: items.length, day: items.filter((i) => i.at > Date.now() - 30 * 3600000).length, last: items.slice(0, 2).map((i) => i.title.slice(0, 80)), text: items.length ? undefined : articleText(html).slice(0, 160) }
+    } catch (e) { return { u, error: String(e).slice(0, 120) } }
+  }))
   else if (body.press) {
     const covered = await published(/^(f1|motogp|racing)$/.test(body.press) ? 'racing' : 'news'), days = Number(body.days) || 1
     const p = await pressEvents({ beat: body.press as Beat, brief: String(body.brief || 'the biggest news of the last 24 hours') }, covered, days)
