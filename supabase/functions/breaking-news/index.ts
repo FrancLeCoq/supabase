@@ -12,7 +12,7 @@
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { digits, esc, formatCall, isNone, stripTags, writeNews } from '../_shared/ai.ts'
+import { digits, esc, formatCall, isNone, proofread, stripTags, writeNews } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
 import { xAccount, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
@@ -87,7 +87,7 @@ async function writeX(subject: string, facts: string, max: number): Promise<stri
     const head = get('ACCROCHE'), body = get('TEXTE')
     if (!head || !body) { note = NL + 'Ta dernière réponse ne respectait pas les deux lignes ACCROCHE: et TEXTE:.'; continue }
     const post = '🚨 ' + head + NL + NL + body, made = digits(post).filter((n) => !known.has(n))
-    if (!made.length && xSize(post) <= max) return post
+    if (!made.length && xSize(post) <= max) { const [clean] = await proofread([post]); return xSize(clean) <= max ? clean : post }
     if (made.length) note = NL + 'Ta dernière réponse contenait des chiffres absents des faits : ' + made.join(', ') + '.'
     else { long = post; goal -= 30; note = NL + 'Ta dernière réponse était trop longue (' + xSize(post) + '). Écris plus court.' }
   }

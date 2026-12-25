@@ -18,7 +18,7 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
-import { formatCall } from '../_shared/ai.ts'
+import { formatCall, proofread } from '../_shared/ai.ts'
 import { logTopic, markSent, postI18n, recentTopics } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -126,8 +126,7 @@ Deno.serve(async (req: Request) => {
   const bg = (async () => {
     try {
       // Les deux versions sont générées avant de poster (bascule pré-enregistrée).
-      const en = await generate(promptFor('English'))
-      const fr = await generate(promptFor('French'))
+      const [en, fr] = await proofread([await generate(promptFor('English')), await generate(promptFor('French'))])
       const enText = en || fr, frText = fr || en
       // EN (défaut) -> The Chicken Coop (General), bouton 🇬🇧/🇫🇷 pré-enregistré.
       // Poulailler supprimé : plus d'envoi FR séparé (FR via le bouton du Coop).

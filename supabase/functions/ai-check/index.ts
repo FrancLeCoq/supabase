@@ -11,12 +11,13 @@
 //         { "press": "world", "brief", "days" } -> sujets tires de la presse et verdicts, sans recherche
 //           + "compose": n -> redige et controle les n premiers sujets, sans rien publier
 //         { "check": { "en", "fr", "facts" } } -> controle final d'un texte
+//         { "spell": ["texte", ...] } -> textes apres relecture de l'orthographe
 //         { "feeds": ["https://..."] } -> flux lisibles depuis Supabase ? read : taille du texte de 3 articles
 //         { "upload": 26 }              -> depot d'une video fictive de 26 Mo dans Supabase, relecture, effacement (aucun envoi)
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { factCheck, formatCall, startLongSearch, translateNews, writeNews } from '../_shared/ai.ts'
+import { factCheck, formatCall, proofread, startLongSearch, translateNews, writeNews } from '../_shared/ai.ts'
 import { judge, PRESS_RULES, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
 import { open, parseFeed } from '../_shared/trends.ts'
@@ -95,6 +96,7 @@ Deno.serve(async (req: Request) => {
     r = { trace: p.trace, leads: p.leads, verdicts: await judge(events, covered, days), news: await Promise.all(events.slice(0, Number(body.compose) || 0).map((e) => writeNews('general news', e.text, PRESS_RULES))), text: p.found?.text }
   }
   else if (body.check) r = { errors: await factCheck(String(body.check.en), String(body.check.fr), String(body.check.facts)) }
+  else if (body.spell) r = await proofread(body.spell.map(String))
   else if (body.write) r = { text: await formatCall(ask) }
   else if (body.translate) r = await Promise.all(body.translate.map((n: any) => translateNews({ theme: '', head: String(n.head), summary: String(n.summary || '') })))
   else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask, body.search !== false))])

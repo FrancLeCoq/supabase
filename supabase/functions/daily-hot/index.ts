@@ -22,6 +22,7 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
+import { proofread } from '../_shared/ai.ts'
 import { MEMORY_DAYS, ownerPosts } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -388,9 +389,8 @@ Deno.serve(async (req: Request) => {
       // Hot news EXCLUSIVEMENT dans le groupe privé (Golden Rooster / General),
       // par défaut en anglais + bouton 🇬🇧/🇫🇷 PRÉ-ENREGISTRÉ (bascule instantanée,
       // sans appel Gemini). Uniquement dans Golden Rooster.
-      const en = result.text
-      const frRaw = await translateToFrench(en)
-      const fr = translationLooksValid(en, frRaw) ? frRaw : en   // repli cohérent (EN)
+      const frRaw = await translateToFrench(result.text)
+      const [en, fr] = await proofread([result.text, translationLooksValid(result.text, frRaw) ? frRaw : result.text])   // repli cohérent (EN)
       await postI18n(botToken, GR_CHAT_ID, GR_THREAD_HOT, img, 'en', en, fr)
       await logDailyTopic(result.title || en)   // titre source = cle d'unicite 7 jours
       await markSent(slot)
