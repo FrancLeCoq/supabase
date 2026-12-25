@@ -1134,7 +1134,7 @@ Deno.serve(async (req) => {
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h40 — 📊 Rapport quotidien\n` +
-        `🧠 Actus automatiques : seulement du jour ou de la veille (F1 et MotoGP : 2 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post et /postprog, n'est pas répété ; une vraie suite ou un nouveau sondage passe\n` +
+        `🧠 Actus automatiques : seulement du jour ou de la veille (F1 et MotoGP : 3 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post et /postprog, n'est pas répété ; une vraie suite ou un nouveau sondage passe\n` +
         `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus de plus de 7 jours, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
       return new Response('ok')
     }
