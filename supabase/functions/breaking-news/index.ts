@@ -102,7 +102,7 @@ async function xDraft(subject: string, facts: string, en: string, trend = ''): P
     label: '📤 Post X · ' + xSize(fr) + '/' + max + ' caractères', note: trend }
 }
 
-const doubt = (errors?: string) => errors ? '⚠️ À vérifier, le contrôle a un doute : ' + errors : ''
+const doubt = (errors?: string) => errors ? '⚠️ À relire avant de publier : ' + errors : ''
 // -- Les deux modes --------------------------------------------
 interface Made { draft: Draft | null; error: string; trace: string[]; next?: Next; job?: number }
 const alert = async (story: string, family: Family) => {

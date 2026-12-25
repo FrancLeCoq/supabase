@@ -280,9 +280,9 @@ export async function translateNews(en: NewsItem): Promise<NewsItem | null> {
   }
   return best
 }
-// Controle final : les deux versions sont comparees aux articles, affirmation par affirmation. '' = conforme.
+// Controle final : les deux versions sont comparees aux articles, affirmation par affirmation. '' = conforme, null = modeles indisponibles.
 // Une simple maladresse (MINOR) ne bloque rien. Le titre "EVENT n:" de la presse vient du classement, pas d'un article : ce n'est pas une preuve.
-export async function factCheck(en: string, fr: string, facts: string): Promise<string> {
+export async function factCheck(en: string, fr: string, facts: string): Promise<string | null> {
   const proof = facts.replace(/^EVENT \d+:.*\n(?=(?:SPORT:.*\n)?PRESS ARTICLES)/, ''), given = digits(proof)
   const odd = [...new Set(digits(en))].filter((n) => !given.includes(n))
   const out = await formatCall([
@@ -301,12 +301,12 @@ export async function factCheck(en: string, fr: string, facts: string): Promise<
     'Reply exactly OK if there is no error. Otherwise reply with one line per error and nothing else, starting with WRONG or MINOR:',
     'WRONG: "<the words of the item>" = <what the sources really say, in French, 20 words at most>',
   ].join(NL), 0.1)
-  if (!out) console.warn('factCheck: controle indisponible')
+  if (!out) { console.warn('factCheck: controle indisponible'); return null }
   return [...out.matchAll(/^\W*WRONG[*\s:]+(.+)$/gim)].slice(0, 4).map((m) => m[1].trim().slice(0, 220)).join(' | ')
 }
 // Redige l'EN d'apres les faits, le traduit, puis controle le tout. Une erreur : une seule reecriture, controlee aussi.
-// fixed : erreurs corrigees. errors : erreurs restantes, a ne pas publier sans l'accord du owner.
-export interface Written { en: string; fr: string; item: NewsItem; errors: string; fixed: string }
+// fixed : erreurs corrigees. errors : erreurs restantes. unchecked : controle impossible. Ces deux derniers cas ne se publient pas sans l'accord du owner.
+export interface Written { en: string; fr: string; item: NewsItem; errors: string; fixed: string; unchecked?: boolean }
 export async function writeNews(topic: string, facts: string, extra: string[] = []): Promise<Written | null> {
   let made: Written | null = null
   for (let i = 0; i < 2; i++) {
@@ -315,6 +315,7 @@ export async function writeNews(topic: string, facts: string, extra: string[] = 
     if (!item.head) return made
     const en = buildNews(item), fr = buildNews(await translateNews(item) || item)
     const errors = await factCheck(stripTags(en), stripTags(fr), facts)
+    if (errors === null) return { en, fr, item, errors: 'contrôle indisponible pour l\'instant', fixed: '', unchecked: true }
     made = { en, fr, item, errors, fixed: made && !errors ? made.errors : '' }
     if (!errors) break
   }
