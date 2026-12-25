@@ -37,6 +37,7 @@ export interface Press { beat: Beat; brief: string }   // brief : ce que cherche
 export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard facts: transfer, contract, team or staff change, regulation, controversy, injury, result. When they are rare (winter break), a new and significant statement by a rider, a driver, a team boss or an organiser about the future also fits. Never a season recap, a ranking or an old memory.'
 
 const PER_FEED = 25, EVENTS = 4, READ = 3, SIZE = 1800
+const FLOOR = 4   // en dessous (fait divers, curiosite), mieux vaut une recherche Google
 const when = (at: number) => new Date(at).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })
 const JUNK = /cookie|newsletter|s['’]abonner|abonnez|navigateur|n['’]est plus disponible|your browser|subscribe|sign up|copyright|all rights reserved|droits réservés|javascript/i
 // Texte d'un article : donnees structurees, sinon ses paragraphes.
@@ -81,7 +82,7 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
   const events = isNone(out) ? [] : readRanking(out).slice(0, EVENTS + 1).map((e) => {
     const items = e.ids.map((n) => list[n - 1]).filter(Boolean).sort((a, b) => b.at - a.at)
     return { ...e, items, outlets: new Set(items.map((a) => host(a.url))).size }
-  }).filter((e) => e.items.length)
+  }).filter((e) => e.items.length && e.impact >= FLOOR)
     // Importance d'abord, puis le nombre de medias : un fait divers tres repris ne passe pas devant une decision nationale.
     .sort((a, b) => weight(b) - weight(a))
   const leads: string[] = [], texts: string[] = [], sources: SearchResult['sources'] = []
