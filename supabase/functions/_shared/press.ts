@@ -1,12 +1,14 @@
 // ================================================================
 //  _shared/press.ts — le sujet du moment d'apres la presse, sans recherche Google.
 //    1. lit les titres dates des grands medias (flux RSS gratuits) ;
-//    2. l'IA regroupe ceux qui racontent le meme evenement et les classe ;
+//    2. l'IA regroupe ceux qui racontent le meme evenement et les classe, puis une
+//       deuxieme lecture, sur une liste courte, retire les titres mal ranges ;
 //    3. ouvre les articles des premiers evenements : les faits viennent de la.
 //  Un evenement illisible (pages fermees aux robots) devient une piste (leads)
 //  pour la recherche Google, qui reste le secours.
 // ================================================================
 import { formatCall, isNone, type SearchResult } from './ai.ts'
+import { keywords } from './article-image.ts'
 import { type Article, decode, host, open, parseFeed } from './trends.ts'
 
 const NL = String.fromCharCode(10), HOUR = 3600000
@@ -43,7 +45,7 @@ export interface Press { beat: Beat; brief: string }   // brief : ce que cherche
 export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard facts: transfer, contract, team or staff change, regulation, controversy, injury, result. When they are rare (winter break), a new and significant statement by a rider, a driver, a team boss or an organiser about the future also fits. Never a season recap, a ranking or an old memory.'
 
 const PER_FEED = 40, EVENTS = 4, READ = 3, SIZE = 1800
-const NATIONAL = 5   // repris par autant de medias, un fait divers est devenu un sujet national
+const NATIONAL = 0.4   // repris par 4 medias sur 10, un fait divers est devenu un sujet national
 const FLOOR = 4   // en dessous (fait divers, curiosite), mieux vaut une recherche Google
 const when = (at: number) => new Date(at).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })
 const JUNK = /cookie|newsletter|s['’]abonner|abonnez|navigateur|n['’]est plus disponible|your browser|subscribe|sign up|copyright|all rights reserved|droits réservés|javascript/i
@@ -63,6 +65,31 @@ export function articleText(html: string): string {
 // "2. [4, 17] IMPACT 8: titre" ou "... IMPACT 6 LOCAL: titre" -> numeros des titres, importance, fait divers local ou non, evenement.
 export const readRanking = (out: string) => [...out.matchAll(/^\W*\d+\W{1,6}\[([\d,\s]+)\]\W*(?:IMPACT\W*(\d+)(?:\/10)?)?\W*(.+)$/gim)]
   .map((m) => ({ ids: [...new Set(m[1].split(',').map(Number))], impact: Math.min(10, Number(m[2] || 5)), local: /^LOCAL\b/.test(m[3]), head: m[3].replace(/^LOCAL\b\W*/, '').replace(/[*_]+/g, '').trim().replace(/^([\s\S]{1,150})(?:\s[\s\S]*)?$/, '$1') }))
+
+// Deuxieme lecture, sur une liste courte : dans la longue, le modele se trompe parfois de numero ou melange deux affaires voisines.
+// Chaque evenement recoit ses titres et ceux qui partagent ses mots les plus rares. Reponse illisible : la premiere lecture reste.
+const stems = (s: string) => new Set([...keywords(s)].map((w) => w.slice(0, 5)))
+async function regroup(events: { ids: number[]; head: string }[], list: Article[]): Promise<{ items: Article[]; head: string }[]> {
+  const words = list.map((a) => stems(a.title)), seen = new Map<string, number>(), short: Article[] = []
+  words.forEach((w) => w.forEach((k) => seen.set(k, (seen.get(k) || 0) + 1)))
+  const blocks = events.map((e, i) => {
+    const mine = stems(e.head), near = words.map((w, n) => ({ n, score: [...mine].reduce((t, k) => t + (w.has(k) ? 1 / seen.get(k)! : 0), 0) })).filter((x) => x.score > 0.03).sort((a, b) => b.score - a.score).slice(0, 14).map((x) => x.n)
+    const picked = [...new Set([...e.ids.map((n) => n - 1).slice(0, 14), ...near])].filter((n) => list[n])
+    return ['--- ' + String.fromCharCode(65 + i) + ': ' + e.head, ...picked.map((n) => short.push(list[n]) + ' | ' + host(list[n].url) + ' | ' + list[n].title.slice(0, 160))].join(NL)
+  })
+  const out = events.length ? await formatCall([
+    'You sort press headlines by event. Under each event below, keep ONLY the headlines that report this precise event, in French or in English. The lists were made by a machine and hold many intruders.',
+    'Two attacks, accidents, crimes, decisions or hacked systems are two different events, even on the same day, in the same place or at the same institution. A headline that only shares a name, a country or a theme is out. When in doubt, leave it out.',
+    'If a label mixes two events, keep the one that most headlines report and correct the label: it must say nothing that the kept headlines do not say.', '',
+    ...blocks, '---',
+    'Answer with one line per event and nothing else, exactly like this (empty brackets when no headline fits):', 'A [1, 4, 9]: <the event, in English, 18 words at most>',
+  ].join(NL), 0) : ''
+  return events.map((e, i) => {
+    const m = out.match(new RegExp('^\\W*' + String.fromCharCode(65 + i) + '\\W{1,4}\\[([\\d,\\s]*)\\]\\W*(.*)$', 'm')), ids = m ? m[1].split(',').map(Number).filter(Boolean) : []
+    const items = [...new Set(m ? ids.map((n) => short[n - 1]) : e.ids.map((n) => list[n - 1]))].filter(Boolean)
+    return { items: items.sort((a, b) => b.at - a.at), head: m && ids.length && m[2].length > 15 && !m[2].startsWith('<') ? m[2].replace(/[*_]+/g, '').trim().slice(0, 150) : e.head }
+  })
+}
 
 const weight = (e: { impact: number; outlets: number }) => e.impact + Math.min(e.outlets, 6) / 2
 // found absent : rien d'exploitable, la recherche Google prend le relais avec leads.
@@ -87,13 +114,14 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     '1. [12, 40, 57] IMPACT 8: <what happened, in English, 18 words at most>', '2. [3, 88] IMPACT 6: <what happened, in English, 18 words at most>', ...(general ? ['3. [21] IMPACT 3 LOCAL: <what happened, in English, 18 words at most>'] : []),
     'The brackets hold the numbers of ALL the headlines about this event. If no headline fits at all, reply exactly: NONE',
   ].join(NL), 0.1)
-  const events = isNone(out) ? [] : readRanking(out).slice(0, EVENTS + 1).map((e) => {
-    const items = e.ids.map((n) => list[n - 1]).filter(Boolean).sort((a, b) => b.at - a.at)
-    const outlets = new Set(items.map((a) => host(a.url))).size, risen = e.local && outlets >= NATIONAL
-    return { ...e, items, outlets, risen, local: e.local && !risen, impact: risen ? Math.max(6, e.impact) : e.impact }
+  const ranked = isNone(out) ? [] : readRanking(out).slice(0, EVENTS + 1), sorted = await regroup(ranked, list), alive = read.filter((r) => r.length).length
+  const events = ranked.map((e, i) => {
+    const { items, head } = sorted[i], outlets = new Set(items.map((a) => host(a.url))).size, risen = e.local && outlets >= Math.max(5, alive * NATIONAL)
+    return { ...e, head, items, outlets, risen, local: e.local && !risen, impact: risen ? Math.max(6, e.impact) : e.impact }
   }).filter((e) => e.items.length && e.impact >= FLOOR)
     // Un fait divers local passe apres tous les sujets nationaux ; ensuite l'importance, puis le nombre de medias.
     .sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a))
+  ranked.forEach((e, i) => { if (!sorted[i].items.length) trace.push('sans article : ' + e.head) })
   const leads: string[] = [], texts: string[] = [], sources: SearchResult['sources'] = []
   // Un article par media d'abord : des sources differentes valent mieux que plusieurs pages du meme site.
   const opened = await Promise.all(events.map(async ({ items }) => {
