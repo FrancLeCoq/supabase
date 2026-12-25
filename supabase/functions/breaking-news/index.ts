@@ -17,16 +17,17 @@ import { checkSources } from '../_shared/article-image.ts'
 import { xAccount, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { dmOwner, type Draft, sendDraft, withCredit } from '../_shared/publish.ts'
+import type { Beat } from '../_shared/press.ts'
 import { franceTrends, short } from '../_shared/trends.ts'
 
 const NL = String.fromCharCode(10)
 // logSlot : memes journaux que les actus programmees (pas de doublon ensuite).
-const CAT: Record<string, { label: string; topic: string; threadId: number; logSlot: string; family: Family; home?: 'fr'; best: string }> = {
-  f1: { label: '🏎️ F1', topic: 'Formula 1 news', threadId: 1631, logSlot: 'racing_f1_news', family: 'racing', best: 'Formula 1 story (transfer, contract, team, regulation, controversy, injury, result)' },
-  motogp: { label: '🏍️ MotoGP', topic: 'MotoGP news', threadId: 2259, logSlot: 'racing_gp_news', family: 'racing', best: 'MotoGP story (transfer, contract, team, regulation, controversy, injury, result)' },
-  worldroost: { label: '🌍 World Roost', topic: 'world news', threadId: 1489, logSlot: 'wr_demand', family: 'news', best: 'WORLD news story, any continent, by global impact (politics, conflict, economy, disaster, science, technology)' },
-  frenchcoop: { label: '🇫🇷 French Coop', topic: 'French / European news', threadId: 2290, logSlot: 'fr_demand', home: 'fr', family: 'news', best: 'news story in FRANCE, by impact on the French public (politics, society, economy, justice, culture, sport)' },
-  crypto: { label: '⚡ Crypto', topic: 'crypto news', threadId: 1490, logSlot: 'morning', family: 'news', best: 'CRYPTO news story (market move, regulation, ETF, hack, adoption, major institution)' },
+const CAT: Record<string, { beat: Beat; label: string; topic: string; threadId: number; logSlot: string; family: Family; home?: 'fr'; best: string }> = {
+  f1: { beat: 'f1', label: '🏎️ F1', topic: 'Formula 1 news', threadId: 1631, logSlot: 'racing_f1_news', family: 'racing', best: 'Formula 1 story (transfer, contract, team, regulation, controversy, injury, result)' },
+  motogp: { beat: 'motogp', label: '🏍️ MotoGP', topic: 'MotoGP news', threadId: 2259, logSlot: 'racing_gp_news', family: 'racing', best: 'MotoGP story (transfer, contract, team, regulation, controversy, injury, result)' },
+  worldroost: { beat: 'world', label: '🌍 World Roost', topic: 'world news', threadId: 1489, logSlot: 'wr_demand', family: 'news', best: 'WORLD news story, any continent, by global impact (politics, conflict, economy, disaster, science, technology)' },
+  frenchcoop: { beat: 'france', label: '🇫🇷 French Coop', topic: 'French / European news', threadId: 2290, logSlot: 'fr_demand', home: 'fr', family: 'news', best: 'news story in FRANCE, by impact on the French public (politics, society, economy, justice, culture, sport)' },
+  crypto: { beat: 'crypto', label: '⚡ Crypto', topic: 'crypto news', threadId: 1490, logSlot: 'morning', family: 'news', best: 'CRYPTO news story (market move, regulation, ETF, hack, adoption, major institution)' },
 }
 const X_SLOT = 'x_post'
 interface Ask { category: string; subject: string; auto: boolean }
@@ -128,7 +129,7 @@ async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolea
 }
 async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<Made> {
   const cat = CAT[category]
-  const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), single: !cat, maxAge: !cat ? 0 : cat.family === 'racing' ? 3 : 1, prompt: cat ? autoPrompt(cat.best) : await trendPrompt() })
+  const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), single: !cat, maxAge: !cat ? 0 : cat.family === 'racing' ? 3 : 1, prompt: cat ? autoPrompt(cat.best) : await trendPrompt(), press: cat && { beat: cat.beat, brief: 'the BIGGEST ' + cat.best + ' right now, the one the major outlets are leading with.' } })
   if (!s.ok) return { draft: null, trace: s.trace, next: s.next && s.next.carry.retry <= 6 ? s.next : undefined, error: 'Rien de neuf et d\'important à publier pour l\'instant : ce qui sort a déjà été traité. Réessaie plus tard, ou donne-moi un sujet.' }
   const note = [s.wide ? 'Les plus gros titres étaient déjà publiés ou trop anciens : voici une autre actu du moment.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : ''].filter(Boolean).join(NL)
   if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, everywhere: true } }
