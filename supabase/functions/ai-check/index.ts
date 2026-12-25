@@ -9,14 +9,14 @@
 //         { "translate": [{ "head", "summary" }] } -> traduction francaise des actus
 //         { "write": true, "ask" }     -> reponse des modeles de redaction, sans recherche
 //         { "press": "world", "brief", "days" } -> sujets tires de la presse et verdicts, sans recherche
-//         { "feeds": ["https://..."] } -> flux ou pages lisibles depuis Supabase ?
+//         { "feeds": ["https://..."] } -> flux lisibles depuis Supabase ? read : taille du texte de 3 articles
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { formatCall, startLongSearch, translateNews } from '../_shared/ai.ts'
 import { judge, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
-import { parseFeed } from '../_shared/trends.ts'
+import { open, parseFeed } from '../_shared/trends.ts'
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
 const DEFAULT_ASK = 'Use Google Search: give one important world news headline from today with its media source. One sentence.'
@@ -65,7 +65,8 @@ Deno.serve(async (req: Request) => {
   else if (body.feeds) r = await Promise.all(body.feeds.map(async (u: string) => {
     try {
       const res = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }, signal: AbortSignal.timeout(12000) }), html = await res.text(), items = parseFeed(html).sort((a, b) => b.at - a.at)
-      return { u, http: res.status, to: res.url === u ? undefined : res.url.slice(0, 120), size: html.length, items: items.length, day: items.filter((i) => i.at > Date.now() - 30 * 3600000).length, last: items.slice(0, 2).map((i) => i.title.slice(0, 80)), text: items.length ? undefined : articleText(html).slice(0, 160) }
+      return { u, http: res.status, to: res.url === u ? undefined : res.url.slice(0, 120), size: html.length, items: items.length, day: items.filter((i) => i.at > Date.now() - 30 * 3600000).length, last: items.slice(0, 2).map((i) => i.title.slice(0, 80)), text: items.length ? undefined : articleText(html).slice(0, 160),
+        read: await Promise.all(items.slice(0, 3).map(async (i) => articleText((await open(i.url, 9000)).html).length)) }
     } catch (e) { return { u, error: String(e).slice(0, 120) } }
   }))
   else if (body.press) {
