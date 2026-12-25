@@ -75,10 +75,10 @@ async function regroup(events: { ids: number[]; head: string }[], list: Article[
   const blocks = events.map((e, i) => {
     const mine = stems(e.head), near = words.map((w, n) => ({ n, score: [...mine].reduce((t, k) => t + (w.has(k) ? 1 / seen.get(k)! : 0), 0) })).filter((x) => x.score > 0.03).sort((a, b) => b.score - a.score).slice(0, 14).map((x) => x.n)
     const picked = [...new Set([...e.ids.map((n) => n - 1).slice(0, 14), ...near])].filter((n) => list[n])
-    return ['--- ' + String.fromCharCode(65 + i) + ': ' + e.head, ...picked.map((n) => short.push(list[n]) + ' | ' + host(list[n].url) + ' | ' + list[n].title.slice(0, 160))].join(NL)
+    return ['--- ' + String.fromCharCode(65 + i) + ': ' + e.head, ...picked.map((n) => short.push(list[n]) + ' | ' + host(list[n].url) + ' | ' + list[n].title.slice(0, 160) + (list[n].desc.length > 40 ? ' (' + list[n].desc.slice(0, 160) + ')' : ''))].join(NL)
   })
   const out = events.length ? await formatCall([
-    'You sort press headlines by event. Under each event below, keep ONLY the headlines that report this precise event, in French or in English. The lists were made by a machine and hold many intruders.',
+    'You sort press headlines by event. Under each event below, keep ONLY the headlines that report this precise event, in French or in English (the start of the article is in brackets when known). The lists were made by a machine and hold many intruders.',
     'Two attacks, accidents, crimes, decisions or hacked systems are two different events, even on the same day, in the same place or at the same institution. A headline that only shares a name, a country or a theme is out. When in doubt, leave it out.',
     'If a label mixes two events, keep the one that most headlines report and correct the label: it must say nothing that the kept headlines do not say.', '',
     ...blocks, '---',
@@ -121,7 +121,10 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
   }).filter((e) => e.items.length && e.impact >= FLOOR)
     // Un fait divers local passe apres tous les sujets nationaux ; ensuite l'importance, puis le nombre de medias.
     .sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a))
-  ranked.forEach((e, i) => { if (!sorted[i].items.length) trace.push('sans article : ' + e.head) })
+  ranked.forEach((e, i) => {
+    if (!sorted[i].items.length) trace.push('sans article : ' + e.head)
+    else if (!events.some((x) => x.items === sorted[i].items)) trace.push('ecarte (impact ' + e.impact + ', ' + new Set(sorted[i].items.map((a) => host(a.url))).size + ' medias' + (e.local ? ', fait divers local' : '') + ') : ' + sorted[i].head)
+  })
   const leads: string[] = [], texts: string[] = [], sources: SearchResult['sources'] = []
   // Un article par media d'abord : des sources differentes valent mieux que plusieurs pages du meme site.
   const opened = await Promise.all(events.map(async ({ items }) => {
