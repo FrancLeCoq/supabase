@@ -66,6 +66,7 @@ function searchPromptWorld(directive: string): string {
   return [
     "Tu es un chercheur d'actualité pour une chaîne Telegram grand public FRANCOPHONE.",
     directive,
+    "Un fait divers local (crime, accident, incendie, procès) passe après tout sujet national ou mondial, sauf s'il est devenu un sujet national : réaction du gouvernement, débat dans tout le pays, bilan exceptionnel, une de tous les grands médias.",
     "Rapporte les FAITS VÉRIFIÉS trouvés : quoi, où, qui, chiffres/dates clés, pourquoi c'est important, et le média source. 3 à 6 lignes factuelles courtes, sans mise en forme.",
     'Si tu ne trouves vraiment aucune actu réelle, réponds exactement : NONE',
   ].join(NL)
