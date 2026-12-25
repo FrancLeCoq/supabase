@@ -159,7 +159,8 @@ export async function relay(fn: string, body: Record<string, unknown>, next?: Ne
 export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean }
 const PRESS_RULES = [
   '- The facts are press articles about the event given on the first line. Ignore anything they say about other events, and write in your own words.',
-  '- Use the newest state of the facts. If the articles give different figures, use the one of the most recent article, or "at least". A claim, an accusation or a probability stays attributed to its author.',
+  '- Use the newest state of the facts. If the articles give different figures, use the one of the most recent article, or "at least". A claim or an accusation stays attributed to its author.',
+  '- Keep the exact degree of certainty, in HEAD too: "likely", "probably", "suspected" or "alleged" in the articles must stay in your text, never turned into a fact. If one article is more affirmative than the others, follow the most cautious ones.',
 ]
 const MAX_DRY = 5   // recherches de suite sans rien de publiable : le creneau est saute, le quota sert aux suivants
 // covered : resultat de published(). maxAge : 1 = evenement d'hier ou d'aujourd'hui, 0 = sans limite.
