@@ -57,16 +57,14 @@ const HOUR = 3600000, HOURS = 12, MAX_PAGES = 140
 // Numero de post X -> date (ms).
 export const postTime = (id: string) => Number(BigInt(id) >> 22n) + 1288834974657
 export interface Post { id: string; url: string; author: string; text: string; at: number; press: string[]; titles: string[] }
-// outlet : media cite par Google Actualites ; desc : resume du flux.
-export interface Article { url: string; title: string; at: number; desc: string; outlet: string }
+// desc : resume du flux.
+export interface Article { url: string; title: string; at: number; desc: string }
 export function parseFeed(xml: string): Article[] {
   const field = (it: string, k: string) => decode((it.match(new RegExp('<' + k + '\\b[^>]*>([\\s\\S]*?)</' + k + '>'))?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, ''))
-  const google = /<link>https:\/\/news\.google\./.test(xml)
-  return xml.split(/<(?:item|entry)\b/).slice(1).map((it) => {
-    const source = google ? it.match(/<source\b[^>]*url="([^"]+)"/)?.[1] || '' : ''
-    return { url: field(it, 'link') || decode(it.match(/<link\b[^>]*href=["']([^"']+)/)?.[1] || ''), title: google ? field(it, 'title').replace(/ - [^-]{2,60}$/, '') : field(it, 'title'), at: Date.parse(field(it, 'pubDate') || field(it, 'dc:date') || field(it, 'published') || field(it, 'updated')) || 0,
-      desc: google ? '' : decode(field(it, 'description') || field(it, 'summary')).replace(/\s+/g, ' ').slice(0, 600), outlet: source && host(source) }
-  }).filter((a) => /^https:/.test(a.url))
+  return xml.split(/<(?:item|entry)\b/).slice(1).map((it) => ({
+    url: field(it, 'link') || decode(it.match(/<link\b[^>]*href=["']([^"']+)/)?.[1] || ''), title: field(it, 'title'), at: Date.parse(field(it, 'pubDate') || field(it, 'dc:date') || field(it, 'published') || field(it, 'updated')) || 0,
+    desc: decode(field(it, 'description') || field(it, 'summary')).replace(/\s+/g, ' ').slice(0, 600),
+  })).filter((a) => /^https:/.test(a.url))
 }
 export const host = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, '') } catch { return u } }
 // Execute les taches par vagues, sans depasser l'heure limite.
@@ -105,7 +103,7 @@ export async function bigPosts(google = true): Promise<{ posts: Post[]; articles
     }
   }
   await Promise.all([pool(queue.slice(0, MAX_PAGES), 16, now + 60000, read),
-    search.then((r) => pool((r?.sources || []).slice(0, 15).map((s) => ({ url: s.uri, title: '', at: 0, desc: '', outlet: '' })), 8, now + 70000, read))])
+    search.then((r) => pool((r?.sources || []).slice(0, 15).map((s) => ({ url: s.uri, title: '', at: 0, desc: '' })), 8, now + 70000, read))])
   for (const [s, t] of Object.entries(tally)) stats[s] = t.join('/')
   console.log('gros posts:', articles, 'pages,', JSON.stringify(stats))
   const fresh = [...found].filter(([id]) => postTime(id) > now - HOURS * HOUR), wide = fresh.length < 3 && found.size > fresh.length
