@@ -28,7 +28,7 @@ const FRENCH_COOP_THREAD = 2290    // French Coop
 const SLOTS: Record<string, { job: string; directive: string }> = {
   wr_morning: {
     job: 'world-morning',
-    directive: "Recherche l'actualité INTERNATIONALE majeure des 12 dernières heures. Sélectionne UNIQUEMENT l'événement ayant le plus fort impact potentiel mondial.",
+    directive: "Recherche l'actualité INTERNATIONALE majeure des 12 dernières heures. Classe en premier l'événement ayant le plus fort impact potentiel mondial.",
   },
   wr_eco: {
     job: 'world-eco',
@@ -40,7 +40,7 @@ const SLOTS: Record<string, { job: string; directive: string }> = {
   },
   wr_tech: {
     job: 'world-tech',
-    directive: "Recherche la principale actualité TECH des 24 dernières heures. PRIORITÉ ABSOLUE à l'IA : si un nouveau MODÈLE d'IA plus puissant est sorti ou qu'un modèle a évolué (nouvelle version, capacités, benchmarks), c'est LE sujet à retenir — annonce-le clairement. Ne traite l'ESPACE ou les autres nouvelles technologies QUE s'il n'y a AUCUNE actu IA pertinente sur la période.",
+    directive: "Recherche la principale actualité TECH des 24 dernières heures. PRIORITÉ ABSOLUE à l'IA : si un nouveau MODÈLE d'IA plus puissant est sorti ou qu'un modèle a évolué (nouvelle version, capacités, benchmarks), c'est LE sujet à placer en premier — annonce-le clairement. Les autres actus IA viennent ensuite, puis l'ESPACE et les autres nouvelles technologies.",
   },
   wr_evening: {
     job: 'world-evening',

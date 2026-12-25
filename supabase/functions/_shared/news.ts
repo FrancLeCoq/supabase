@@ -1,10 +1,11 @@
 // ================================================================
 //  _shared/news.ts — une actu fiable : recherche, redaction, controle.
-//  Un sujet deja publie ou perime est ecarte, et on en cherche un autre.
+//  Une recherche rapporte plusieurs evenements dates ; le premier qui est du
+//  jour et pas deja publie est retenu. Un sujet ecarte ne revient pas.
 // ================================================================
 import { formatCall, isNone, type NewsItem, type SearchMode, type SearchResult, tfetch, quickSearch, readLongSearch, startLongSearch, writeNews } from './ai.ts'
 import { checkSources, keywords, overlap, type Picture } from './article-image.ts'
-import { db, ownerPosts, recentTopics, REFUSED, withCredit } from './publish.ts'
+import { db, MEMORY_DAYS, ownerPosts, recentTopics, REFUSED, withCredit } from './publish.ts'
 
 const NL = String.fromCharCode(10)
 // Meme histoire si l'essentiel des mots forts des deux titres coincide.
@@ -20,44 +21,67 @@ const FAMILY = {
   racing: ['racing_f1_news', 'racing_gp_news'],
 }
 export type Family = keyof typeof FAMILY
-const DAYS = 14
 const day = (iso: string) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit' }).format(new Date(iso))
-// Sujets des 14 derniers jours, du plus ancien au plus recent : "23/12 titre".
+// Sujets des 7 derniers jours, du plus ancien au plus recent : "23/12 titre".
 // Les posts du owner comptent partout. pending : aussi ses posts programmes, les brouillons en attente et les refus recents.
 export async function published(family: Family, pending = true): Promise<string[]> {
   const slots = 'in.(' + [...FAMILY[family], ...(pending ? [REFUSED] : [])].join(',') + ')', fresh = Date.now() - 48 * 3600000
   const since = encodeURIComponent(new Date(fresh).toISOString())
-  const [topics, posts, drafts] = await Promise.all([recentTopics(slots, DAYS * 24), ownerPosts(false, pending),
+  const [topics, posts, drafts] = await Promise.all([recentTopics(slots, MEMORY_DAYS * 24), ownerPosts(false, pending),
     pending ? db('publish_drafts?log_text=not.is.null&created_at=gte.' + since + '&log_slot=in.(' + FAMILY[family].join(',') + ')&select=log_text,created_at').then((r) => r ? r.json() : []) : []])
   return [...topics.filter((t) => t.slot !== REFUSED || Date.parse(t.created_at) > fresh).map((t) => ({ at: t.created_at, text: t.summary.slice(0, 160) })), ...posts,
     ...(drafts || []).map((d: any) => ({ at: d.created_at, text: d.log_text.slice(0, 160) }))]
     .sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).map((t) => day(t.at) + ' ' + t.text.replace(/\s+/g, ' '))
 }
-// L'IA compare l'actu a toute la memoire. dup = sujet deja publie ; vague = fourre-tout sans evenement precis.
-export async function judge(story: string, covered: string[]): Promise<{ dup: string; vague: boolean }> {
-  const out = (await formatCall([
-    'You protect a news channel against repeats. ALREADY PUBLISHED (oldest first):',
-    ...covered.map((c, i) => (i + 1) + '. ' + c), '',
+// -- Evenements rapportes par une recherche ----------------------
+export interface Event { head: string; date: string; text: string }
+// Jour a Paris, il y a n jours : "2026-12-25".
+export const parisDay = (ago = 0) => new Date(Date.now() - ago * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
+// "EVENT 1: titre / DATE: 2026-12-25 / faits". Sans ces reperes, tout le texte est un seul evenement.
+export function readEvents(text: string): Event[] {
+  // [1.4] : renvois aux sources ajoutes par le modele, a ne pas prendre pour des chiffres.
+  const blocks = text.replace(/\s*\[\d+(?:\.\d+)*(?:\s*,\s*\d+(?:\.\d+)*)*\]/g, '').split(/^(?=[^\p{L}\d\n]*EVENT\s*\d)/imu).map((b) => b.trim()).filter(Boolean)
+  const marked = blocks.filter((b) => /^[^\p{L}\d]*EVENT\s*\d/iu.test(b))
+  return (marked.length ? marked : [text.trim()]).map((b) => ({
+    text: b, date: b.match(/\bDATE\W{0,8}(20\d\d-\d\d-\d\d)/i)?.[1] || '',
+    head: b.split(NL)[0].replace(/^[^\p{L}\d]*EVENT\s*\d+[^\p{L}\d$€"«]*/iu, '').replace(/[*_]+/g, '').trim().slice(0, 160),
+  }))
+}
+// Verdict de l'IA sur chaque evenement, compare a toute la memoire. dup = meme fait deja publie ;
+// known = suite d'un sujet deja publie ; old = plus vieux que maxAge jours (0 = sans limite) ;
+// vague = fourre-tout sans evenement precis.
+export interface Verdict { dup: string; known: string; old: boolean; vague: boolean }
+export async function judge(events: Event[], covered: string[], maxAge = 0): Promise<Verdict[]> {
+  const limit = maxAge ? parisDay(maxAge) : '', late = (e: Event) => !!limit && !!e.date && e.date < limit
+  const letter = (i: number) => String.fromCharCode(65 + i), ask = events.map((e, i) => ({ e, i })).filter(({ e }) => !late(e))
+  const out = ask.length ? await formatCall([
+    'You choose the news of a channel that only publishes fresh news and never repeats itself.' + (limit ? ' TODAY IS ' + parisDay() + '.' : ''),
+    'ALREADY PUBLISHED (day/month, oldest first):', ...(covered.length ? covered.map((c, i) => (i + 1) + '. ' + c) : ['(nothing yet)']), '',
     'Some published items are personal posts, humorous or in French: only the event they talk about matters.', '',
-    'TODAY\'S CANDIDATE:', '---', story, '---',
-    'Does the candidate tell a story that was already published?',
-    'REPEAT = the same event, decision, death, attack, deal, launch, fine, report or study as a published item, even with other words, another angle, a reaction, a new figure or an extra detail.',
-    'NEW = another event, even if it shares the theme, country, company or person of a published item. Also NEW when something decisive has happened SINCE the published item (vote result, verdict, signature, arrest, resignation, ceasefire, winner) and the candidate reports exactly that.',
-    'VAGUE = the candidate is not one precise event but a round-up of several topics or a general mood ("tensions rise", "global crises").',
-    'Answer with ONE line only: REPEAT <number of the published item>, or NEW, or VAGUE.',
-  ].join(NL), 0)).toUpperCase()
-  const n = Number(out.match(/REPEAT\D{0,12}(\d+)/)?.[1] || 0)
-  if (n && covered[n - 1]) return { dup: covered[n - 1], vague: false }
-  // Modele muet : comparaison des mots, comme avant.
-  if (!/NEW|VAGUE/.test(out)) return { dup: covered.find((c) => sameStory(c, story.split(NL)[0])) || '', vague: false }
-  return { dup: '', vague: /VAGUE/.test(out) }
+    'CANDIDATES, each one judged separately against the list above:',
+    ...ask.map(({ e, i }) => '--- ' + letter(i) + ' ---' + NL + e.text), '---',
+    'Would a reader who saw the published items learn something important from the candidate?',
+    ...(limit ? ['OLD = the newest fact it reports happened before ' + limit + ', even if a recent article talks about it.'] : []),
+    'REPEAT = the same fact as a published item: same event, decision, death, attack, deal, launch, fine or report, told with other words, another angle, a comment, or a minor detail (a toll that barely moves).',
+    'UPDATE = the same story as a published item, but something important has happened SINCE: a truce taking effect, a vote, a verdict, an appeal, an arrest, a claim of responsibility, a resignation, a much heavier toll, a new poll or new official figures.',
+    'NEW = another event, even if it shares the theme, country, company or person of a published item. Two different polls or two different reports are always two different events.',
+    'VAGUE = not one precise event but a round-up of several topics or a general mood ("tensions rise", "global crises").',
+    'Answer with one line per candidate and nothing else: <letter> ' + (limit ? 'OLD, or <letter> ' : '') + 'REPEAT <number of the published item>, or <letter> UPDATE <number of the published item>, or <letter> NEW, or <letter> VAGUE.',
+  ].join(NL), 0) : ''
+  return events.map((e, i) => {
+    if (late(e)) return { dup: '', known: '', old: true, vague: false }
+    const m = out.match(new RegExp('^\\W*' + letter(i) + '\\W+(OLD|REPEAT|UPDATE|NEW|VAGUE)\\D{0,12}(\\d*)', 'im')), word = (m?.[1] || '').toUpperCase(), item = covered[Number(m?.[2] || 0) - 1] || ''
+    // Modele muet : comparaison des mots.
+    const dup = !m ? covered.find((c) => sameStory(c, e.head)) || '' : word === 'REPEAT' ? item : ''
+    return { dup, known: word === 'UPDATE' ? item : '', old: word === 'OLD', vague: word === 'VAGUE' }
+  })
 }
 
 // -- Relais entre deux executions -------------------------------
 // Une fonction Supabase est coupee a 150 s, alors que Gemma peut etre sature ou
 // reflechir longtemps. Ce qui n'est pas fini est transmis (Carry) a une nouvelle
 // execution via retry-later : le resultat d'une recherche n'est jamais perdu.
-export interface Carry { retry: number; wide?: boolean; found?: SearchResult; rejected?: string[]; job?: number; unverified?: boolean; checks?: number; wait?: number }
+export interface Carry { retry: number; wide?: boolean; found?: SearchResult; rejected?: string[]; job?: number; unverified?: boolean; checks?: number; wait?: number; dry?: number }
 export interface Next { carry: Carry; waitMs: number }
 export const MAX_RETRY = 15
 const LIFE = 120000          // duree utile d'une execution
@@ -67,7 +91,7 @@ const LIFE = 120000          // duree utile d'une execution
 const BORN = Date.now()
 const left = () => LIFE - (Date.now() - BORN)
 const freshWait = () => Math.max(0, 80000 - (Date.now() - BORN))
-export const readCarry = (v: any): Carry => ({ retry: Number(v?.retry) || 0, wide: v?.wide === true, found: v?.found?.text ? v.found : undefined, job: Number(v?.job) || undefined, unverified: v?.unverified === true, checks: Number(v?.checks) || 0, wait: Number(v?.wait) || undefined, rejected: Array.isArray(v?.rejected) ? v.rejected : [] })
+export const readCarry = (v: any): Carry => ({ retry: Number(v?.retry) || 0, wide: v?.wide === true, found: v?.found?.text ? v.found : undefined, job: Number(v?.job) || undefined, unverified: v?.unverified === true, checks: Number(v?.checks) || 0, wait: Number(v?.wait) || undefined, dry: Number(v?.dry) || 0, rejected: Array.isArray(v?.rejected) ? v.rejected : [] })
 
 // -- Sauvegarde ------------------------------------------------
 // Une info trouvee est enregistree AUSSITOT (table news_jobs) : si l'execution
@@ -131,48 +155,71 @@ export async function relay(fn: string, body: Record<string, unknown>, next?: Ne
 }
 
 export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean }
-// covered : resultat de published(). La consigne de recherche n'a pas a en parler, elle est completee ici.
-export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMode; topic: string; covered: string[]; prompt: string; extra?: string[]; carry?: Carry }): Promise<Story> {
-  const start = o.carry || { retry: 0 }
+const MAX_DRY = 5   // recherches de suite sans rien de publiable : le creneau est saute, le quota sert aux suivants
+// covered : resultat de published(). maxAge : 1 = evenement d'hier ou d'aujourd'hui, 0 = sans limite.
+// single : un seul evenement demande (tendance X). Le reste de la consigne est complete ici.
+export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMode; topic: string; covered: string[]; prompt: string; extra?: string[]; carry?: Carry; maxAge?: number; single?: boolean }): Promise<Story> {
+  const start = o.carry || { retry: 0 }, maxAge = o.maxAge ?? 1
   const trace: string[] = [], rejected: string[] = [...(start.rejected || [])]
-  let wide = start.wide === true, unverified = start.unverified === true
+  let wide = start.wide === true, unverified = start.unverified === true, dry = start.dry || 0
   const fail = (reason: string, next?: Next): Story => ({ ok: false, reason, facts: '', en: '', fr: '', item: { theme: '', head: '', summary: '' }, logText: '', picture: null, trace, next })
-  const again = (): Next => ({ carry: { retry: start.retry + 1, rejected, wide, unverified }, waitMs: freshWait() })
-  const rules = NL + 'Report ONE single precise event, with its date. Never a round-up of several topics, never a general overview or mood.'
-    + (o.covered.length ? NL + 'ALREADY PUBLISHED (day/month) — these stories are forbidden, even from another angle, with a new figure or in other words. Choose a DIFFERENT event. Only exception: something decisive has happened since (vote result, verdict, signature, arrest, resignation, ceasefire).' + NL + o.covered.slice(-70).map((c) => '- ' + c).join(NL) : '')
+  const state = () => ({ rejected: rejected.slice(-16), wide, unverified, dry })
+  const again = (): Next => ({ carry: { retry: start.retry + 1, ...state() }, waitMs: freshWait() })
+  const refuse = (why: string, head: string) => { trace.push(why + ': ' + head); rejected.push(head) }
+  const rules = (o.covered.length ? NL + NL + 'ALREADY PUBLISHED (day/month). Never report the same fact again, even from another angle or in other words. A story of this list is acceptable ONLY if something important has happened since (vote, verdict, arrest, truce taking effect, much heavier toll, new poll, new official figures): then report that new fact.' + NL + o.covered.slice(-70).map((c) => '- ' + c).join(NL) : '')
+    + (maxAge ? NL + NL + 'FRESHNESS: the event ITSELF must have happened between ' + parisDay(maxAge) + ' and ' + parisDay() + '. A recent article about an older decision, fine, launch, attack or death is NOT acceptable. A smaller story of today is always better than a big story of last week.' : '')
+    + NL + NL + (o.single ? 'Report ONE single precise event, with its date. Never a round-up of several topics, never a general overview or mood.' : [
+      'OUTPUT FORMAT (it replaces any instruction above about choosing a single story): give 4 DIFFERENT events, the most important first, each one exactly like this:',
+      'EVENT 1: <headline in one line>',
+      'DATE: <YYYY-MM-DD, the day the event itself happened according to the sources, not the day of the article>',
+      '<3 to 6 short factual lines about this event only>',
+      'Each event is ONE precise fact, never a round-up of several topics, a general overview or a mood. Fewer than 4 real events of the period: give only those.'].join(NL))
   for (let attempt = 0; attempt < 3; attempt++) {
-    // Nouvelle recherche apres un sujet ecarte : ici s'il reste du temps, sinon en relais.
-    if (attempt > 0 && left() < 90000) return fail('sujet ecarte, nouvelle recherche', again())
-    const ban = rejected.length ? NL + 'REJECTED — outdated or already covered, do NOT return these:' + NL + rejected.map((r) => '- ' + r).join(NL) : ''
-    // Un modele trop prudent peut repondre « rien » : on elargit alors la periode.
-    const hint = wide ? NL + 'A previous search gave up too early. Accept news from the LAST 48 HOURS and run several different queries: there is always real news to report.' : ''
-    const step = await searchStep(o.prompt + rules + ban + hint, o.mode, { retry: start.retry, rejected, wide, unverified, ...(attempt === 0 ? { found: start.found, job: start.job, wait: start.wait } : {}) }, o.job)
+    if (dry >= MAX_DRY) return fail('rien de frais et d\'inedit apres ' + dry + ' recherches')
+    // Nouvelle recherche apres un refus : ici s'il reste du temps, sinon en relais.
+    if (attempt > 0 && left() < 90000) return fail('sujets ecartes, nouvelle recherche', again())
+    const ban = rejected.length ? NL + NL + 'REJECTED — outdated or already covered, do NOT return these:' + NL + rejected.slice(-16).map((r) => '- ' + r).join(NL) : ''
+    // Rien trouve ou tout refuse : on elargit les sujets, jamais la periode.
+    const hint = wide ? NL + NL + 'The previous search only brought back known stories. Run several DIFFERENT queries now, with today\'s date: other countries, other sectors, other media. There is always real news of the day, even smaller.' : ''
+    const step = await searchStep(o.prompt + rules + ban + hint, o.mode, { retry: start.retry, ...state(), ...(attempt === 0 ? { found: start.found, job: start.job, wait: start.wait } : {}) }, o.job)
     trace.push(...step.trace)
     const found = step.found
     if (!found) return fail(step.next?.waitMs ? 'recherche: modeles indisponibles' : 'recherche longue, suite en relais', step.next)
-    if (isNone(found.text)) { trace.push('reponse NONE'); wide = true; continue }
-    const news = await writeNews(o.topic, found.text, o.extra)
-    if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, rejected, wide, unverified, found, job: step.job }, waitMs: 60000 })
-    const { theme, head } = news.item
-    const { dup, vague } = o.covered.length ? await judge(head + NL + news.item.summary, o.covered) : { dup: '', vague: false }
-    // Un fourre-tout n'est refuse qu'une fois. Deux refus : on elargit la periode.
-    if (dup || (vague && !rejected.length)) {
-      trace.push((dup ? 'DEJA PUBLIE (' + dup.slice(0, 60) + '): ' : 'TROP VAGUE: ') + head); rejected.push(head)
-      if (rejected.length > 1) wide = true
-      await closeJob(step.job); continue
+    if (isNone(found.text)) { trace.push('reponse NONE'); wide = true; dry++; continue }
+    const events = o.single ? [{ ...readEvents(found.text)[0], text: found.text }] : readEvents(found.text)
+    const verdicts = await judge(events, o.covered, maxAge), hadRefusals = rejected.length > 0
+    const good: { e: Event; known: string }[] = [], blurry: typeof good = []
+    events.forEach((e, i) => {
+      const v = verdicts[i]
+      if (v.old) refuse('PAS DU JOUR' + (e.date ? ' (' + e.date + ')' : ''), e.head)
+      else if (v.dup) refuse('DEJA PUBLIE (' + v.dup.slice(0, 60) + ')', e.head)
+      else (v.vague ? blurry : good).push({ e, known: v.known })
+    })
+    // Un fourre-tout n'est accepte que faute de mieux, apres un premier refus.
+    if (!good.length && blurry.length) { if (hadRefusals) good.push(blurry[0]); else blurry.forEach(({ e }) => refuse('TROP VAGUE', e.head)) }
+    if (good.length) dry = 0
+    for (let n = 0; n < good.length; n++) {
+      const { e, known } = good[n], rest = good.slice(n), one: SearchResult = { ...found, text: e.text }, last = n === good.length - 1
+      // Plus le temps de rediger et de verifier : les evenements restants partent en relais, sans nouvelle recherche.
+      if (n && left() < 75000) return fail('evenement suivant en relais', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: freshWait() })
+      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(known ? ['- Readers already know this: "' + known.slice(6, 160) + '". HEAD must give what has happened SINCE.'] : [])])
+      if (!news) return fail('redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
+      const { theme, head } = news.item, before = found.trace.length
+      // 4 passages au plus pour verifier l'info ; ensuite le owner tranche.
+      const checks = attempt === 0 && !n ? start.checks || 0 : 0, strict = o.mode === 'scheduled' && checks < 4
+      const { outdated, verified, busy, picture } = await checkSources(one, news, left(), o.photo !== false, strict && !(unverified && last), maxAge ? maxAge + 1 : 5)
+      trace.push(...found.trace.slice(before))
+      if (outdated) { refuse('PERIME', head); continue }
+      // Aucun article retrouve : evenement suivant, puis une autre recherche ; ensuite
+      // le owner tranche (review) plutot que de publier une info invérifiable.
+      // Recherche saturee : l'info est gardee, la verification est retentee plus tard.
+      if (!verified && busy && strict) return fail('verification en attente', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job, checks: checks + 1 }, waitMs: 60000 })
+      if (!verified && !busy && o.mode === 'scheduled' && !(unverified && last)) { refuse('NON VERIFIE', head); if (last) unverified = true; continue }
+      if (known) trace.push('SUITE DE (' + known.slice(0, 60) + ')')
+      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
     }
-    const before = found.trace.length
-    // 4 passages au plus pour verifier l'info ; ensuite le owner tranche.
-    const checks = attempt === 0 ? start.checks || 0 : 0, strict = o.mode === 'scheduled' && checks < 4
-    const { outdated, verified, busy, picture } = await checkSources(found, news, left(), o.photo !== false, strict && !unverified)
-    trace.push(...found.trace.slice(before))
-    if (outdated) { trace.push('PERIME: ' + head); rejected.push(head); await closeJob(step.job); continue }
-    // Aucun article retrouve : on tente un autre sujet une fois, puis on laisse
-    // le owner trancher (review) plutot que de publier une info invérifiable.
-    // Recherche saturee : l'info est gardee, la verification est retentee plus tard.
-    if (!verified && busy && strict) return fail('verification en attente', { carry: { retry: start.retry, rejected, wide, unverified, found, job: step.job, checks: checks + 1 }, waitMs: 60000 })
-    if (!verified && !busy && !unverified && o.mode === 'scheduled') { trace.push('NON VERIFIE: ' + head); unverified = true; rejected.push(head); await closeJob(step.job); continue }
-    return { ok: true, reason: '', facts: found.text, job: step.job, review: !verified, wide, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head, picture, trace }
+    wide = true; dry++
+    await closeJob(step.job)
   }
   return fail('aucune actu recente et inedite', again())
 }

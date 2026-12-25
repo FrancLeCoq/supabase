@@ -3,7 +3,7 @@
 //  /frenchcoop /crypto) et post pour X (/x), en deux modes :
 //    subject    : le sujet donne par le owner ;
 //    auto: true : la plus grosse actu des 12 dernieres heures, ou pour /x la plus
-//                 grosse tendance en France, jamais deja publiee (_shared/news.ts).
+//                 grosse tendance en France, du jour et jamais deja publiee (_shared/news.ts).
 //
 //  Recherche (Gemma, repli Gemini 2.5 Flash-Lite) -> redaction EN + FR ->
 //  photo de l'article -> apercu envoye au owner, qui publie avec image,
@@ -12,7 +12,7 @@
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { digits, esc, formatCall, isNone, type SearchResult, stripTags, writeNews } from '../_shared/ai.ts'
+import { digits, esc, formatCall, isNone, stripTags, writeNews } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
 import { xAccount, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
@@ -104,7 +104,7 @@ async function xDraft(subject: string, facts: string, en: string, trend = ''): P
 // -- Les deux modes --------------------------------------------
 interface Made { draft: Draft | null; error: string; trace: string[]; next?: Next; job?: number }
 const alert = async (story: string, family: Family) => {
-  const { dup } = await judge(story, await published(family, false))
+  const [{ dup }] = await judge([{ head: story.split(NL)[0], date: '', text: story }], await published(family, false))
   return dup ? '⚠️ Sujet déjà publié le ' + dup.slice(0, 5) + ' : « ' + dup.slice(6, 110) + ' ». À toi de voir.' : ''
 }
 async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolean): Promise<Made> {
@@ -128,9 +128,9 @@ async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolea
 }
 async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<Made> {
   const cat = CAT[category]
-  const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), prompt: cat ? autoPrompt(cat.best) : await trendPrompt() })
+  const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), single: !cat, maxAge: !cat ? 0 : cat.family === 'racing' ? 2 : 1, prompt: cat ? autoPrompt(cat.best) : await trendPrompt() })
   if (!s.ok) return { draft: null, trace: s.trace, next: s.next && s.next.carry.retry <= 6 ? s.next : undefined, error: 'Rien de neuf et d\'important à publier pour l\'instant : ce qui sort a déjà été traité. Réessaie plus tard, ou donne-moi un sujet.' }
-  const note = [s.wide ? 'Rien d\'inédit sur 12 h : recherche élargie à 48 h.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : ''].filter(Boolean).join(NL)
+  const note = [s.wide ? 'Les plus gros titres étaient déjà publiés ou trop anciens : voici une autre actu du moment.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : ''].filter(Boolean).join(NL)
   if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, everywhere: true } }
   const trend = (s.facts.match(/TREND\W{0,6}([^\n]+)/i)?.[1] || '').replace(/[*"»]+/g, '').trim()
   const draft = await xDraft(s.item.head, s.facts + NL + stripTags(s.en), s.en, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))

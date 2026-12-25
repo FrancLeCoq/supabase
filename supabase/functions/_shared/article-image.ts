@@ -102,19 +102,18 @@ async function download(c: Candidate): Promise<Picture | null> {
 }
 async function survey(sources: Source[], wanted: Set<string>, trace: string[]): Promise<Candidate[]> {
   const seen = new Set<string>()
-  const list = sources.filter((s) => s.uri.startsWith('https://') && !seen.has(s.uri) && seen.add(s.uri)).slice(0, 8)
+  const list = sources.filter((s) => s.uri.startsWith('https://') && !seen.has(s.uri) && seen.add(s.uri)).slice(0, 12)
   const found = await Promise.all(list.map((s) => inspect(s, wanted, trace)))
   return found.filter((c): c is Candidate => !!c && c.score >= 3)   // 3 mots forts communs = meme sujet
 }
-const MAX_AGE = 5 * 86400000
 export interface Check { outdated: boolean; verified: boolean; busy: boolean; picture: Picture | null }
 // Controle une actu redigee puis choisit sa photo.
-//   outdated = tous les articles dates qui en parlent ont plus de 5 jours ;
+//   outdated = les articles dates qui en parlent le mieux ont plus de days jours ;
 //   verified = au moins un article retrouve raconte bien cette actu ;
 //   busy = verification impossible pour l'instant (recherche saturee).
-export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000, wantPhoto = true, needVerified = false): Promise<Check> {
+export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000, wantPhoto = true, needVerified = false, days = 5): Promise<Check> {
   const wanted = keywords(stripTags(news.en + ' ' + news.fr)), now = Date.now(), trace = found.trace
-  const recent = (c: Candidate) => c.published > now - MAX_AGE
+  const recent = (c: Candidate) => c.published > now - days * 86400000
   const story = news.item.head + '\n' + news.item.summary
   let pages = await survey(found.sources, wanted, trace)
   let busy = !pages.length
@@ -127,7 +126,9 @@ export async function checkSources(found: SearchResult, news: { en: string; fr: 
     pages = pages.concat(await survey(more.sources, wanted, trace))
   }
   const dated = pages.filter((c) => c.published), verified = pages.length > 0
-  if (dated.length && !dated.some(recent)) return { outdated: true, verified, busy, picture: null }
+  // Un article recent qui n'evoque le sujet qu'en passant ne rajeunit pas une vieille info.
+  const best = Math.max(0, ...dated.map((c) => c.score))
+  if (dated.length && !dated.some((c) => recent(c) && c.score >= best * 0.6)) return { outdated: true, verified, busy, picture: null }
   if (!wantPhoto || (needVerified && !verified)) return { outdated: false, verified, busy, picture: null }
   // Photos d'articles : le modele les regarde et ecarte logos et hors-sujet.
   const usable = pages.filter((c) => c.image && (!c.published || recent(c))).sort((a, b) => b.score - a.score).slice(0, 3)

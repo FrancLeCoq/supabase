@@ -106,7 +106,7 @@ function askLive(model: string, request: string, ms: number, trace: string[]): P
     ws.onmessage = async (ev) => {
       try {
         const m = JSON.parse(typeof ev.data === 'string' ? ev.data : ev.data instanceof Blob ? await ev.data.text() : new TextDecoder().decode(ev.data))
-        if (m.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: searchPrompt(request) }] }], turnComplete: true } }))
+        if (m.setupComplete) ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: searchPrompt(request) + NL + NL + 'SPOKEN ANSWER: give only the first event, and say its full date.' }] }], turnComplete: true } }))
         const c = m.serverContent
         if (c?.outputTranscription?.text) text += c.outputTranscription.text
         if (c?.groundingMetadata?.webSearchQueries?.length) searched = true
@@ -125,7 +125,7 @@ export async function quickSearch(request: string, mode: SearchMode, temperature
   for (const model of (mode === 'scheduled' || turn >= 2) ? [FLASH_LITE, ROBOTICS] : [ROBOTICS, FLASH_LITE]) {
     if (end - Date.now() < 15000) return null
     if (await isPaused(model)) { trace.push(model + ' en pause (quota du jour)'); continue }
-    const r = await ask(model, request, temperature, Math.min(45000, end - Date.now()), trace)
+    const r = await ask(model, request, temperature, Math.min(model === ROBOTICS ? 70000 : 45000, end - Date.now()), trace)
     if (r) return r
   }
   return links || end - Date.now() < 30000 ? null : await askLive(LIVE, request, Math.min(60000, end - Date.now()), trace)

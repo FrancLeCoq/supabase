@@ -1,7 +1,7 @@
 // ================================================================
 //  _shared/buffer.ts — publication sur X, TikTok, YouTube et Instagram par l'API de Buffer.
 //  X gratuit : 280 caracteres, au-dela l'IA ecrit une version courte. X payant : texte entier (detecte chez Buffer, syncX).
-//  Buffer gratuit : 1000 appels par 30 jours. Une actu = un seul appel ; les
+//  Buffer gratuit : 3000 appels par 30 jours. Une actu = un seul appel ; les
 //  echecs eventuels sont releves chaque soir en une fois (bufferReport).
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'

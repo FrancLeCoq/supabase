@@ -18,14 +18,14 @@ function prompt(sport: 'F1' | 'MotoGP' | 'any'): string {
   return [
     'Use Google Search. Report ONLY verified facts, in English, as raw notes (no styling).',
     'Find the SINGLE freshest and MOST IMPACTFUL ' + name + ' story from the LAST 48 HOURS (transfer, contract, team news, regulation, controversy, injury, result).',
-    ...(sport === 'any' ? ['Compare the current news of BOTH championships and keep only the stronger story. The FIRST line must be exactly "SPORT: F1" or "SPORT: MotoGP".'] : []),
+    ...(sport === 'any' ? ['Compare the current news of BOTH championships and rank them together. Under the DATE line of each event, add a line that is exactly "SPORT: F1" or "SPORT: MotoGP".'] : []),
     'Give 3 to 6 short factual lines: who, what, when, key numbers, why it matters, and the media source.',
     'If you find nothing real, reply exactly: NONE',
   ].join(NL)
 }
 export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean }
 export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null), job?: Job): Promise<RacingNews> {
-  const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered: await published('racing'), prompt: prompt(sport),
+  const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered: await published('racing'), prompt: prompt(sport), maxAge: 2,
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
   // 18h55 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')
