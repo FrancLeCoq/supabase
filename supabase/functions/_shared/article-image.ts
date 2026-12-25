@@ -75,13 +75,13 @@ async function inspect(src: Source, wanted: Set<string>, trace: string[]): Promi
       await res.body?.cancel()
       const score = overlap(keywords(decodeURIComponent(new URL(res.url).pathname)), wanted)
       trace.push(src.title + ': HTTP ' + res.status + ', score adresse ' + score)
-      return { page: res.url, image: '', score, published: publishedAt('', {}, res.url) }
+      return { page: res.url, image: '', score, published: publishedAt('', {}, res.url) || src.at || 0 }
     }
     const html = await readHead(res)
     const meta = metaTags(html)
     const title = meta['og:title'] || decode((html.match(/<title[^>]*>([^<]*)/i) || [])[1] || '')
     const score = overlap(keywords(title + ' ' + (meta['og:description'] || meta['description'] || '')), wanted)
-    const published = publishedAt(html, meta, res.url)
+    const published = publishedAt(html, meta, res.url) || src.at || 0   // sans date sur la page : celle du flux
     const raw = meta['og:image:secure_url'] || meta['og:image'] || meta['twitter:image'] || meta['twitter:image:src'] || jsonLdImage(html)
     let image = raw ? new URL(raw, res.url).href : ''
     const w = Number(meta['og:image:width'] || 0)

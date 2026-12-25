@@ -106,7 +106,7 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     const head = e.head.replace(/^[^\p{L}\d$€"«]+/u, ''), sport = o.beat === 'racing' ? ['SPORT: ' + (e.items.filter((a) => /moto-?gp/i.test(a.url + ' ' + a.title)).length * 2 > e.items.length ? 'MotoGP' : 'F1')] : []
     texts.push(['EVENT ' + (texts.length + 1) + ': ' + head, ...sport, 'PRESS ARTICLES about this event (' + e.outlets + ' outlets report it):',
       ...pages.slice(0, READ).map((p) => '- ' + host(p.a.url) + ', published ' + when(p.a.at) + ': ' + p.a.title + '. ' + p.text)].join(NL))
-    sources.push(...[...pages.map((p) => p.a), ...opened[i].map((p) => p.a)].filter((a, n, all) => all.indexOf(a) === n).map((a: Article) => ({ uri: a.url, title: host(a.url), head })))
+    sources.push(...[...pages.map((p) => p.a), ...opened[i].map((p) => p.a)].filter((a, n, all) => all.indexOf(a) === n).map((a: Article) => ({ uri: a.url, title: host(a.url), head, at: a.at })))
   })
   return { found: texts.length ? { text: texts.join(NL + NL), sources, model: 'presse', trace } : undefined, leads, trace }
 }
