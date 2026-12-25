@@ -7,6 +7,7 @@
 // ================================================================
 import type { Picture } from '../_shared/article-image.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay } from '../_shared/news.ts'
+import { RACING_BRIEF } from '../_shared/press.ts'
 import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -24,10 +25,9 @@ function prompt(sport: 'F1' | 'MotoGP' | 'any'): string {
     'If you find nothing real, reply exactly: NONE',
   ].join(NL)
 }
-const BRIEF = 'the freshest and most impactful story: transfer, contract, team news, regulation, controversy, injury, result. A hard fact, never a recap, a ranking, a memory or a comment.'
 export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean }
 export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null), job?: Job): Promise<RacingNews> {
-  const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered: await published('racing'), prompt: prompt(sport), maxAge: RACING_DAYS, press: { beat: sport === 'any' ? 'racing' : sport === 'F1' ? 'f1' : 'motogp', brief: BRIEF },
+  const s = await findStory({ carry, job, mode: sport === 'any' ? 'scheduled' : 'demand', covered: await published('racing'), prompt: prompt(sport), maxAge: RACING_DAYS, press: { beat: sport === 'any' ? 'racing' : sport === 'F1' ? 'f1' : 'motogp', brief: RACING_BRIEF },
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
   // 18h55 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')

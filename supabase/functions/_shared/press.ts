@@ -34,6 +34,8 @@ const FEEDS = {
 export type Beat = keyof typeof FEEDS
 export interface Press { beat: Beat; brief: string }   // brief : ce que cherche la rubrique
 
+export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard facts: transfer, contract, team or staff change, regulation, controversy, injury, result. When they are rare (winter break), a new and significant statement by a rider, a driver, a team boss or an organiser about the future also fits. Never a season recap, a ranking or an old memory.'
+
 const PER_FEED = 25, EVENTS = 4, READ = 3, SIZE = 1800
 const when = (at: number) => new Date(at).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })
 const JUNK = /cookie|newsletter|s['’]abonner|abonnez|navigateur|n['’]est plus disponible|your browser|subscribe|sign up|copyright|all rights reserved|droits réservés|javascript/i
