@@ -261,6 +261,7 @@ export async function translateNews(en: NewsItem): Promise<NewsItem | null> {
       '- Keep the exact meaning of each link: "following the publication of a study" is "après la publication d\'une étude", not "après une étude".',
       '- Natural, fluent French with correct grammar and spelling: rephrase the sentence structure when a word-for-word version would sound odd. Explain jargon with the usual French term (short squeeze = liquidation forcée de positions vendeuses).',
       '- Before answering, reread your French as a proofreader: every verb agrees with its subject, no literal calque, no sentence a French reader would stumble on.',
+      '- False friends: "protests" = protestations or critiques ("manifestations" only for people marching in the streets); "suspected" = présumé.',
       '- French number format: 49 000 dollars, 7,2 %, 1,6 milliard.',
       '- At most 480 characters in total. If it is tight, choose shorter words, never drop a fact.',
       'Output EXACTLY two lines, nothing else: HEAD: <French> then SUMMARY: <French>.' + note,
@@ -280,7 +281,7 @@ export async function translateNews(en: NewsItem): Promise<NewsItem | null> {
   return best
 }
 // Controle final : les deux versions sont comparees aux articles, affirmation par affirmation. '' = conforme.
-// Le titre "EVENT n:" de la presse vient du classement, pas d'un article : ce n'est pas une preuve.
+// Une simple maladresse (MINOR) ne bloque rien. Le titre "EVENT n:" de la presse vient du classement, pas d'un article : ce n'est pas une preuve.
 export async function factCheck(en: string, fr: string, facts: string): Promise<string> {
   const proof = facts.replace(/^EVENT \d+:.*\n(?=(?:SPORT:.*\n)?PRESS ARTICLES)/, ''), given = digits(proof)
   const odd = [...new Set(digits(en))].filter((n) => !given.includes(n))
@@ -293,9 +294,11 @@ export async function factCheck(en: string, fr: string, facts: string): Promise<
     '- a certainty the sources do not have: "likely", "probably", "suspected", "alleged" or "highly likely" turned into a fact, or a verb like "confirms" when the person only said it is likely;',
     '- a plan, a bill, a proposal or a threat presented as already done; a claim presented as an established fact, or attributed to the wrong person;',
     '- the French version saying something else than the English one.',
+    '- a false friend in French: "protests" (complaints) is "protestations", never "manifestations" when nobody marched; "suspected" is "présumé", never "suspect".',
     'NOT an error: rounding, other words with the same meaning, a detail left out, the newest figure when the sources differ, a date deduced from the publication dates.',
+    'Use WRONG only when a reader would come away believing something false. A wording that is merely imprecise or clumsy, with the facts still right, is MINOR.',
     ...(odd.length ? ['These figures of the item do not appear as such in the sources, check them first: ' + odd.join(', ')] : []),
-    'Reply exactly OK if there is no error. Otherwise reply with one line per error and nothing else:',
+    'Reply exactly OK if there is no error. Otherwise reply with one line per error and nothing else, starting with WRONG or MINOR:',
     'WRONG: "<the words of the item>" = <what the sources really say, in French, 20 words at most>',
   ].join(NL), 0.1)
   if (!out) console.warn('factCheck: controle indisponible')
