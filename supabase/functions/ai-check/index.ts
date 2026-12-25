@@ -14,6 +14,7 @@
 //         { "spell": ["texte", ...] } -> textes apres relecture de l'orthographe
 //         { "feeds": ["https://..."] } -> flux lisibles depuis Supabase ? read : taille du texte de 3 articles
 //         { "upload": 26 }              -> depot d'une video fictive de 26 Mo dans Supabase, relecture, effacement (aucun envoi)
+//         { "copy": "video:ID" }      -> copie d'une video de Telegram, lue cinq fois a la meme adresse, puis effacee
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
@@ -21,7 +22,8 @@ import { factCheck, formatCall, proofread, startLongSearch, translateNews, write
 import { judge, PRESS_RULES, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
 import { open, parseFeed } from '../_shared/trends.ts'
-import { addUpload, readLink, removeFiles, storedMb, uploadLink } from '../_shared/uploads.ts'
+import { addUpload, getUpload, readLink, removeFiles, share, storedMb, uploadLink, uploadOf } from '../_shared/uploads.ts'
+import { photoLink } from '../_shared/social.ts'
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
 const DEFAULT_ASK = 'Use Google Search: give one important world news headline from today with its media source. One sentence.'
@@ -39,6 +41,15 @@ async function upload(mb: number) {
   const got = (await part.arrayBuffer()).byteLength; await bare.body?.cancel()
   await removeFiles([u.id])
   return { before, cors: [ask.status, ask.headers.get('access-control-allow-origin'), ask.headers.get('access-control-allow-methods'), sent.headers.get('access-control-allow-origin')], wrong: wrong.status, sent: sent.status, again: again.status, mbIn, part: [part.status, got, part.headers.get('content-type'), part.headers.get('content-range')], sansLien: bare.status, after: await storedMb(u.id), ms: Date.now() - t0 }
+}
+// Copie d'une video de Telegram, puis cinq lectures a la meme adresse, comme les reseaux : combien viennent du cache ?
+async function copy(fileId: string) {
+  const t0 = Date.now(), media = await share(Deno.env.get('BOT_TOKEN') || '', fileId), id = uploadOf(media)
+  if (!id) return { error: 'pas de copie', media: media.slice(0, 12) }
+  const ms = Date.now() - t0, mb = await storedMb(id), links = await Promise.all([1, 2, 3, 4, 5].map(() => photoLink(media))), cache: string[] = []
+  for (const link of links) { const res = await fetch(link); cache.push(res.status + ' ' + res.headers.get('cf-cache-status') + ' ' + ((await res.arrayBuffer()).byteLength / 1048576).toFixed(1) + ' Mo ' + res.headers.get('content-type')) }
+  await removeFiles([id])
+  return { ms, mb, adresses: new Set(links).size, cache, after: await storedMb(id), row: !!await getUpload(id), relais: (await photoLink(media)).split('?')[0].slice(-26) }
 }
 async function test(model: string, key: string, ASK: string) {
   const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000)
@@ -82,6 +93,7 @@ Deno.serve(async (req: Request) => {
   let r: unknown
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
   else if (Number(body.upload) > 0) r = await upload(Math.min(60, Number(body.upload)))
+  else if (body.copy) r = await copy(String(body.copy))
   else if (body.feeds) r = await Promise.all(body.feeds.map(async (u: string) => {
     try {
       const res = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }, signal: AbortSignal.timeout(12000) }), html = await res.text(), items = parseFeed(html).sort((a, b) => b.at - a.at)

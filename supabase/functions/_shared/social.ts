@@ -8,7 +8,7 @@
 // ================================================================
 import { tfetch } from './ai.ts'
 import { db, dmOwner } from './publish.ts'
-import { readLink, uploadOf } from './uploads.ts'
+import { getUpload, readLink, uploadOf } from './uploads.ts'
 
 export type Network = 'threads' | 'facebook' | 'buffer'
 export type Vault = Network | 'instagram'
@@ -43,7 +43,7 @@ export const hasInstagram = async () => !!(await loadAccount('instagram') || (aw
 // "animation:ID|GIF" garde en plus le fichier .gif d'origine, pour les reseaux qui l'acceptent.
 export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
 export const isGif = (fileId: string) => fileId.startsWith('animation:')
-export const gifOf = (fileId: string) => fileId.match(/^animation:[^|]+\|(?!up:)(.+)$/)?.[1] || ''
+export const gifOf = (fileId: string) => fileId.match(/^animation:[^|]+\|(?!up:|cp:)([^|]+)/)?.[1] || ''
 // asked : demande du owner -> immediat, resultat note dans son bilan (report.ts).
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
 export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number }, to = asked?.to): Promise<boolean> {
@@ -81,9 +81,10 @@ export async function sign(value: string): Promise<string> {
 }
 // "gif:ID" : lien vers le fichier .gif lui-meme.
 export async function photoLink(fileId: string, fit = false): Promise<string> {
-  const up = uploadOf(fileId), stored = up ? await readLink(up) : ''
-  if (up && !stored) throw new Error('video deposee illisible')
+  const up = uploadOf(fileId), stored = up ? (await getUpload(up))?.link || await readLink(up) : ''
   if (stored) return stored
+  // Simple copie deja effacee (nouvel essai tardif) : la video se relit encore chez Telegram.
+  if (up && !fileId.includes('|cp:')) throw new Error('video deposee illisible')
   const until = String(Date.now() + 3600000), name = isClip(fileId) ? 'video.mp4' : fileId.startsWith('gif:') ? 'animation.gif' : 'photo.jpg'
   fileId = fileId.replace(/^\w+:/, '').split('|')[0]
   return Deno.env.get('SUPABASE_URL') + '/functions/v1/threads/' + name + '?' + new URLSearchParams({ f: fileId, t: until, s: await sign(fileId + ':' + until), ...(fit ? { fit: '1' } : {}) })

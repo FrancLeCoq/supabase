@@ -6,6 +6,7 @@ import { esc, stripTags } from './ai.ts'
 import { postStates } from './buffer.ts'
 import { db, OWNER_ID, tg } from './publish.ts'
 import { hasInstagram, loadAccount, type Network, queuePost, saveResult } from './social.ts'
+import { share } from './uploads.ts'
 
 export interface Report { id?: number; title: string; excerpt: string; telegram: { name: string; link: string } | null; nets: string[]; results: Record<string, { link?: string; error?: string }>; created_at: string }
 // Remplace les boutons d'un message une fois l'envoi parti.
@@ -25,10 +26,11 @@ export async function publishEverywhere(token: string, o: { title: string; teleg
     if (!ok) report.results[name] = { error: 'pas encore relié' }
     return ok
   }))
+  const media = ready.filter(Boolean).length > 1 ? await share(token, o.fileId) : o.fileId
   const res = await db('post_reports', { method: 'POST', body: JSON.stringify(report) }, 'return=representation')
   const id = Number(res ? (await res.json())?.[0]?.id : 0) || 0
   await Promise.all(nets.map(async ([name, fn, to], i) => {
-    if (!ready[i] || await queuePost(fn, o.fr, o.fileId, { to, report: id })) return
+    if (!ready[i] || await queuePost(fn, o.fr, media, { to, report: id })) return
     report.results[name] = { error: 'envoi impossible cette fois' }
     if (id) await saveResult(id, name, report.results[name])
   }))
