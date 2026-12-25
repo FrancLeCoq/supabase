@@ -12,6 +12,7 @@
 //           + "compose": n -> redige et controle les n premiers sujets, sans rien publier
 //         { "check": { "en", "fr", "facts" } } -> controle final d'un texte
 //         { "feeds": ["https://..."] } -> flux lisibles depuis Supabase ? read : taille du texte de 3 articles
+//         { "upload": 26 }              -> depot d'une video fictive de 26 Mo dans Supabase, relecture, effacement (aucun envoi)
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
@@ -19,10 +20,25 @@ import { factCheck, formatCall, startLongSearch, translateNews, writeNews } from
 import { judge, PRESS_RULES, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
 import { open, parseFeed } from '../_shared/trends.ts'
+import { addUpload, readLink, removeFiles, storedMb, uploadLink } from '../_shared/uploads.ts'
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta/'
 const DEFAULT_ASK = 'Use Google Search: give one important world news headline from today with its media source. One sentence.'
 
+// Le meme chemin que la page d'envoi : autorisation du navigateur, depot sans cle, lecture par les reseaux.
+async function upload(mb: number) {
+  const u = await addUpload({ kind: 'post', text: 'test', media: '', gif: false }), t0 = Date.now()
+  if (!u) return { error: 'table uploads' }
+  const link = await uploadLink(u.id), before = await storedMb(u.id), page = 'https://franclecoq.github.io'
+  const put = (type: string, n: number) => fetch(link, { method: 'PUT', headers: { 'Content-Type': type, Origin: page }, body: new Uint8Array(n) })
+  const ask = await fetch(link, { method: 'OPTIONS', headers: { Origin: page, 'Access-Control-Request-Method': 'PUT', 'Access-Control-Request-Headers': 'content-type' } })
+  const wrong = await put('image/png', 10), sent = await put('video/mp4', mb * 1048576), again = await put('video/mp4', mb * 1048576)
+  await Promise.all([ask, wrong, sent, again].map((r) => r.body?.cancel()))
+  const mbIn = await storedMb(u.id), read = await readLink(u.id), part = await fetch(read, { headers: { Range: 'bytes=0-99' } }), bare = await fetch(read.split('?')[0].replace('/sign/', '/public/'))
+  const got = (await part.arrayBuffer()).byteLength; await bare.body?.cancel()
+  await removeFiles([u.id])
+  return { before, cors: [ask.status, ask.headers.get('access-control-allow-origin'), ask.headers.get('access-control-allow-methods'), sent.headers.get('access-control-allow-origin')], wrong: wrong.status, sent: sent.status, again: again.status, mbIn, part: [part.status, got, part.headers.get('content-type'), part.headers.get('content-range')], sansLien: bare.status, after: await storedMb(u.id), ms: Date.now() - t0 }
+}
 async function test(model: string, key: string, ASK: string) {
   const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000)
   try {
@@ -64,6 +80,7 @@ Deno.serve(async (req: Request) => {
   const ask = String(body.ask || DEFAULT_ASK)
   let r: unknown
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
+  else if (Number(body.upload) > 0) r = await upload(Math.min(60, Number(body.upload)))
   else if (body.feeds) r = await Promise.all(body.feeds.map(async (u: string) => {
     try {
       const res = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }, signal: AbortSignal.timeout(12000) }), html = await res.text(), items = parseFeed(html).sort((a, b) => b.at - a.at)
