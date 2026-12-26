@@ -19,17 +19,16 @@ import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
 import { logTopic, postI18n, REFUSED, tg } from '../_shared/publish.ts'
-import { inAnHour, patchUpload, uploadOf } from '../_shared/uploads.ts'
 import { esc } from '../_shared/ai.ts'
 import { connectBuffer, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
-import { publishEverywhere, SENT } from '../_shared/report.ts'
+import { SENT } from '../_shared/report.ts'
 import { account, connect } from '../_shared/threads.ts'
 import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
-import { askPlaces, choiceKeyboard, maxText, publishPost, readMedia } from './post.ts'
+import { askPlaces, maxText, readMedia } from './post.ts'
 import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
-import { attach, isMedia, mediaButton } from './xmedia.ts'
+import { attach, draftButton, forget, isDraft, placesKeyboard, publishDraft } from './draft.ts'
 import { checkXp } from './xp.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
@@ -38,7 +37,7 @@ import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
 // Suite de chaque commande, selon l'action gardee dans admin_pending.
-const POST_KINDS: Record<string, (token: string, text: string, media: string) => Promise<unknown>> = { post: askPlaces, postp: askProg, x: attach }
+const POST_KINDS: Record<string, (token: string, text: string, media: string) => Promise<unknown>> = { post: askPlaces, postp: askProg, nw: attach }
 
 // -- Actus et posts X a la demande (/f1 ... /x), deux modes : mon sujet ou automatique.
 interface BnMeta { cat: string; emoji: string; label: string }
@@ -594,9 +593,9 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── Media d'un post X, sous l'apercu de /x (OWNER) ──
-      if (isMedia(cb.data)) {
-        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(mediaButton(cbToken, cb.data, cb.message).catch((e) => console.error('media:', String(e))))
+      // ── Actu a publier : avec ou sans image (OWNER) ──
+      if (isDraft(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(draftButton(cbToken, cb.data, cb.message).catch((e) => console.error('actu:', String(e))))
         return new Response('ok')
       }
 
@@ -606,15 +605,15 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── /post (OWNER) : pr:<id>:<cases> (cocher) | prgo:<id>:<cases> (publier) | prno:<id> ──
+      // ── /post et actus (OWNER) : pr:<id>:<cases> (cocher) | prgo:<id>:<cases> (publier) | prno:<id> ──
       if (/^pr(go|no)?:\d+/.test(cb.data)) {
         if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
         const [action, rawId, rawMask] = cb.data.split(':'), id = Number(rawId), mask = Number(rawMask) || 0
         const keyboard = (reply_markup: any) => tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup })
-        const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés au bout de 14 jours). Relance /post.')
+        const gone = () => sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou post expiré (ils sont effacés au bout de 14 jours). Relance la commande.')
         if (action === 'pr') {
-          const { data: d } = await cbSupa.from('publish_drafts').select('photo_file_id,en').eq('id', id).is('claimed_at', null).maybeSingle()
-          if (d) await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || '', d.en || ''))
+          const { data: d } = await cbSupa.from('publish_drafts').select('*').eq('id', id).is('claimed_at', null).maybeSingle()
+          if (d) await keyboard(await placesKeyboard(d, mask))
           else await gone()
           return new Response('ok')
         }
@@ -629,14 +628,14 @@ Deno.serve(async (req) => {
           return new Response('ok')
         }
         ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
-          if (await publishPost(cbToken, d.en, d.photo_file_id || '', mask)) {
+          if (await publishDraft(cbToken, d, mask)) {
             await cbSupa.from('publish_drafts').delete().eq('id', id)
             if (mask & ~1 & 255) await keyboard({ inline_keyboard: [[SENT]] })
             return
           }
           // Rien n'est parti : les cases reviennent pour changer le choix.
           await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', id)
-          await keyboard(await choiceKeyboard(id, mask, d.photo_file_id || '', d.en || ''))
+          await keyboard(await placesKeyboard(d, mask))
         })().catch((e) => console.error('post:', String(e))))
         return new Response('ok')
       }
@@ -674,8 +673,8 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── Brouillons d'actu : publier avec / sans image, ou annuler (OWNER) ──
-      //    pd:img:<id> | pd:txt:<id> | pd:aimg / pd:atxt:<id> (tous les canaux) | pd:x:<id> (X seulement) | pd:no:<id>  (table publish_drafts)
+      // ── Annuler une actu, ou publier un résultat ou un calendrier de course dans son sujet Telegram (OWNER) ──
+      //    pd:no:<id> | pd:img:<id> | pd:txt:<id>  (table publish_drafts)
       if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
         const [, action, draftId] = cb.data.split(':')
@@ -683,18 +682,12 @@ Deno.serve(async (req) => {
         const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
         if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés au bout de 14 jours).'); return new Response('ok') }
-        let nets = false
-        const up = uploadOf(d.photo_file_id || ''), xPost = d.log_slot === 'x_post'
-        if (up && action !== 'no') await patchUpload('id=eq.' + up, inAnHour())   // puis la video est effacee de Supabase
-        if (action === 'x') {
-          nets = true
-          if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
-          await publishEverywhere(cbToken, { title: 'Post X', telegram: null, fr: d.fr, fileId: d.photo_file_id || '', only: ['X'] })
-        } else if (action === 'no') {
+        if (action === 'no') {
+          await forget(d.id)
           if (d.log_text) await logTopic(REFUSED, d.log_text)   // l'automatique ne le repropose pas
         } else {
-          const { id, fileId } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
-            photo: !action.endsWith('txt') && d.photo_file_id ? { url: d.photo_file_id } : null, photoOnly: xPost && action.endsWith('img') })
+          const { id } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
+            photo: action === 'img' && d.photo_file_id ? { url: d.photo_file_id } : null })
           if (!id) {
             await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', d.id)
             await sendMessage(cbToken, cbUser.id, '❌ Telegram a refusé la publication. Tu peux réessayer avec les mêmes boutons.')
@@ -702,20 +695,12 @@ Deno.serve(async (req) => {
           }
           if (d.pin) await pinMessage(cbToken, CHICKEN_COOP, id)
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
-          // d.html = false : textes bruts, a proteger car les reseaux lisent du HTML.
-          const safe = (s: string) => d.html === false ? esc(s) : s
-          if (action.startsWith('a') || action === 'thr') {
-            nets = true
-            const link = 'https://t.me/LeCoqFrancis/' + (d.thread_id || 1) + '/' + id
-            await publishEverywhere(cbToken, { title: xPost ? 'Post X' : 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId })
-          }
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
-        const left = (cb.message?.reply_markup?.inline_keyboard || []).map((r: any[]) => r.filter((b) => !b.callback_data)).filter((r: any[]) => r.length)
-        if (nets) left.push([SENT])   // un seul message suivra : le bilan
+        const left = (cb.message?.reply_markup?.inline_keyboard || []).map((r: any[]) => r.filter((b) => !b.callback_data && action !== 'no')).filter((r: any[]) => r.length)
         if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: left } })
         await cbSupa.from('publish_drafts').delete().eq('id', d.id)
-        if (!nets) await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Brouillon annulé.' : '✅ Publié dans The Chicken Coop.')
+        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Actu annulée.' : '✅ Publié dans The Chicken Coop.')
         return new Response('ok')
       }
 
@@ -1015,8 +1000,8 @@ Deno.serve(async (req) => {
         const wait = fresh && pend.action.startsWith('up:') ? await expected(pend.action) : undefined
         if (wait && msg.text && !isKeyboardButton(text)) { await keepText(token, wait, words); return new Response('ok') }
         if (wait && (msg.photo || msg.video || msg.animation || msg.document)) { go = true; claimed = pend.action; kind = wait.kind; body ||= wait.text }
-        if (wait?.kind === 'x') body = wait.text   // la legende ne remplace pas le texte du post
-        if (fresh && pend.action.startsWith('xm:') && !(msg.text && isKeyboardButton(text))) { go = true; claimed = pend.action; kind = 'x'; body = claimed.slice(3) }
+        if (wait?.kind === 'nw') body = wait.text   // la legende ne remplace pas le texte de l'actu
+        if (fresh && pend.action.startsWith('nw:') && !(msg.text && isKeyboardButton(text))) { go = true; claimed = pend.action; kind = 'nw'; body = claimed.slice(3) }
         if (fresh && /^postp?:/.test(pend.action)) { go = true; claimed = pend.action; kind = claimed.split(':')[0]; kept = claimed.slice(claimed.indexOf(':') + 1) }
       }
       if (go) {
@@ -1024,7 +1009,7 @@ Deno.serve(async (req) => {
         if (error) { await sendMessage(token, chatId, error); return new Response('ok') }
         if (heavy) { await askUpload(token, kind, body, heavy); return new Response('ok') }
         const media = own || kept
-        if (kind === 'x' && !media) { await sendMessage(token, chatId, '📎 J\'attends une photo, une vidéo ou un GIF pour ton post. Le texte, lui, ne change pas.'); return new Response('ok') }
+        if (kind === 'nw' && !media) { await sendMessage(token, chatId, '📎 J\'attends une photo, une vidéo ou un GIF pour ton actu. Le texte, lui, ne change pas.'); return new Response('ok') }
         if (!body && media) { await askText(token, kind, media); return new Response('ok') }
         if (!body) {
           await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':', created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
@@ -1068,7 +1053,7 @@ Deno.serve(async (req) => {
     //  BREAKING NEWS perso (OWNER) — /f1 /motogp /worldroost /frenchcoop /crypto + /x
     //  Deux boutons : « Mon sujet » (le bot le demande) ou « Automatique » (la plus
     //  grosse actu des 12 dernières heures ; pour /x, la plus grosse tendance en France).
-    //  Aperçu envoyé au owner par « breaking-news », avec les boutons pd:*.
+    //  Aperçu envoyé au owner par « breaking-news » : avec ou sans image, puis où publier (draft.ts).
     //  Le sujet peut aussi suivre la commande : « /f1 Toto Wolff en vacances… ».
     //  /trend (OWNER) — tendances X en France, ou le post à ne pas louper ; /fun — un post drôle venu de X (« trends »).
     // ══════════════════════════════════════════════════════════
@@ -1117,9 +1102,8 @@ Deno.serve(async (req) => {
         `<i>(classements et calendriers en image)</i>\n\n` +
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
-        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X, avec ou sans média : 280 caractères au plus, 480 avec X payant\n` +
-        `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt pour ton /post\n` +
-        `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
+        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X : 280 caractères au plus, 480 avec X payant\n` +
+        `<i>(automatique ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt pour ton /post\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +

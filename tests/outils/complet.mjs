@@ -8,7 +8,7 @@ export const O=6593812300,env={BOT_TOKEN:'1:T',SUPABASE_URL:'http://sb',SUPABASE
 let H;globalThis.Deno={env:{get:k=>env[k]},serve:h=>{H=h}};export let bg=[];globalThis.EdgeRuntime={waitUntil:p=>bg.push(p)};console.error=console.warn=()=>{};
 const st=globalThis.setTimeout;globalThis.setTimeout=(f,ms,...a)=>st(f,ms>14000?ms:Math.min(ms||0,3),...a)
 Object.assign(db,{uploads:[],scheduled_posts:[],post_reports:[],social:[]});export { db }
-export const etat={files:{},sendOk:true,tgKind:'video',putOk:true,copyOk:true,big:9e6}   // ce que Telegram et Supabase repondent
+export const etat={files:{},sendOk:true,tgKind:'video',putOk:true,big:9e6}   // ce que Telegram et Supabase repondent
 export let tg=[],net=[],calls=[];export let got=[];let id=6,sig=0
 const J=(o,s=200)=>Response.json(o,{status:s})
 function rest(u,m,b){const x=new URL(u),t=x.pathname.split('/').pop()
@@ -30,17 +30,17 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const m=o.method||'GET',b=typeof o.
  if(u.includes('/file/bot1:T/')){got.push(u);return etat.big?new Response(new Uint8Array(etat.big)):new Response('x',{status:404})}
  if(u.endsWith('/getFile'))return J(etat.big?{ok:true,result:{file_path:'videos/f.mp4'}}:{ok:false});
  if(u.includes('api.telegram')||u.includes('/bot1:T')){const k=u.split('/').pop(),v=b instanceof FormData?Object.fromEntries(b):b;tg.push([k,v]);const own=v[etat.tgKind];
-  if(!etat.sendOk&&/sendVideo|sendAnimation/.test(k)||!etat.copyOk&&k==='copyMessage')return J({ok:false});return J({ok:true,result:{message_id:70,chat:{id:1},...(b instanceof FormData?{[etat.tgKind]:{file_id:'NEW',mime_type:'video/mp4'}}:{})}})}
+  if(!etat.sendOk&&/sendVideo|sendAnimation/.test(k))return J({ok:false});return J({ok:true,result:{message_id:70,chat:{id:1},...(b instanceof FormData?{[etat.tgKind]:{file_id:'NEW',mime_type:'video/mp4'}}:{})}})}
  if(u.includes('googleapis'))return J({candidates:[{content:{parts:[{text:'FR\nHello Francis'}]}}]})
  net.push([m,u,b instanceof URLSearchParams?Object.fromEntries(b):b]);if(u.includes('fields=status'))return J({status:'FINISHED',status_code:'FINISHED'})
  if(u.includes('uploads.buffer'))return J({id:'A'});if(u.includes('api.buffer'))return J({data:{createPost:{post:{id:'P'}}}});return J({id:'55',permalink:'https://x/y'})}
 const E='../.build/';export const F={};for(const n of ['bot-handler','upload','threads','buffer','facebook','breaking-news']){await import(E+n+'.mjs');F[n]=H}
 const code=await (await import('../.build/social.mjs')).sign('telegram-webhook')
 export const send=async b=>{bg=[];tg=[];net=[];calls=[];await F['bot-handler'](new Request('http://x',{method:'POST',headers:{'x-telegram-bot-api-secret-token':code},body:JSON.stringify(b)}));for(let i=0;i<bg.length;i++)await bg[i]}
-export const M=1048576,msg=(o,who=O)=>send({message:{message_id:1,date:Date.now()/1000|0,chat:{id:who,type:'private'},from:{id:who,first_name:'F'},...o}}),cb=(data,who=O)=>send({callback_query:{id:'q',data,from:{id:who,first_name:'F'},message:{message_id:7,chat:{id:who,type:'private'},text:'',reply_markup:{inline_keyboard:[]}}}})
+export const M=1048576,msg=(o,who=O)=>send({message:{message_id:1,date:Date.now()/1000|0,chat:{id:who,type:'private'},from:{id:who,first_name:'F'},...o}}),cb=(data,who=O,on={})=>send({callback_query:{id:'q',data,from:{id:who,first_name:'F'},message:{message_id:7,chat:{id:who,type:'private'},text:'',reply_markup:{inline_keyboard:[]},...on}}})
 export const vid=(mb,o={})=>({video:{file_id:'BIG',mime_type:'video/mp4',file_size:mb*M,duration:34},...o}),last=()=>tg.filter(t=>t[0]==='sendMessage').at(-1)?.[1],said=()=>tg.filter(t=>t[0]==='sendMessage').map(t=>t[1].text).join(' || '),btn=()=>last()?.reply_markup?.inline_keyboard?.flat()||[]
 let ko=0;export const ok=(n,c,...x)=>{if(!c)ko++;console.log(c?'ok ':'KO ',n,...(c?[]:x.map(z=>(JSON.stringify(z)||'').slice(0,900))))},pend=()=>db.admin_pending[0]?.action,U=()=>db.uploads.at(-1)
-export const clear=()=>{for(const k of ['admin_pending','publish_drafts','uploads','scheduled_posts','post_reports','daily_news_log'])db[k]=[];etat.files={};etat.sendOk=true;etat.tgKind='video';etat.putOk=true;etat.copyOk=true;etat.big=9e6}
+export const clear=()=>{for(const k of ['admin_pending','publish_drafts','uploads','scheduled_posts','post_reports','daily_news_log'])db[k]=[];etat.files={};etat.sendOk=true;etat.tgKind='video';etat.putOk=true;etat.big=9e6}
 export const page=async(body,h={})=>{const r=await F.upload(new Request('http://x',{method:'POST',headers:h,body:JSON.stringify(body)}));return [r.status,await r.json(),r.headers.get('access-control-allow-origin')]}
 export function init(uid,age=0){const p={auth_date:String((Date.now()/1000|0)-age),query_id:'q',user:JSON.stringify({id:uid,first_name:'F'})},k=crypto.createHmac('sha256','WebAppData').update('1:T').digest(),h=crypto.createHmac('sha256',k).update(Object.keys(p).sort().map(x=>x+'='+p[x]).join('\n')).digest('hex');return new URLSearchParams({...p,hash:h}).toString()}
 export const vide=()=>{net=[];bg=[]},sansCopie=()=>{got=[]}

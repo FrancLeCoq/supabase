@@ -29,5 +29,5 @@ const F={text:'Bitcoin rises 5% after the Fed decision on Wednesday.',model:'m',
 for(const [kind,carry] of [['evening'],['morning',{found:{...F,sources:src}}],['midday',{found:{...F,sources:src}}]]){await run('daily-crypto',{kind,carry});const pub=tgs.filter(([,b])=>b.message_thread_id===1490);
  ok(kind+' : texte seul dans Crypto Coop, aucun prive, 3 reseaux',pub.length===1&&tgs.length===1&&pub[0][0]==='sendMessage'&&!dm().length&&q.length===3&&!urls.some(u=>/storage/.test(u)),tgs,E,q);if(kind==='evening')L(plain(pub[0]?.[1].text||''))}
 await run('daily-crypto',{kind:'morning',carry:{unverified:true,checks:4,found:{...F,sources:[]}}});const kb=dm().at(-1)?.[1];
-ok('a valider : apercu sans image',tgs.length===1&&drafts[0]?.photo_file_id===null&&kb?.reply_markup.inline_keyboard[0][0].text==='🌐 Publier partout'&&kb.reply_markup.inline_keyboard[0][0].callback_data==='pd:atxt:4'&&!/Pas de photo/.test(kb.text),tgs,E,drafts)
+ok('a valider : apercu sans image',tgs.length===1&&drafts[0]?.photo_file_id===null&&kb?.reply_markup.inline_keyboard.flat().map(b=>b.callback_data).join()==='nw:img:4,nw:txt:4,pd:no:4',tgs,E,drafts)
 process.stdout.write((ko?'ECHECS '+ko:'TOUT OK')+'\n');process.exit(ko?1:0)

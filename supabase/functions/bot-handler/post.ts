@@ -6,7 +6,7 @@
 //  /postprog (prog.ts) : idem, a l'heure choisie.
 // ================================================================
 import { esc, formatCall, proofread, tfetch } from '../_shared/ai.ts'
-import { db, dmOwner, type Lang, logPost, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
+import { db, dmOwner, type Lang, logPost, logTopic, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
 import { publishEverywhere } from '../_shared/report.ts'
 import { fitsX, GIF_MAX, shrinkGif } from '../_shared/gif.ts'
 import { gifOf, hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
@@ -122,7 +122,8 @@ export async function sendClip(token: string, file: Blob, gif: boolean, caption:
 
 const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']
 // home : langue du texte du owner. L'autre langue ne sert qu'a Telegram (vide = pas de bouton).
-export interface Ready { home: Lang; en: string; fr: string }
+// net : texte des reseaux, si ce n'est pas celui de home ; log : journal d'une actu, a la place de celui des posts.
+export interface Ready { home: Lang; en: string; fr: string; net?: string; log?: { slot: string; text: string } }
 // Verifie le texte, et le traduit si Telegram est choisi. Textes rendus en HTML.
 export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
   const no = (error: string) => ({ home: 'fr' as Lang, en: '', fr: '', error })
@@ -141,10 +142,11 @@ export async function send(token: string, r: Ready, media: string, mask: number,
   if (to.includes('Telegram')) {
     const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home: t.home && r[t.home] ? t.home : r.home, photo: media ? { url: media } : null, photoOnly: !!media, en: r.en, fr: r.fr })
     if (!sent.id) return 'Telegram a refusé la publication.'
-    telegram = { name: t.name, link: t.link + sent.id }; fileId = sent.fileId
+    telegram = { name: t.name, link: t.link + sent.id }; fileId = sent.fileId || media
   }
-  if (r.en || r.fr) await logPost(r.en || r.fr, mask)   // les actus automatiques ne reprendront pas ce sujet
-  await publishEverywhere(token, { title, telegram, fr: r[r.home], fileId, only: to })
+  // Les actus automatiques ne reprendront pas ce sujet.
+  if (r.log) { if (r.log.slot && r.log.text) await logTopic(r.log.slot, r.log.text) } else if (r.en || r.fr) await logPost(r.en || r.fr, mask)
+  await publishEverywhere(token, { title, telegram, fr: r.net || r[r.home], fileId, only: to })
   return ''
 }
 export async function publishPost(token: string, text: string, media: string, mask: number): Promise<boolean> {
@@ -163,10 +165,10 @@ async function networks(media: string): Promise<string[]> {
   const [threads, buffer, facebook, ig] = await Promise.all([loadAccount('threads'), loadAccount('buffer'), loadAccount('facebook'), hasInstagram()])
   return [...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(ig && media ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : []), ...(buffer?.yt && isClip(media) ? ['YouTube'] : [])]
 }
-// pub : /post ; date : /postprog, la date vient ensuite ; edit : post deja programme.
-export type Mode = 'pub' | 'date' | 'edit'
+// pub : /post ; news : actu (draft.ts) ; date : /postprog, la date vient ensuite ; edit : post deja programme.
+export type Mode = 'pub' | 'news' | 'date' | 'edit'
 export async function choiceKeyboard(id: number, mask: number, media: string, text: string, mode: Mode = 'pub'): Promise<any> {
-  const out = tight(text, media).map((l) => l.name), list = (await networks(media)).filter((n) => !out.includes(n)), p = mode === 'pub' ? 'pr' : 'pp', bit = (n: string) => 1 << PLACES.indexOf(n)
+  const out = tight(text, media).map((l) => l.name), list = (await networks(media)).filter((n) => !out.includes(n)), p = mode === 'pub' || mode === 'news' ? 'pr' : 'pp', bit = (n: string) => 1 << PLACES.indexOf(n)
   const btn = (text: string, next: number) => ({ text, callback_data: p + ':' + id + ':' + next })
   const pairs = (b: any[]) => b.flatMap((_, i) => i % 2 ? [] : [b.slice(i, i + 2)])
   // GIF : TikTok et YouTube restent a cocher a la main (Telegram classe aussi en GIF une video sans son).
@@ -179,8 +181,9 @@ export async function choiceKeyboard(id: number, mask: number, media: string, te
     ...(out.includes('Telegram') ? [] : [[{ text: '✈️ TELEGRAM : un sujet au choix 👇', callback_data: 'noop' }],
       ...pairs(TOPICS.map((t, i) => { const on = !!(mask & 1) && topicOf(mask) === i; return btn((on ? '✅ ' : '') + t.name, on ? none : none | 1 | i << 8) }))]),
   ]
-  if (mask) rows.push([{ text: { pub: '🚀 Publier : ', date: '🗓 Choisir la date : ', edit: '💾 Enregistrer : ' }[mode] + go, callback_data: p + 'go:' + id + ':' + mask }])
-  rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
+  if (mask) rows.push([{ text: { pub: '🚀 Publier : ', news: '🚀 Publier : ', date: '🗓 Choisir la date : ', edit: '💾 Enregistrer : ' }[mode] + go, callback_data: p + 'go:' + id + ':' + mask }])
+  if (mode === 'news') rows.push([{ text: '↩️ Avec ou sans image', callback_data: 'nw:back:' + id }, { text: '❌ Annuler', callback_data: 'pd:no:' + id }])
+  else rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }
 export const WHERE = (media: string, text: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + tight(text, media).map((l, i) => (i ? '\n' : '\n\n📏 Texte de ' + text.length + ' caractères, trop long pour :\n') + '• ' + l.name + ' (' + l.max + ' au maximum' + (l.name === 'Telegram' ? ' avec une image ou une vidéo' : '') + ')').join('') + (!media ? '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.' : isGif(media) ? '\n\n🎞️ C\'est un GIF : « Tout sélectionner » laisse TikTok et YouTube de côté. Instagram le refuse s\'il dure moins de 3 secondes.' + (gifOf(media) ? ' X recevra le vrai GIF, les autres une vidéo sans son.' : '') : '')

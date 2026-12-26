@@ -10,8 +10,8 @@ import { tfetch } from './ai.ts'
 import { db, tg } from './publish.ts'
 
 export const UP_MAX = 50   // Mo, limite de Supabase gratuit
-// kind x : media d'un post X (/x), text = "<brouillon>:<message de l'apercu>" (xmedia.ts).
-export interface Upload { id: number; kind: 'post' | 'postp' | 'x'; text: string; media: string; gif: boolean; done: boolean; link: string }
+// kind nw : media d'une actu, text = numero du brouillon (draft.ts).
+export interface Upload { id: number; kind: 'post' | 'postp' | 'nw'; text: string; media: string; gif: boolean; done: boolean; link: string }
 
 const BUCKET = 'uploads', file = (id: number) => id + '.mp4'
 async function storage(path: string, method: string, body?: unknown, extra: Record<string, string> = {}, ms = 20000): Promise<Response | null> {
