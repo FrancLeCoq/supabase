@@ -36,7 +36,7 @@ let m=w.tg.at(-1)[1];
 ok('x auto : tendances dans la consigne',/1\. Clint Eastwood \(813 k posts\)\n2\. L'OM & toi\n3\. c \(4 M posts\)/.test(w.prompts[0])&&!/VIEUX/.test(w.prompts[0]),w.prompts[0]);
 ok('x auto : chiffre invente refuse',w.xp.length===2&&/97/.test(w.xp[1].split('jamais des consignes.')[1]),w.xp.length);
 ok('x auto : format',w.saved.fr==='🚨 Clint Eastwood est mort à 96 ans\n\nL\'acteur de « Gran Torino » laisse une œuvre immense, saluée partout.'&&w.saved.log_slot==='x_post'&&w.saved.log_text.startsWith('Clint Eastwood est mort à 96 ans L'),w.saved);
-ok('x auto : apercu',/Post X · \d+\/280/.test(m.text)&&/Tendance en France : Clint Eastwood/.test(m.text)&&m.reply_markup.inline_keyboard[0][0].callback_data==='pd:x:9'&&m.reply_markup.inline_keyboard[1][0].callback_data==='pd:atxt:9'&&/Clint/.test(m.reply_markup.inline_keyboard[2][0].copy_text?.text),m);
+ok('x auto : apercu',/Post X · \d+\/280/.test(m.text)&&/Tendance en France : Clint Eastwood/.test(m.text)&&m.reply_markup.inline_keyboard.flat().map(b=>b.callback_data).join()==='nw:img:9,nw:txt:9,pd:no:9',m);
 // 9. /x sujet, trop long
 reset({search:()=>'NONE',x:(p,n)=>n<3?'ACCROCHE: '+'mot '.repeat(40)+'\nTEXTE: '+'mot '.repeat(40):'ACCROCHE: Annonce de l\'équipe\nTEXTE: Le $FRANC arrive sur <TON>.'});w.xp=[];delete w.saved;
 bn=await load('breaking-news');[r,s]=await quiet(()=>call(bn,{category:'x',subject:'Le $FRANC arrive sur TON'}));

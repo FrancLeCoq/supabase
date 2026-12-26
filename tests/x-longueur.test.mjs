@@ -7,7 +7,7 @@ for(paid of [true,false]){let n=0;reset({search:()=>'Une nouvelle importante est
 [r,s]=await quiet(()=>call(bn,{category:'x',subject:'Grande nouvelle'}));
 if(paid)ok('/x payant : 379 caracteres gardes, un seul essai',n===1&&/\/480 caractères/.test(JSON.stringify(w.tg))&&/entre 265 et 445/.test(w.xp[0])&&/deux à quatre phrases/.test(w.xp[0])&&w.saved?.fr.length>300,[n,w.tg,w.xp?.[0],s]);
 else ok('/x gratuit : trop long, nouvel essai',n>1&&/entre 195 et 245/.test(w.xp[0])&&/une ou deux phrases/.test(w.xp[0])&&!/\/480/.test(JSON.stringify(w.tg)),[n,w.xp?.[0],s])}
-// Boutons de l'apercu : un seul « Publier sur X », et « Ajout média » a cote de « Copier ».
-const kb=w.tg.findLast(t=>t[0]==='sendMessage')[1].reply_markup.inline_keyboard,id=9;
-ok('apercu : boutons',kb.flat().map(b=>b.text).filter(t=>t!=='📋 Copier').join()==='🚀 Publier sur X seulement,🌐 Publier partout,🖼️ Ajout média,❌ Annuler'&&kb.flat().every(b=>!b.url)&&kb.flat().some(b=>b.callback_data==='xm:ask:'+id)&&kb.flat().some(b=>b.callback_data==='pd:atxt:'+id),kb)
+// Boutons de l'apercu : ni « Copier » ni « Publier sur X ».
+const kb=w.tg.findLast(t=>t[0]==='sendMessage')[1].reply_markup.inline_keyboard;
+ok('apercu : boutons',kb.flat().map(b=>b.text).join()==='🖼️ Publier avec image,📝 Publier sans image,❌ Annuler',kb)
 fin()

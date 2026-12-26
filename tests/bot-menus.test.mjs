@@ -15,11 +15,9 @@ await send(msg('/fun'));ok('/fun : une recherche, a la demande',fn.length===1&&f
 await send(msg('/fun',42));ok('/fun par un autre : rien',!fn.length,fn);
 await send(cb('tr:fun',O,'😂 Le post fun',[[{text:'👀 Voir',url:'https://x.com/1'},{text:'🔁',callback_data:'tr:fun'}]]));ok('une autre idee',fn[0]?.[1].kind==='fun'&&last('editMessageReplyMarkup').reply_markup.inline_keyboard.flat().length===1,[fn,tg]);
 const dr=()=>{db.publish_drafts=[{id:9,en:'EN',fr:'🚨 A\n\nB',thread_id:0,home:'en',html:true,photo_file_id:null,log_slot:'x_post',log_text:'A',claimed_at:null}]};
-dr();await send(cb('pd:x:9'));let q=rest.filter(r=>r[1]==='rpc/queue_social'||/queue|social_queue/.test(r[1]));ok('X seulement : pas de Telegram, un seul reseau',!last('sendMessage')&&rest.some(r=>r[1]==='post_reports'&&r[2].nets.join()==='X'&&r[2].telegram===null&&r[2].title==='Post X')&&rest.some(r=>r[1]==='daily_news_log'&&r[2].slot==='x_post')&&!db.publish_drafts.length,[rest,tg]);
-dr();await send(cb('pd:atxt:9'));ok('partout : Telegram + 3 reseaux',rest.some(r=>r[1]==='post_reports'&&r[2].nets.join()==='Threads,X,Facebook'&&r[2].telegram)&&last('sendMessage')?.text==='EN',[rest,tg]);
 dr();await send(cb('pd:no:9'));ok('annuler : refus memorise',rest.some(r=>r[1]==='daily_news_log'&&r[2].slot==='refused'&&r[2].summary==='A')&&/annulé/.test(last('sendMessage').text),[rest,tg]);
-await send(cb('pd:x:9'));ok('deja traite',/au bout de 14 jours/.test(last('sendMessage').text),tg);
+await send(cb('pd:no:9'));ok('deja traite',/au bout de 14 jours/.test(last('sendMessage').text),tg);
 await send(msg('/commandes'));ok('/commandes < 4096',last('sendMessage').text.length<4096&&/\/trend/.test(last('sendMessage').text),last('sendMessage')?.text.length);console.log('  longueur',last('sendMessage').text.length);
-ok('/commandes : /fun, /x avec media',/\/fun — /.test(last('sendMessage').text)&&/\/x — Post X, avec ou sans média/.test(last('sendMessage').text),0);
+ok('/commandes : /fun, actus avec ou sans image',/\/fun — /.test(last('sendMessage').text)&&/avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram/.test(last('sendMessage').text),0);
 await send(msg('/horaires'));ok('/horaires',!/post fun/i.test(last('sendMessage').text)&&/Chaque nuit, entre 3h et 4h30/.test(last('sendMessage').text)&&last('sendMessage').text.length<4096,tg);
 fin()

@@ -1,5 +1,5 @@
 // ================================================================
-//  heavy.ts — /post, /postprog et media de /x : video de plus de 20 Mo, ou GIF que Telegram n'anime pas.
+//  heavy.ts — /post, /postprog et actus (draft.ts) : video de plus de 20 Mo, ou GIF que Telegram n'anime pas.
 //  Le bot propose une page d'envoi (GitHub Pages, depot FrancRun) qui depose le fichier dans
 //  Supabase et convertit les GIF ; « C'est charge » reprend ensuite le dialogue habituel.
 // ================================================================
@@ -36,24 +36,26 @@ export async function askUpload(token: string, kind: string, text: string, h: He
 // Envoi attendu, d'apres admin_pending ("up:7").
 export const expected = async (action: string): Promise<Upload | undefined> => { const u = await getUpload(Number(action.slice(3))); return u && !u.done ? u : undefined }
 export async function keepText(token: string, u: Upload, text: string): Promise<void> {
-  const long = u.kind === 'x' ? '' : await tooLong(text)
+  const long = u.kind === 'nw' ? '' : await tooLong(text)
   if (long) { await dmOwner(token, '❌ ' + long); return }
-  if (u.kind !== 'x' && !await patchUpload('id=eq.' + u.id + '&done=is.false', { text })) { await dmOwner(token, '❌ Texte non enregistré, réessaie.'); return }
+  if (u.kind !== 'nw' && !await patchUpload('id=eq.' + u.id + '&done=is.false', { text })) { await dmOwner(token, '❌ Texte non enregistré, réessaie.'); return }
   await pend('up:' + u.id)
-  await say(token, (u.kind === 'x' ? '📝 Le texte de ton post ne change pas.' : '📝 Texte gardé.') + ' Il ne manque que ' + what(u) + '.', buttons(u))
+  await say(token, (u.kind === 'nw' ? '📝 Le texte de l\'actu ne change pas.' : '📝 Texte gardé.') + ' Il ne manque que ' + what(u) + '.', buttons(u))
 }
 
 export const isUp = (data: string) => /^up:(ok|no):\d+$/.test(data)
 export async function upButton(token: string, data: string, message: any, next: Next): Promise<void> {
   const [, action, rawId] = data.split(':'), id = Number(rawId)
   const keyboard = (inline_keyboard: any[][]) => tg(token, 'editMessageReplyMarkup', { chat_id: OWNER_ID, message_id: message.message_id, reply_markup: { inline_keyboard } })
-  const gone = async () => { await keyboard([]); await dmOwner(token, '⚠️ Cet envoi est déjà traité ou a expiré. Relance /post, /postprog ou /x.') }
+  const gone = async () => { await keyboard([]); await dmOwner(token, '⚠️ Cet envoi est déjà traité ou a expiré. Relance la commande.') }
   const u = await getUpload(id)
   if (!u || u.done) { await gone(); return }
   if (action === 'no') {
     await patchUpload('id=eq.' + id, { done: true, keep_until: new Date().toISOString() })
     await db('admin_pending?action=eq.up:' + id, { method: 'DELETE' })
-    await keyboard([]); await dmOwner(token, u.kind === 'x' ? '👍 Rien d\'ajouté. Ton post t\'attend dans l\'aperçu.' : '❌ Post annulé.')
+    await keyboard([])
+    if (u.kind === 'nw') await next.nw(token, u.text, '')
+    else await dmOwner(token, '❌ Post annulé.')
     return
   }
   const mb = await storedMb(id)

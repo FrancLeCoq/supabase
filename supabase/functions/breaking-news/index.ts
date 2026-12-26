@@ -6,10 +6,9 @@
 //                 grosse tendance en France, du jour et jamais deja publiee (_shared/news.ts).
 //
 //  Recherche (Gemma, repli Gemini 2.5 Flash-Lite) -> redaction EN + FR ->
-//  photo de l'article -> apercu envoye au owner, qui publie avec image,
-//  sans image sur tous les canaux (Telegram, Threads, X, Facebook), ou annule (boutons pd:* geres par bot-handler).
+//  photo de l'article -> apercu envoye au owner, qui choisit l'image puis ou publier (bot-handler/draft.ts).
 //  Rien trouve en ligne -> le sujet est presente comme une rumeur.
-//  { image: <brouillon>, message } : cherche une image pour un post X (bouton « Ajout média »).
+//  { image: <brouillon> } : cherche une image pour une actu deja redigee, et la propose au owner.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
@@ -17,7 +16,7 @@ import { digits, esc, formatCall, isNone, proofread, stripTags, writeNews } from
 import { checkSources, type Picture } from '../_shared/article-image.ts'
 import { xAccount, xMax, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { db, dmOwner, type Draft, noCredit, OWNER_ID, sendDraft, sendPhoto, setMedia, withCredit } from '../_shared/publish.ts'
+import { db, dmOwner, type Draft, noCredit, OWNER_ID, sendDraft, sendPhoto, withCredit } from '../_shared/publish.ts'
 import { type Beat, pressPages, RACING_BRIEF } from '../_shared/press.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
 import { franceTrends, short } from '../_shared/trends.ts'
@@ -100,7 +99,7 @@ async function xDraft(subject: string, facts: string, en: string, sources: Draft
   const max = (await xAccount())?.paid ? 480 : 280, fr = await writeX(subject, facts, max)
   if (!fr) return null
   const other = en || esc((await formatCall(['Translate this French social media post into natural English. Keep the emoji, $tickers, figures, names and the empty line. No markdown, no comment.', 'Output ONLY the English text.', '', fr].join(NL), 0.3)).trim())
-  return { en: other, fr: esc(fr), threadId: 0, photo: null, logSlot: X_SLOT, logText: fr.slice(3).replace(/\s+/g, ' '), sources, everywhere: true, xPost: true,
+  return { en: other, fr: esc(fr), threadId: 0, photo: null, logSlot: X_SLOT, logText: fr.slice(3).replace(/\s+/g, ' '), sources, xPost: true,
     label: '📤 Post X · ' + xSize(fr) + '/' + max + ' caractères', note: trend }
 }
 
@@ -128,14 +127,14 @@ async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolea
       : '- Nothing is confirmed online: HEAD must clearly say it is an unconfirmed rumour. Cite the source if the editor gives one. Add nothing else.'])
   if (!news) return { draft: null, error: vague, trace: found.trace, job }
   const [picture, note] = await Promise.all([confirmed ? checkSources(found, news).then((c) => c.picture) : null, alert(news.item.head + NL + news.item.summary, cat.family)])
-  return { error: '', trace: found.trace, job, draft: { en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head + ' ' + news.item.summary, label: cat.label, note: [note, doubt(news.errors)].filter(Boolean).join(NL), everywhere: true } }
+  return { error: '', trace: found.trace, job, draft: { en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), threadId: cat.threadId, home: cat.home, photo: picture, logSlot: cat.logSlot, logText: news.item.head + ' ' + news.item.summary, label: cat.label, note: [note, doubt(news.errors)].filter(Boolean).join(NL), sources: found.sources } }
 }
 async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<Made> {
   const cat = CAT[category]
   const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), single: !cat, maxAge: !cat ? 0 : cat.family === 'racing' ? 3 : 1, prompt: cat ? autoPrompt(cat.best) : await trendPrompt(), press: cat && { beat: cat.beat, brief: cat.family === 'racing' ? RACING_BRIEF : 'the BIGGEST ' + cat.best + ' right now, the one the major outlets are leading with.' } })
   if (!s.ok) return { draft: null, trace: s.trace, next: s.next && s.next.carry.retry <= 6 ? s.next : undefined, error: 'Rien de neuf et d\'important à publier pour l\'instant : ce qui sort a déjà été traité. Réessaie plus tard, ou donne-moi un sujet.' }
   const note = [s.wide ? 'Les plus gros titres étaient déjà publiés ou trop anciens : voici une autre actu du moment.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : '', doubt(s.doubt)].filter(Boolean).join(NL)
-  if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, everywhere: true } }
+  if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, sources: s.sources } }
   const trend = (s.facts.match(/TREND\W{0,6}([^\n]+)/i)?.[1] || '').replace(/[*"»]+/g, '').trim()
   const draft = await xDraft(s.item.head, s.facts + NL + stripTags(s.en), s.en, s.sources, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))
   return { draft, error: 'Impossible de rédiger ce post cette fois. Réessaie.', trace: s.trace, job: s.job }
@@ -154,9 +153,9 @@ async function run(token: string, ask: Ask, carry: Carry): Promise<void> {
   else await dmOwner(token, '🚨 ' + error)
 }
 
-// -- Image pour un post X --------------------------------------
-// Les articles deja trouves pour ce post et ceux des flux de presse, sinon une photo libre de droits. Aucune recherche Google en plus.
-// used : images deja proposees pour ce post, gardees avec ses sources.
+// -- Image pour une actu deja redigee --------------------------
+// Les articles deja trouves et ceux des flux de presse, sinon une photo libre de droits. Aucune recherche Google en plus.
+// used : images deja proposees pour cette actu, gardees avec ses sources.
 async function pickImage(id: number): Promise<{ picture: Picture | null; sources: any; trace: string[] } | null> {
   const res = await db('publish_drafts?id=eq.' + id + '&claimed_at=is.null&select=en,fr,sources'), d = res ? (await res.json())[0] : null
   if (!d) return null
@@ -168,14 +167,15 @@ async function pickImage(id: number): Promise<{ picture: Picture | null; sources
   const picture = c.picture || (c.outdated ? await themePhoto(head + NL + summary, trace, only) : null)
   return { picture, trace, sources: picture ? [...list, { used: picture.url }] : list }
 }
-async function addImage(token: string, id: number, message: number): Promise<void> {
+async function addImage(token: string, id: number): Promise<void> {
   const found = await pickImage(id)
-  if (!found) return   // publie ou annule entre-temps
-  console.log('image[x ' + id + ']', found.trace.join(' / '))
-  const { picture } = found, sent = picture ? await sendPhoto(token, OWNER_ID, picture, withCredit('🔍 Image proposée pour ton post', picture.credit), { parse_mode: 'HTML' }) : null
-  if (!sent?.fileId) { await dmOwner(token, '😕 Je n\'ai pas trouvé d\'image convaincante pour ce post. Tu peux ajouter la tienne avec « Ajout média », ou le publier tel quel.'); return }
+  if (!found) return   // publiee ou annulee entre-temps
+  console.log('image[' + id + ']', found.trace.join(' / '))
+  const { picture } = found, btn = (text: string, next: string) => [{ text, callback_data: 'nw:' + next + ':' + id }]
+  const sent = picture ? await sendPhoto(token, OWNER_ID, picture, withCredit('🔍 Image proposée. Elle te va ? Sinon, envoie-moi la tienne.', picture.credit), { parse_mode: 'HTML', reply_markup: { inline_keyboard: [btn('✅ Prendre cette image', 'keep'), btn('🔍 Cherche une autre image', 'find'), btn('↩️ Retour', 'back')] } }) : null
+  if (!sent?.fileId) { await dmOwner(token, '😕 Je n\'ai pas trouvé d\'image convaincante. Envoie-moi la tienne, ou publie sans image.', [btn('📝 Publier sans image', 'txt'), btn('↩️ Retour', 'back')]); return }
+  Object.assign(found.sources.at(-1), { photo: sent.fileId, credit: picture?.credit || '' })
   await db('publish_drafts?id=eq.' + id, { method: 'PATCH', body: JSON.stringify({ sources: found.sources }) })
-  await setMedia(token, id, message, sent.fileId, picture?.credit)
 }
 
 Deno.serve(async (req: Request) => {
@@ -188,7 +188,7 @@ Deno.serve(async (req: Request) => {
   const image = Number(body?.image) || 0
   if (image) {
     if (body.dryRun === true) { const f = await pickImage(image); return Response.json(f && { trace: f.trace, url: f.picture?.url, credit: f.picture?.credit, sources: f.sources }) }
-    ;(globalThis as any).EdgeRuntime?.waitUntil?.(addImage(token, image, Number(body.message) || 0).catch(async (e) => { console.error('image exception', String(e)); await dmOwner(token, '😕 La recherche d\'image n\'a pas abouti, réessaie.') }))
+    ;(globalThis as any).EdgeRuntime?.waitUntil?.(addImage(token, image).catch(async (e) => { console.error('image exception', String(e)); await dmOwner(token, '😕 La recherche d\'image n\'a pas abouti, réessaie.') }))
     return new Response('accepted', { status: 202 })
   }
   const ask: Ask = { category: String(body?.category || '').toLowerCase(), subject: String(body?.subject || '').trim(), auto: body?.auto === true }
