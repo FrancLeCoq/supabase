@@ -1,5 +1,5 @@
 // ================================================================
-//  heavy.ts — /post et /postprog : video de plus de 20 Mo, ou GIF que Telegram n'anime pas.
+//  heavy.ts — /post, /postprog et media de /x : video de plus de 20 Mo, ou GIF que Telegram n'anime pas.
 //  Le bot propose une page d'envoi (GitHub Pages, depot FrancRun) qui depose le fichier dans
 //  Supabase et convertit les GIF ; « C'est charge » reprend ensuite le dialogue habituel.
 // ================================================================
@@ -11,7 +11,7 @@ import { type Heavy, sendClip, tooLong } from './post.ts'
 const PAGE = 'https://franclecoq.github.io/FrancRun/envoi.html'
 export type Next = Record<string, (token: string, text: string, media: string) => Promise<unknown>>
 
-const pend = (action: string) => db('admin_pending?on_conflict=owner_id', { method: 'POST', body: JSON.stringify({ owner_id: String(OWNER_ID), action, created_at: new Date().toISOString() }) }, 'resolution=merge-duplicates,return=minimal')
+export const pend = (action: string) => db('admin_pending?on_conflict=owner_id', { method: 'POST', body: JSON.stringify({ owner_id: String(OWNER_ID), action, created_at: new Date().toISOString() }) }, 'resolution=merge-duplicates,return=minimal')
 const say = (token: string, text: string, inline_keyboard?: any[][]) => tg(token, 'sendMessage', { chat_id: OWNER_ID, text, parse_mode: 'HTML', ...(inline_keyboard ? { reply_markup: { inline_keyboard } } : {}) })
 const what = (u: { gif: boolean }) => u.gif ? 'le GIF' : 'la vidéo'
 const buttons = (u: Upload, seconds = 0) => [
@@ -36,24 +36,24 @@ export async function askUpload(token: string, kind: string, text: string, h: He
 // Envoi attendu, d'apres admin_pending ("up:7").
 export const expected = async (action: string): Promise<Upload | undefined> => { const u = await getUpload(Number(action.slice(3))); return u && !u.done ? u : undefined }
 export async function keepText(token: string, u: Upload, text: string): Promise<void> {
-  const long = await tooLong(text)
+  const long = u.kind === 'x' ? '' : await tooLong(text)
   if (long) { await dmOwner(token, '❌ ' + long); return }
-  if (!await patchUpload('id=eq.' + u.id + '&done=is.false', { text })) { await dmOwner(token, '❌ Texte non enregistré, réessaie.'); return }
+  if (u.kind !== 'x' && !await patchUpload('id=eq.' + u.id + '&done=is.false', { text })) { await dmOwner(token, '❌ Texte non enregistré, réessaie.'); return }
   await pend('up:' + u.id)
-  await say(token, '📝 Texte gardé. Il ne manque que ' + what(u) + '.', buttons(u))
+  await say(token, (u.kind === 'x' ? '📝 Le texte de ton post ne change pas.' : '📝 Texte gardé.') + ' Il ne manque que ' + what(u) + '.', buttons(u))
 }
 
 export const isUp = (data: string) => /^up:(ok|no):\d+$/.test(data)
 export async function upButton(token: string, data: string, message: any, next: Next): Promise<void> {
   const [, action, rawId] = data.split(':'), id = Number(rawId)
   const keyboard = (inline_keyboard: any[][]) => tg(token, 'editMessageReplyMarkup', { chat_id: OWNER_ID, message_id: message.message_id, reply_markup: { inline_keyboard } })
-  const gone = async () => { await keyboard([]); await dmOwner(token, '⚠️ Cet envoi est déjà traité ou a expiré. Relance /post ou /postprog.') }
+  const gone = async () => { await keyboard([]); await dmOwner(token, '⚠️ Cet envoi est déjà traité ou a expiré. Relance /post, /postprog ou /x.') }
   const u = await getUpload(id)
   if (!u || u.done) { await gone(); return }
   if (action === 'no') {
     await patchUpload('id=eq.' + id, { done: true, keep_until: new Date().toISOString() })
     await db('admin_pending?action=eq.up:' + id, { method: 'DELETE' })
-    await keyboard([]); await dmOwner(token, '❌ Post annulé.')
+    await keyboard([]); await dmOwner(token, u.kind === 'x' ? '👍 Rien d\'ajouté. Ton post t\'attend dans l\'aperçu.' : '❌ Post annulé.')
     return
   }
   const mb = await storedMb(id)

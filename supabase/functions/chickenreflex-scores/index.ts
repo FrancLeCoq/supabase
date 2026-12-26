@@ -35,7 +35,7 @@ const CORS = {
 }
 
 /* ── HMAC helpers (Web Crypto) ─────────────────────────────── */
-async function hmac(key: Uint8Array, msg: string): Promise<Uint8Array> {
+async function hmac(key: Uint8Array<ArrayBuffer>, msg: string): Promise<Uint8Array<ArrayBuffer>> {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)))
 }

@@ -13,6 +13,8 @@
 import { esc, formatCall, isNone, stripTags, tfetch, visionCall } from './ai.ts'
 
 export interface Picture { url: string; bytes: Uint8Array; mime: string; page: string; credit?: string }
+// skip : images deja proposees ; free : seulement celles sans auteur a citer.
+export interface Only { skip?: string[]; free?: boolean }
 export interface Shot { bytes: Uint8Array; mime: string; note: string }
 
 const NL = String.fromCharCode(10)
@@ -90,7 +92,7 @@ async function fetchImage(url: string, trace: string[]): Promise<{ bytes: Uint8A
   } catch { return null }
 }
 
-export async function themePhoto(story: string, trace: string[]): Promise<Picture | null> {
+export async function themePhoto(story: string, trace: string[], only: Only = {}): Promise<Picture | null> {
   const answer = await formatCall([
     'Find pictures to illustrate this news story:', '---', story, '---',
     'List 3 to 5 titles of EXISTING English Wikipedia articles whose photos would suit it, one per line, from the most specific to the most general.',
@@ -131,7 +133,7 @@ export async function themePhoto(story: string, trace: string[]): Promise<Pictur
   ].join(NL), 0) : ''
   const banned = new Set(isNone(named) ? [] : (named.match(/\d+/g) || []).map(Number))
   if (banned.size) trace.push('theme: ecartes ' + [...banned].map((n) => list[n - 1]?.file).join(' | '))
-  const kept = list.filter((_, i) => !banned.has(i + 1))
+  const kept = list.filter((im, i) => !banned.has(i + 1) && !only.skip?.includes(im.url) && !(only.free && im.credit))
 
   const loaded = await Promise.all(kept.slice(0, 12).map(async (im) => ({ im, img: await fetchImage(im.small, trace) || (im.url !== im.small ? await fetchImage(im.url, trace) : null) })))
   const usable = loaded.filter((x) => x.img)

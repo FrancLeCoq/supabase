@@ -19,6 +19,7 @@ import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
 import { logTopic, postI18n, REFUSED, tg } from '../_shared/publish.ts'
+import { inAnHour, patchUpload, uploadOf } from '../_shared/uploads.ts'
 import { esc } from '../_shared/ai.ts'
 import { connectBuffer, xAccount } from '../_shared/buffer.ts'
 import { connectPage, facebookPage } from '../_shared/facebook.ts'
@@ -28,6 +29,7 @@ import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, choiceKeyboard, maxText, publishPost, readMedia } from './post.ts'
 import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
+import { attach, isMedia, mediaButton } from './xmedia.ts'
 import { checkXp } from './xp.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
@@ -36,7 +38,7 @@ import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
 // Suite de chaque commande, selon l'action gardee dans admin_pending.
-const POST_KINDS: Record<string, (token: string, text: string, media: string) => Promise<unknown>> = { post: askPlaces, postp: askProg }
+const POST_KINDS: Record<string, (token: string, text: string, media: string) => Promise<unknown>> = { post: askPlaces, postp: askProg, x: attach }
 
 // -- Actus et posts X a la demande (/f1 ... /x), deux modes : mon sujet ou automatique.
 interface BnMeta { cat: string; emoji: string; label: string }
@@ -592,6 +594,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── Media d'un post X, sous l'apercu de /x (OWNER) ──
+      if (isMedia(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(mediaButton(cbToken, cb.data, cb.message).catch((e) => console.error('media:', String(e))))
+        return new Response('ok')
+      }
+
       // ── /postprog, /postlist (OWNER) ──
       if (isProg(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(progButton(cbToken, cb.data, cb.message).catch((e) => console.error('postprog:', String(e))))
@@ -633,7 +641,7 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── /f1 /motogp /worldroost /frenchcoop /crypto /x : bn:man:<cat> (mon sujet) | bn:auto:<cat> (automatique) ; /trend : tr:rank | tr:post | tr:fun (OWNER) ──
+      // ── /f1 /motogp /worldroost /frenchcoop /crypto /x : bn:man:<cat> (mon sujet) | bn:auto:<cat> (automatique) ; /trend : tr:rank | tr:post ; /fun : tr:fun (« Une autre idée ») (OWNER) ──
       if (/^(bn:(man|auto)|tr):/.test(cb.data)) {
         if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
         const [group, mode, name] = cb.data.split(':'), meta = Object.values(BN_META).find((m) => m.cat === name)
@@ -676,15 +684,17 @@ Deno.serve(async (req) => {
           .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
         if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés au bout de 14 jours).'); return new Response('ok') }
         let nets = false
+        const up = uploadOf(d.photo_file_id || ''), xPost = d.log_slot === 'x_post'
+        if (up && action !== 'no') await patchUpload('id=eq.' + up, inAnHour())   // puis la video est effacee de Supabase
         if (action === 'x') {
           nets = true
           if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
-          await publishEverywhere(cbToken, { title: 'Post X', telegram: null, fr: d.fr, fileId: '', only: ['X'] })
+          await publishEverywhere(cbToken, { title: 'Post X', telegram: null, fr: d.fr, fileId: d.photo_file_id || '', only: ['X'] })
         } else if (action === 'no') {
           if (d.log_text) await logTopic(REFUSED, d.log_text)   // l'automatique ne le repropose pas
         } else {
           const { id, fileId } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
-            photo: !action.endsWith('txt') && d.photo_file_id ? { url: d.photo_file_id } : null })
+            photo: !action.endsWith('txt') && d.photo_file_id ? { url: d.photo_file_id } : null, photoOnly: xPost && action.endsWith('img') })
           if (!id) {
             await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', d.id)
             await sendMessage(cbToken, cbUser.id, '❌ Telegram a refusé la publication. Tu peux réessayer avec les mêmes boutons.')
@@ -697,11 +707,11 @@ Deno.serve(async (req) => {
           if (action.startsWith('a') || action === 'thr') {
             nets = true
             const link = 'https://t.me/LeCoqFrancis/' + (d.thread_id || 1) + '/' + id
-            await publishEverywhere(cbToken, { title: d.log_slot === 'x_post' ? 'Post X' : 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId })
+            await publishEverywhere(cbToken, { title: xPost ? 'Post X' : 'Breaking news', telegram: { name: 'The Chicken Coop', link }, fr: safe(d.fr), fileId })
           }
         }
         // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
-        const left = (cb.message?.reply_markup?.inline_keyboard || []).filter((r: any[]) => !r.some((b) => String(b.callback_data || '').startsWith('pd:')))
+        const left = (cb.message?.reply_markup?.inline_keyboard || []).map((r: any[]) => r.filter((b) => !b.callback_data)).filter((r: any[]) => r.length)
         if (nets) left.push([SENT])   // un seul message suivra : le bilan
         if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: left } })
         await cbSupa.from('publish_drafts').delete().eq('id', d.id)
@@ -1005,6 +1015,8 @@ Deno.serve(async (req) => {
         const wait = fresh && pend.action.startsWith('up:') ? await expected(pend.action) : undefined
         if (wait && msg.text && !isKeyboardButton(text)) { await keepText(token, wait, words); return new Response('ok') }
         if (wait && (msg.photo || msg.video || msg.animation || msg.document)) { go = true; claimed = pend.action; kind = wait.kind; body ||= wait.text }
+        if (wait?.kind === 'x') body = wait.text   // la legende ne remplace pas le texte du post
+        if (fresh && pend.action.startsWith('xm:') && !(msg.text && isKeyboardButton(text))) { go = true; claimed = pend.action; kind = 'x'; body = claimed.slice(3) }
         if (fresh && /^postp?:/.test(pend.action)) { go = true; claimed = pend.action; kind = claimed.split(':')[0]; kept = claimed.slice(claimed.indexOf(':') + 1) }
       }
       if (go) {
@@ -1012,6 +1024,7 @@ Deno.serve(async (req) => {
         if (error) { await sendMessage(token, chatId, error); return new Response('ok') }
         if (heavy) { await askUpload(token, kind, body, heavy); return new Response('ok') }
         const media = own || kept
+        if (kind === 'x' && !media) { await sendMessage(token, chatId, '📎 J\'attends une photo, une vidéo ou un GIF pour ton post. Le texte, lui, ne change pas.'); return new Response('ok') }
         if (!body && media) { await askText(token, kind, media); return new Response('ok') }
         if (!body) {
           await supabase.from('admin_pending').upsert({ owner_id: userId, action: kind + ':', created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
@@ -1057,15 +1070,20 @@ Deno.serve(async (req) => {
     //  grosse actu des 12 dernières heures ; pour /x, la plus grosse tendance en France).
     //  Aperçu envoyé au owner par « breaking-news », avec les boutons pd:*.
     //  Le sujet peut aussi suivre la commande : « /f1 Toto Wolff en vacances… ».
-    //  /trend (OWNER) — tendances X en France, le post à ne pas louper, ou un post fun (« trends »).
+    //  /trend (OWNER) — tendances X en France, ou le post à ne pas louper ; /fun — un post drôle venu de X (« trends »).
     // ══════════════════════════════════════════════════════════
     {
       const firstTok = text.split(/\s+/)[0], meta = BN_META[firstTok]
-      if (meta || firstTok === '/trend' || firstTok === '/trends') {
+      if (meta || firstTok === '/trend' || firstTok === '/trends' || firstTok === '/fun') {
         if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement
         try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
+        if (firstTok === '/fun') {
+          runFn('trends', { kind: 'fun' })
+          await sendMessage(token, chatId, '😂 <b>Le post fun</b> — ⏳ je cherche ce qui fait rire sur X, une minute environ…')
+          return new Response('ok')
+        }
         const inline = rawText.slice(firstTok.length).trim()   // sujet éventuel collé après la commande
-        if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }], [{ text: '😂 Un post fun', callback_data: 'tr:fun' }]] } })
+        if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }]] } })
         else if (inline) {
           runFn('breaking-news', { category: meta.cat, subject: inline })
           await sendMessage(token, chatId, bnTitle(meta) + ' — ' + bnWait(meta))
@@ -1099,8 +1117,8 @@ Deno.serve(async (req) => {
         `<i>(classements et calendriers en image)</i>\n\n` +
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
-        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X : 280 caractères au plus, 480 avec X payant\n` +
-        `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, le post à ne pas louper, ou un post fun\n` +
+        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X, avec ou sans média : 280 caractères au plus, 480 avec X payant\n` +
+        `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt pour ton /post\n` +
         `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
@@ -1151,7 +1169,6 @@ Deno.serve(async (req) => {
         `🖼️ Feed images : chaque heure, de 8h à 22h (via le NAS)\n` +
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
-        `18h25 — 😂 Le post fun du jour venu de X, avec un texte prêt pour ton /post\n` +
         `22h40 — 📊 Rapport quotidien\n` +
         `🧠 Actus automatiques : le bot part des titres de la presse et lit les articles (Google en secours). Seulement du jour ou de la veille (F1 et MotoGP : 3 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post et /postprog, n'est pas répété ; une vraie suite ou un nouveau sondage passe\n` +
         `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus de plus de 7 jours, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)

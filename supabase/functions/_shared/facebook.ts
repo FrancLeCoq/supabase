@@ -30,6 +30,13 @@ export async function connectPage(token: string, appId: string, secret: string, 
   return ok ? { name: page.name, error: '' } : no('enregistrement impossible')
 }
 
+// Fin de l'acces accorde par Meta (90 jours apres la derniere liaison), d'apres Meta lui-meme. 0 : inconnue.
+export async function accessUntil(): Promise<number> {
+  const page = await facebookPage()
+  const r = page && await meta(API + 'debug_token', { input_token: page.token, access_token: page.token })
+  return (Number(r?.data?.data?.data_access_expires_at) || 0) * 1000
+}
+
 export const facebookText = (html: string, photo: boolean) => {
   const text = stripTags(html).trim()
   return photo ? text : text.replace(/\n\n📷 [^\n]*$/, '')

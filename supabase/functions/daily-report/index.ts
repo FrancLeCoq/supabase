@@ -10,12 +10,14 @@
 //  UNIQUEMENT apres une publication Telegram reussie. Un message est
 //  marque OK (✅) s'il a ete REELLEMENT envoye aujourd hui.
 //
-//  { watch: true } : alerte si un creneau n'est pas parti 30 min apres l'heure.
+//  { watch: true } : alerte si un creneau n'est pas parti 30 min apres l'heure, si la sauvegarde
+//  du dimanche manque, ou si l'acces accorde par Meta arrive a sa fin.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
 import { bufferReport } from '../_shared/buffer.ts'
+import { accessUntil } from '../_shared/facebook.ts'
 import { instagramReport } from '../_shared/instagram.ts'
 import { db, markSent } from '../_shared/publish.ts'
 
@@ -157,6 +159,13 @@ async function watch(token: string): Promise<string[]> {
   if (at.startsWith('Mon') && now >= 540 && now < 570) {
     const res = await db('automation_sent?job_key=eq.backup&day=gte.' + new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10) + '&select=day&limit=1')
     if (res && !(await res.json()).length) await alert('backup', '🚨 Aucune sauvegarde cette semaine' + NL + NL + 'Vérifie que le conteneur reddit-feed tourne sur le NAS, avec le dernier feed.py.')
+  }
+  // 10 h : acces a Facebook et Instagram bientot fini ? Rappel a 14 et 7 jours, puis chaque jour de J-3 au lendemain.
+  if (now >= 600 && now < 610) {
+    const end = await accessUntil(), day = (t: number) => Date.parse(new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })), days = (day(end) - day(Date.now())) / 86400000
+    if (end && [14, 7, 3, 2, 1, 0, -1].includes(days)) await alert('meta', '🔑 Facebook et Instagram : accès à renouveler' + NL + NL
+      + (days >= 0 ? 'Meta limite l\'accès du bot au ' + new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long' }).format(new Date(end)) + (days ? ', dans ' + days + ' jour' + (days > 1 ? 's' : '') : ', aujourd\'hui') + '.' : 'L\'accès accordé par Meta est arrivé à sa fin.')
+      + ' Ensuite, les publications peuvent s\'arrêter.' + NL + NL + '1. Ouvre developers.facebook.com/tools/explorer, choisis ton application et génère un jeton d\'accès.' + NL + '2. Renvoie ici : /facebook JETON ID_APPLICATION CLE_SECRETE' + NL + 'Instagram suit automatiquement.')
   }
   return late.map((s) => s.job)
 }

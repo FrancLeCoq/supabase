@@ -1,7 +1,7 @@
 // ================================================================
 //  _shared/publish.ts — envois Telegram, journal et brouillons.
 // ================================================================
-import { stripTags, tfetch } from './ai.ts'
+import { type Source, stripTags, tfetch } from './ai.ts'
 import { isAdult } from './topics.ts'
 
 export const COOP_CHAT_ID = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104')
@@ -101,7 +101,7 @@ export async function sendPhoto(token: string, chatId: number, photo: Photo, cap
 }
 // Credit photo (derniere ligne) : retire quand le message part sans la photo.
 export const withCredit = (text: string, credit?: string) => credit ? text + '\n\n' + credit : text
-const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
+export const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
 // Publie (photo + legende, sinon texte seul) et enregistre EN/FR pour la bascule.
 export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number; rows?: any[][]; protect?: boolean; photoOnly?: boolean }): Promise<Sent> {
   const chatId = o.chatId ?? COOP_CHAT_ID, home = o.home || 'en', html = o.html !== false
@@ -139,9 +139,32 @@ export interface Draft {
   visual?: boolean                        // image generee (classement) : fait partie du message
   label: string
   note?: string                           // remarque pour le owner, dans l'apercu seulement
-  xPost?: boolean                         // post X (/x) : le francais d'abord, bouton « X seulement »
-  textOnly?: boolean                      // message sans photo par nature (/x)
+  xPost?: boolean                         // post X (/x) : le francais d'abord, boutons de xKeyboard
+  sources?: Source[]                      // pages trouvees, pour chercher une image ensuite (« Ajout média »)
+  textOnly?: boolean                      // message sans photo par nature
   everywhere?: boolean                    // publie aussi sur Threads, X et Facebook
+}
+// Boutons sous l'apercu d'un post X (/x). media : ce qui partira avec lui (photo_file_id du brouillon).
+export function xKeyboard(id: number, fr: string, media = ''): any[][] {
+  const text = stripTags(noCredit(fr)), add = { text: media ? '🔄 Changer le média' : '🖼️ Ajout média', callback_data: 'xm:ask:' + id }
+  const what = !media ? '' : ', avec ' + (media.startsWith('video:') ? 'la vidéo' : media.startsWith('animation:') ? 'le GIF' : 'la photo')
+  return [[{ text: media ? '🚀 X seulement' + what : '🚀 Publier sur X seulement', callback_data: 'pd:x:' + id }],
+    [{ text: media ? '🌐 Partout' + what : '🌐 Publier partout', callback_data: 'pd:' + (media ? 'aimg:' : 'atxt:') + id }],
+    text.length <= 256 ? [{ text: '📋 Copier', copy_text: { text } }, add] : [add],
+    [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }]]
+}
+// Ajoute (ou retire, media vide) le media d'un post X, puis renvoie l'apercu en bas du chat avec ses nouveaux
+// boutons ; l'ancien (message) disparait. false = post deja publie ou annule.
+export async function setMedia(token: string, id: number, message: number, media: string, credit = ''): Promise<boolean> {
+  const at = 'publish_drafts?id=eq.' + id + '&claimed_at=is.null', res = await db(at + '&select=en,fr'), d = res ? (await res.json())[0] : null
+  if (!d) return false
+  const text = { en: d.en && withCredit(noCredit(d.en), credit), fr: withCredit(noCredit(d.fr), credit) }
+  const saved = await db(at, { method: 'PATCH', body: JSON.stringify({ photo_file_id: media || null, ...text }) }, 'return=representation')
+  if (!saved || !(await saved.json()).length) return false
+  const reply_markup = { inline_keyboard: xKeyboard(id, d.fr, media) }
+  if (await tg(token, 'copyMessage', { chat_id: OWNER_ID, from_chat_id: OWNER_ID, message_id: message, reply_markup })) await tg(token, 'deleteMessage', { chat_id: OWNER_ID, message_id: message })
+  else await tg(token, 'sendMessage', { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true, text: '<b>Aperçu — 📤 Post X</b>\n\n' + noCredit(d.fr), reply_markup })
+  return true
 }
 export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const html = d.html !== false
@@ -149,19 +172,19 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const sent = (d.photo && fits) ? await sendPhoto(token, OWNER_ID, d.photo, '🖼️ ' + d.label) : { id: 0, fileId: '' }
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({
     en: d.en, fr: d.fr, html, home: d.home || 'en', thread_id: d.threadId, photo_file_id: sent.fileId || null,
-    pin: !!d.pin, log_slot: d.logSlot || null, log_text: d.logText || null,
+    pin: !!d.pin, log_slot: d.logSlot || null, log_text: d.logText || null, sources: d.sources?.length ? d.sources.slice(0, 12) : null,
   }) }, 'return=representation')
   const id = res ? (await res.json())?.[0]?.id : 0
   if (!id) { await dmOwner(token, '⚠️ ' + d.label + ' : brouillon non enregistré, réessaie.'); return false }
-  const kb: any[][] = []
+  const kb: any[][] = d.xPost ? xKeyboard(id, d.fr) : []
   const all = d.everywhere ? 'a' : '', where = d.everywhere ? ' partout' : ''   // pd:aimg / pd:atxt = tous les canaux
-  if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + all + 'img:' + id }])
-  if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '🌐 Publier' + where : '📝 Publier' + where + ' sans image', callback_data: 'pd:' + all + 'txt:' + id }])
-  if (d.xPost) kb.unshift([{ text: '🚀 Publier sur X seulement', callback_data: 'pd:x:' + id }])
-  kb.push(xRow(stripTags(noCredit(d.xPost ? d.fr : d.en))))
-  kb.push([{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
+  if (!d.xPost) {
+    if (sent.fileId) kb.push([{ text: d.visual ? '✅ Publier' : '🖼️ Publier' + where + ' avec image', callback_data: 'pd:' + all + 'img:' + id }])
+    if (!sent.fileId || !d.visual) kb.push([{ text: d.textOnly ? '🌐 Publier' + where : '📝 Publier' + where + ' sans image', callback_data: 'pd:' + all + 'txt:' + id }])
+    kb.push(xRow(stripTags(noCredit(d.en))), [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
+  }
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const note = (!d.visual && !d.textOnly && !sent.fileId ? '\n\n<i>Pas de photo d\'article exploitable cette fois.</i>' : '') + (d.note ? '\n\n<i>' + d.note.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</i>' : '')
+  const note = (!d.visual && !d.textOnly && !d.xPost && !sent.fileId ? '\n\n<i>Pas de photo d\'article exploitable cette fois.</i>' : '') + (d.note ? '\n\n<i>' + d.note.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</i>' : '')
   const body = d.xPost ? plain(d.fr) + (d.en ? '\n\n———\n\n🇬🇧 Version pour Telegram :\n' + plain(d.en) : '') : '🇬🇧 ' + plain(d.en) + '\n\n———\n\n🇫🇷 ' + plain(d.fr)
   const ok = await tg(token, 'sendMessage', { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true,
     text: '<b>Aperçu — ' + d.label + '</b>\n\n' + body + note, reply_markup: { inline_keyboard: kb } })
