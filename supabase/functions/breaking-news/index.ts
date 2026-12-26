@@ -18,7 +18,7 @@ import { checkSources, type Picture } from '../_shared/article-image.ts'
 import { xAccount, xMax, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { db, dmOwner, type Draft, noCredit, OWNER_ID, sendDraft, sendPhoto, setMedia, withCredit } from '../_shared/publish.ts'
-import { type Beat, RACING_BRIEF } from '../_shared/press.ts'
+import { type Beat, pressPages, RACING_BRIEF } from '../_shared/press.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
 import { franceTrends, short } from '../_shared/trends.ts'
 
@@ -155,7 +155,7 @@ async function run(token: string, ask: Ask, carry: Carry): Promise<void> {
 }
 
 // -- Image pour un post X --------------------------------------
-// Les articles deja trouves pour ce post, sinon une photo libre de droits. Aucune recherche Google en plus.
+// Les articles deja trouves pour ce post et ceux des flux de presse, sinon une photo libre de droits. Aucune recherche Google en plus.
 // used : images deja proposees pour ce post, gardees avec ses sources.
 async function pickImage(id: number): Promise<{ picture: Picture | null; sources: any; trace: string[] } | null> {
   const res = await db('publish_drafts?id=eq.' + id + '&claimed_at=is.null&select=en,fr,sources'), d = res ? (await res.json())[0] : null
@@ -164,7 +164,7 @@ async function pickImage(id: number): Promise<{ picture: Picture | null; sources
   // Auteur a citer : seulement si la mention tient dans le post, sinon X raccourcirait le texte.
   const only = { skip: used, free: xSize(stripTags(noCredit(d.fr))) + 70 > xMax(await xAccount()) }
   const [head, ...rest] = stripTags(noCredit(d.fr)).replace('🚨', '').trim().split(NL + NL), summary = rest.join(' ')
-  const c = await checkSources({ text: '', model: '', sources: list.filter((s: any) => s.uri), trace }, { en: noCredit(d.en || ''), fr: noCredit(d.fr), item: { head, summary } }, 60000, true, false, 30, only)
+  const c = await checkSources({ text: '', model: '', sources: [...list.filter((s: any) => s.uri).slice(0, 6), ...await pressPages(head + ' ' + summary + ' ' + stripTags(d.en || ''), trace)], trace }, { en: noCredit(d.en || ''), fr: noCredit(d.fr), item: { head, summary } }, 60000, true, false, 30, only)
   const picture = c.picture || (c.outdated ? await themePhoto(head + NL + summary, trace, only) : null)
   return { picture, trace, sources: picture ? [...list, { used: picture.url }] : list }
 }

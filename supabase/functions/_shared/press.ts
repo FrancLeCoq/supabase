@@ -92,6 +92,21 @@ async function regroup(events: { ids: number[]; head: string }[], list: Article[
   })
 }
 
+// Articles qui parlent d'un texte deja ecrit (photo d'un post X), sans IA ni recherche Google. Rubriques generales d'abord.
+export async function pressPages(text: string, trace: string[]): Promise<{ uri: string; title: string; at: number }[]> {
+  const mine = stems(text), general = new Set([...FEEDS.world, ...FEEDS.france, ...FEEDS.europe]), rest = new Set(Object.values(FEEDS).flat().filter((f) => !general.has(f)))
+  for (const feeds of [general, rest]) {
+    const list = (await Promise.all([...feeds].map(async (f) => parseFeed((await open(f, 7000)).html).slice(0, PER_FEED)))).flat().filter((a) => a.title && a.at)
+    const words = list.map((a) => stems(a.title + ' ' + a.desc.slice(0, 300))), seen = new Map<string, number>()
+    words.forEach((w) => w.forEach((k) => seen.set(k, (seen.get(k) || 0) + 1)))
+    const near = list.map((a, i) => { const same = [...words[i]].filter((k) => mine.has(k)); return { a, n: same.length, score: same.reduce((t, k) => t + 1 / Math.sqrt(seen.get(k)!), 0) } })
+      .filter((x, i, all) => x.n >= 3 && all.findIndex((y) => y.a.url === x.a.url) === i).sort((x, y) => y.score - x.score).slice(0, 8)
+    trace.push('flux: ' + near.length + ' articles sur ' + list.length + (near.length ? ', ' + near[0].a.title.slice(0, 90) : ''))
+    if (near.length) return near.map((x) => ({ uri: x.a.url, title: host(x.a.url), at: x.a.at }))
+  }
+  return []
+}
+
 const weight = (e: { impact: number; outlets: number }) => e.impact + Math.min(e.outlets, 6) / 2
 // found absent : rien d'exploitable, la recherche Google prend le relais avec leads.
 export async function pressEvents(o: Press, covered: string[], days: number): Promise<{ found?: SearchResult; leads: string[]; trace: string[] }> {

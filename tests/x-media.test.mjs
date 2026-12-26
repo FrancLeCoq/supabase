@@ -50,12 +50,13 @@ draft(); await cb('xm:photo:9'); await cb('xm:own:9'); await msg({ text: '/horai
 draft(); await cb('xm:find:9'); ok('recherche lancee', sent()[0]?.p_fn === 'breaking-news' && sent()[0].p_body.image === 9 && sent()[0].p_body.message === 7 && /Je cherche une image/.test(said()), sent(), said())
 const f0 = globalThis.fetch, img = new Uint8Array(20000).fill(7); let choix = '1', vues = [], got = [], paid = false
 const wikiImage = (name, license) => ({ title: 'File:' + name, imagerepository: 'shared', imageinfo: [{ mime: 'image/jpeg', width: 1600, height: 900, url: 'https://img.example/' + name, thumburl: 'https://img.example/' + name, descriptionurl: 'https://commons.example/' + name, extmetadata: { LicenseShortName: { value: license }, Artist: { value: 'Jeanne' } } }] })
-let files = []
+let files = [], flux = ''
 globalThis.fetch = async (u, o = {}) => { u = String(u)
   if (u.includes('sendPhoto')) { const v = Object.fromEntries(o.body); got.push(v.caption); tg.push(['sendPhoto', v]); return Response.json({ ok: true, result: { message_id: 71, photo: [{ file_id: 'TROUVEE' + got.length }] } }) }
   if (u.includes('rpc/social_account')) return Response.json({ token: 't', id: '1', org: 'O', paid })
   if (u.includes('googleapis')) { const p = JSON.parse(o.body).contents[0].parts; if (/photo editor/.test(p[0].text)) { vues.push(p[0].text); return Response.json({ candidates: [{ content: { parts: [{ text: choix }] } }] }) } return Response.json({ candidates: [{ content: { parts: [{ text: /Find pictures/.test(p[0].text) ? 'Paris' : 'NONE' }] } }] }) }
   if (u.includes('press.example/')) return Object.defineProperty(new Response('<head><title>Un titre fort sur le reste du sujet</title><meta property="og:image" content="https://img.example/' + u.split('/').pop() + '.jpg"></head>'), 'url', { value: u })
+  if (/bbc.*world\/rss/.test(u)) return new Response(flux)
   if (u.includes('img.example')) return new Response(img, { headers: { 'content-type': 'image/jpeg' } })
   if (u.includes('wikipedia.org')) return Response.json({ query: { pages: u.includes('generator=images') ? files : [] } })
   if (u.includes('openverse')) return Response.json({ results: [] })
@@ -75,5 +76,8 @@ await cb('xm:off:9'); ok('media retire : mention retiree', D().fr === story.fr &
 draft({ fr: '🚨 Un titre fort\n\n' + 'Le reste du sujet important. '.repeat(8).trim(), en: 'x' }); const long = D().fr
 await find(); ok('post deja long : jamais une image qui obligerait a raccourcir', !D().photo_file_id && D().fr === long && /pas trouvé d'image convaincante/.test(said()), D(), said())
 draft({ ...story, sources: src }); choix = 'NONE'; files = []; await find(); ok('rien de convaincant : le dit', !D().photo_file_id && /pas trouvé d'image/.test(said()) && !shown(), D(), said())
+const item = (t, page) => `<item><title>${t}</title><link>https://press.example/${page}</link><pubDate>${new Date().toUTCString()}</pubDate><description>Une autre phrase.</description></item>`
+choix = '1'; flux = '<rss>' + item('Aucun rapport avec cette histoire', 'non') + item('Un titre fort et le reste du sujet important', 'flux') + '</rss>'
+draft(story); await find(); ok('post sans article : photo trouvee dans les flux de presse', D().sources.at(-1).used === 'https://img.example/flux.jpg' && vues.length === 1 && D().sources.length === 1, D(), vues)
 db.publish_drafts = []; await find(); ok('post parti pendant la recherche : silence', !tg.length, tg)
 fin()
