@@ -212,13 +212,18 @@ async function writeSnapshot(facts: string, max: { en: number; fr: number; short
     'RULES: count the characters, the limits are strict. No title, no emoji. ONLY the facts above, never invent. Neutral, no financial advice. If the facts are empty, reply NONE.',
     'Output ONLY the three lines.',
   ].join(NL)
-  let best: Snap = { en: '', fr: '', short: '' }
-  for (let i = 0; i < 2; i++) {
-    const out = await formatCall(prompt)
-    const get = (k: string) => (out.match(new RegExp('^\\W*' + k + '\\W*:\\s*(.+)$', 'm'))?.[1] || '').replace(/\*+/g, '').trim()
-    const s = { en: get('EN'), fr: get('FR'), short: get('SHORT') }
-    if (s.en && s.fr) best = s
-    if (s.en && s.fr && s.short && s.en.length <= max.en && s.fr.length <= max.fr && s.short.length <= max.short) break
+  // Chaque version garde son meilleur essai : trop longue, elle est redemandee plus courte plutot que coupee avant la fin.
+  const best: Snap = { en: '', fr: '', short: '' }, keys = ['en', 'fr', 'short'] as const
+  let note = ''
+  for (let i = 0; i < 3; i++) {
+    const out = await formatCall(prompt + note)
+    for (const k of keys) {
+      const got = (out.match(new RegExp('^\\W*' + k.toUpperCase() + '\\W*:\\s*(.+)$', 'm'))?.[1] || '').replace(/\*+/g, '').trim()
+      if (got && (!best[k] || (best[k].length > max[k] && got.length < best[k].length))) best[k] = got
+    }
+    const long = keys.filter((k) => best[k].length > max[k])
+    if (isNone(out) || (keys.every((k) => best[k]) && !long.length)) break
+    note = NL + 'Your last attempt was too long: ' + long.map((k) => k.toUpperCase() + ' "' + best[k] + '" has ' + best[k].length + ' characters, the limit is ' + max[k]).join(' ; ') + '. Drop the least important idea and keep a complete sentence well under the limit.'
   }
   const [en, fr, short] = await proofread([best.en, best.fr, best.short])
   return { en: fit(en, max.en), fr: fit(fr, max.fr), short: fit(short, max.short) }

@@ -44,7 +44,8 @@ export interface Press { beat: Beat; brief: string }   // brief : ce que cherche
 
 export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard facts: transfer, contract, team or staff change, regulation, controversy, injury, result. When they are rare (winter break), a new and significant statement by a rider, a driver, a team boss or an organiser about the future also fits. Never a season recap, a ranking or an old memory.'
 
-const PER_FEED = 40, EVENTS = 4, READ = 3, SIZE = 1800
+// RANKED : evenements demandes. Les faits divers ecartes et les sujets deja publies en consomment plusieurs.
+const PER_FEED = 40, EVENTS = 4, RANKED = 8, READ = 3, SIZE = 1800
 const NATIONAL = 0.4   // repris par 4 medias sur 10, un fait divers est devenu un sujet national
 const FLOOR = 4   // en dessous (fait divers, curiosite), mieux vaut une recherche Google
 const when = (at: number) => new Date(at).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })
@@ -105,25 +106,25 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     'ALREADY PUBLISHED (day/month), never again unless something important has happened since:', ...(covered.length ? covered.slice(-70).map((c) => '- ' + c) : ['(nothing yet)']), '',
     'PRESS HEADLINES (number | outlet | published | headline):',
     ...list.map((a, i) => (i + 1) + ' | ' + host(a.url) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
-    'Group the headlines that report the SAME precise event, in French or in English, then give the ' + (EVENTS + 1) + ' most important events that fit this edition, the most important first.',
+    'Group the headlines that report the SAME precise event, in French or in English, then give the ' + RANKED + ' most important events that fit this edition, the most important first.',
     'How to rank: first what the major outlets are leading with (the number of different outlets is the best clue), then the real impact on people, then how fresh it is.',
     'IMPACT is a mark for this edition: 10 = a turning point for the world or for what this edition puts first, 8 = changes the life, the money or the safety of millions of people, 6 = clear national or sector-wide consequences, 3 = a local crime, accident or court case, however shocking, 2 = speeches, greetings, videos, celebrities, curiosities.',
     ...(general ? ['Add LOCAL after the mark when it is a crime, an accident, a fire, a disappearance or a court case that only concerns the people involved or one town. Do NOT add it when the story has become national: the government or parliament reacts, it starts a national debate, protests or a new rule, the toll is exceptional, or it paralyses a large part of the country.'] : []),
     'SKIP opinion, analysis, recaps, retrospectives and year reviews, interviews without a new fact, guides, reviews, rumours, adverts, gossip, forecasts, and events older than ' + days + ' day(s).',
-    'Always give ' + (EVENTS + 1) + ' events, unless the headlines hold fewer real ones. One line per event and nothing else, exactly like this:',
+    'Always give ' + RANKED + ' events, unless the headlines hold fewer real ones. One line per event and nothing else, exactly like this:',
     '1. [12, 40, 57] IMPACT 8: <what happened, in English, 18 words at most>', '2. [3, 88] IMPACT 6: <what happened, in English, 18 words at most>', ...(general ? ['3. [21] IMPACT 3 LOCAL: <what happened, in English, 18 words at most>'] : []),
     'The brackets hold the numbers of ALL the headlines about this event. If no headline fits at all, reply exactly: NONE',
   ].join(NL), 0.1)
-  const ranked = isNone(out) ? [] : readRanking(out).slice(0, EVENTS + 1), sorted = await regroup(ranked, list), alive = read.filter((r) => r.length).length
+  const ranked = isNone(out) ? [] : readRanking(out).slice(0, RANKED), sorted = await regroup(ranked, list), alive = read.filter((r) => r.length).length
   const events = ranked.map((e, i) => {
     const { items, head } = sorted[i], outlets = new Set(items.map((a) => host(a.url))).size, risen = e.local && outlets >= Math.max(5, alive * NATIONAL)
     return { ...e, head, items, outlets, risen, local: e.local && !risen, impact: risen ? Math.max(6, e.impact) : e.impact }
   }).filter((e) => e.items.length && e.impact >= FLOOR)
     // Un fait divers local passe apres tous les sujets nationaux ; ensuite l'importance, puis le nombre de medias.
-    .sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a))
+    .sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a)).slice(0, EVENTS + 1)
   ranked.forEach((e, i) => {
     if (!sorted[i].items.length) trace.push('sans article : ' + e.head)
-    else if (!events.some((x) => x.items === sorted[i].items)) trace.push('ecarte (impact ' + e.impact + ', ' + new Set(sorted[i].items.map((a) => host(a.url))).size + ' medias' + (e.local ? ', fait divers local' : '') + ') : ' + sorted[i].head)
+    else if (e.impact < FLOOR && !events.some((x) => x.items === sorted[i].items)) trace.push('ecarte (impact ' + e.impact + ', ' + new Set(sorted[i].items.map((a) => host(a.url))).size + ' medias' + (e.local ? ', fait divers local' : '') + ') : ' + sorted[i].head)
   })
   const leads: string[] = [], texts: string[] = [], sources: SearchResult['sources'] = []
   // Un article par media d'abord : des sources differentes valent mieux que plusieurs pages du meme site.
