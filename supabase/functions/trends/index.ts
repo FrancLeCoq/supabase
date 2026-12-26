@@ -4,9 +4,10 @@
 //    rank : classement des tendances X en France, a l'instant.
 //    post : le post X a ne pas louper des 12 dernieres heures.
 //    fun  : un post X drole ou decale, avec un texte pret a coller. Jamais deux fois le meme en 7 jours. Rien n'est publie.
+//           daily: true -> envoi du jour, note dans automation_sent : le cron reessaie a 18h32 et 18h40 s'il manque.
 // ================================================================
 import { esc, formatCall, isNone, proofread } from '../_shared/ai.ts'
-import { logTopic, MEMORY_DAYS, OWNER_ID, recentTopics, tg } from '../_shared/publish.ts'
+import { logTopic, markSent, MEMORY_DAYS, OWNER_ID, recentTopics, tg } from '../_shared/publish.ts'
 import { bigPosts, franceTrends, funPosts, type Post, short, xSearch } from '../_shared/trends.ts'
 
 const NL = String.fromCharCode(10)
@@ -108,7 +109,7 @@ Deno.serve(async (req: Request) => {
   ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
     const a = await run(body.google !== false).catch((e): Answer => { console.error('trends', String(e)); return { text: '⚠️ Impossible de lire les tendances cette fois, réessaie.', rows: [] } })
     const sent = await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: a.text, parse_mode: 'HTML', disable_web_page_preview: true, ...(a.rows.length ? { reply_markup: { inline_keyboard: a.rows } } : {}) })
-    if (sent) await a.done?.()
+    if (sent) await Promise.all([a.done?.(), body.daily === true && markSent('fun-post')])
   })())
   return new Response('accepted', { status: 202 })
 })
