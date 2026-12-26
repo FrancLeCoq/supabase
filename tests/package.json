@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node lancer.mjs" },
+  "devDependencies": { "esbuild": "0.25.12", "typescript": "5.9.3" }
+}
