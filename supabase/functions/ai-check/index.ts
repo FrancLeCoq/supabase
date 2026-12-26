@@ -13,6 +13,8 @@
 //         { "check": { "en", "fr", "facts" } } -> controle final d'un texte
 //         { "spell": ["texte", ...] } -> textes apres relecture de l'orthographe
 //         { "feeds": ["https://..."] } -> flux lisibles depuis Supabase ? read : taille du texte de 3 articles
+//         { "posts": ["https://flux..."], "hours" } -> posts X recents cites dans les derniers articles de ces flux
+//         { "amend": { "chat_id", "message_id", "en", "fr", "home" } } -> corrige une actu deja publiee sur Telegram (texte affiche et autre langue)
 //         { "upload": 26 }              -> depot d'une video fictive de 26 Mo dans Supabase, relecture, effacement (aucun envoi)
 //         { "copy": "video:ID" }      -> copie d'une video de Telegram, lue cinq fois a la meme adresse, puis effacee
 //  « ask » : autre question que celle par defaut.
@@ -21,7 +23,8 @@
 import { factCheck, formatCall, proofread, startLongSearch, translateNews, writeNews } from '../_shared/ai.ts'
 import { judge, PRESS_RULES, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
-import { open, parseFeed } from '../_shared/trends.ts'
+import { db, type Lang, langRow, tg } from '../_shared/publish.ts'
+import { open, parseFeed, postIds, postTime } from '../_shared/trends.ts'
 import { addUpload, getUpload, readLink, removeFiles, share, storedMb, uploadLink, uploadOf } from '../_shared/uploads.ts'
 import { photoLink } from '../_shared/social.ts'
 
@@ -50,6 +53,21 @@ async function copy(fileId: string) {
   for (const link of links) { const res = await fetch(link); cache.push(res.status + ' ' + res.headers.get('cf-cache-status') + ' ' + ((await res.arrayBuffer()).byteLength / 1048576).toFixed(1) + ' Mo ' + res.headers.get('content-type')) }
   await removeFiles([id])
   return { ms, mb, adresses: new Set(links).size, cache, after: await storedMb(id), row: !!await getUpload(id), relais: (await photoLink(media)).split('?')[0].slice(-26) }
+}
+// Quels sites citent des posts X recents ? Un site qui refuse les robots reste a zero.
+async function posts(feed: string, hours: number) {
+  const since = Date.now() - hours * 3600000
+  try {
+    const res = await fetch(feed, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }, signal: AbortSignal.timeout(9000) }), items = parseFeed(await res.text()).filter((a) => !a.at || a.at > since).sort((a, b) => b.at - a.at)
+    const read = await Promise.all(items.slice(0, 10).map(async (a) => { const { html } = await open(a.url, 8000); return { title: a.title.slice(0, 90), size: html.length, ids: [...postIds(html)].filter((id) => postTime(id) > since && postTime(id) < Date.now()) } }))
+    return { feed, http: res.status, items: items.length, lus: read.filter((r) => r.size).length, posts: new Set(read.flatMap((r) => r.ids)).size, ex: read.filter((r) => r.ids.length).slice(0, 4).map((r) => r.title + ' [' + r.ids.slice(0, 2).join(' ') + ']') }
+  } catch (e) { return { feed, error: String(e).slice(0, 90) } }
+}
+async function amend(a: { chat_id: number; message_id: number; en: string; fr: string; home?: Lang }) {
+  const home = a.home || 'en', where = { chat_id: a.chat_id, message_id: a.message_id }, more = { ...where, parse_mode: 'HTML', reply_markup: { inline_keyboard: [langRow(home)] } }
+  await db('news_i18n?chat_id=eq.' + a.chat_id + '&message_id=eq.' + a.message_id, { method: 'PATCH', body: JSON.stringify({ en: a.en, fr: a.fr }) }, 'return=minimal')
+  const shown = await tg(Deno.env.get('BOT_TOKEN') || '', 'editMessageCaption', { ...more, caption: a[home] }) || await tg(Deno.env.get('BOT_TOKEN') || '', 'editMessageText', { ...more, text: a[home], disable_web_page_preview: true })
+  return { shown: shown?.caption || shown?.text || null }
 }
 async function test(model: string, key: string, ASK: string) {
   const t0 = Date.now(), secs = () => Math.round((Date.now() - t0) / 1000)
@@ -94,6 +112,8 @@ Deno.serve(async (req: Request) => {
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
   else if (Number(body.upload) > 0) r = await upload(Math.min(60, Number(body.upload)))
   else if (body.copy) r = await copy(String(body.copy))
+  else if (body.amend) r = await amend(body.amend)
+  else if (body.posts) r = await Promise.all(body.posts.map((f: string) => posts(f, Number(body.hours) || 36)))
   else if (body.feeds) r = await Promise.all(body.feeds.map(async (u: string) => {
     try {
       const res = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }, signal: AbortSignal.timeout(12000) }), html = await res.text(), items = parseFeed(html).sort((a, b) => b.at - a.at)
