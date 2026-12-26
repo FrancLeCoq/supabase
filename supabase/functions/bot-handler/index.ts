@@ -633,14 +633,23 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── /f1 /motogp /worldroost /frenchcoop /crypto /x : bn:man:<cat> (mon sujet) | bn:auto:<cat> (automatique) ; /trend : tr:rank | tr:post (OWNER) ──
+      // ── /f1 /motogp /worldroost /frenchcoop /crypto /x : bn:man:<cat> (mon sujet) | bn:auto:<cat> (automatique) ; /trend : tr:rank | tr:post | tr:fun (OWNER) ──
       if (/^(bn:(man|auto)|tr):/.test(cb.data)) {
         if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
         const [group, mode, name] = cb.data.split(':'), meta = Object.values(BN_META).find((m) => m.cat === name)
         // Les boutons laissent place au choix fait : un double-clic ne lance rien deux fois.
         const said = (text: string) => tg(cbToken, 'editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, parse_mode: 'HTML', text })
         if (group === 'tr') {
-          if (await said(mode === 'post' ? '🔥 <b>Le post à ne pas louper</b> — ⏳ je lis la presse française, une minute environ…' : '📈 <b>Classement France</b> — ⏳ un instant…')) runFn('trends', { kind: mode })
+          // « Une autre idee » : la proposition precedente reste lisible, seuls ses boutons d'action disparaissent.
+          if (mode === 'fun' && String(cb.message.text || '').startsWith('😂')) {
+            const kept = (cb.message.reply_markup?.inline_keyboard || []).map((row: any[]) => row.filter((b) => b.url)).filter((row: any[]) => row.length)
+            if (await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: kept } })) {
+              await sendMessage(cbToken, cbUser.id, '😂 Je cherche une autre idée, une minute environ…')
+              runFn('trends', { kind: 'fun', google: false })
+            }
+            return new Response('ok')
+          }
+          if (await said(mode === 'fun' ? '😂 <b>Le post fun</b> — ⏳ je cherche ce qui fait rire sur X, une minute environ…' : mode === 'post' ? '🔥 <b>Le post à ne pas louper</b> — ⏳ je lis la presse française, une minute environ…' : '📈 <b>Classement France</b> — ⏳ un instant…')) runFn('trends', { kind: mode })
           return new Response('ok')
         }
         if (!meta) return new Response('ok')
@@ -1048,7 +1057,7 @@ Deno.serve(async (req) => {
     //  grosse actu des 12 dernières heures ; pour /x, la plus grosse tendance en France).
     //  Aperçu envoyé au owner par « breaking-news », avec les boutons pd:*.
     //  Le sujet peut aussi suivre la commande : « /f1 Toto Wolff en vacances… ».
-    //  /trend (OWNER) — tendances X en France, ou le post à ne pas louper (« trends »).
+    //  /trend (OWNER) — tendances X en France, le post à ne pas louper, ou un post fun (« trends »).
     // ══════════════════════════════════════════════════════════
     {
       const firstTok = text.split(/\s+/)[0], meta = BN_META[firstTok]
@@ -1056,7 +1065,7 @@ Deno.serve(async (req) => {
         if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement
         try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
         const inline = rawText.slice(firstTok.length).trim()   // sujet éventuel collé après la commande
-        if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X en France</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }]] } })
+        if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }], [{ text: '😂 Un post fun', callback_data: 'tr:fun' }]] } })
         else if (inline) {
           runFn('breaking-news', { category: meta.cat, subject: inline })
           await sendMessage(token, chatId, bnTitle(meta) + ' — ' + bnWait(meta))
@@ -1091,7 +1100,7 @@ Deno.serve(async (req) => {
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X : 280 caractères au plus, 480 avec X payant\n` +
-        `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n` +
+        `<i>(deux boutons à chaque fois : automatique, ou ton sujet)</i>\n/trend — Tendances X en France, le post à ne pas louper, ou un post fun\n` +
         `<i>(aperçu, puis publication partout, avec ou sans image : Telegram, Threads, X, Facebook, et Instagram avec image)</i>\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
@@ -1142,6 +1151,7 @@ Deno.serve(async (req) => {
         `🖼️ Feed images : chaque heure, de 8h à 22h (via le NAS)\n` +
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
+        `18h25 — 😂 Le post fun du jour venu de X, avec un texte prêt pour ton /post\n` +
         `22h40 — 📊 Rapport quotidien\n` +
         `🧠 Actus automatiques : le bot part des titres de la presse et lit les articles (Google en secours). Seulement du jour ou de la veille (F1 et MotoGP : 3 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post et /postprog, n'est pas répété ; une vraie suite ou un nouveau sondage passe\n` +
         `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus de plus de 7 jours, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
