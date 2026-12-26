@@ -13,10 +13,24 @@ import { tfetch, webSearch } from './ai.ts'
 const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)' }
 export const decode = (s: string) => s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&#(x?)([0-9a-f]+);/gi, (_, x, n) => String.fromCodePoint(parseInt(n, x ? 16 : 10) || 32))
   .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&mdash;/g, '—').replace(/&amp;/g, '&').trim()
+// Lecture plafonnee : un flux de 17 Mo (vu le 26/12/2026) ferait tomber toute la fonction, faute de memoire.
+const MAX_PAGE = 3e6
+export async function readText(res: Response, max = MAX_PAGE): Promise<string> {
+  const reader = res.body?.getReader(), decoder = new TextDecoder(), parts: string[] = []
+  for (let size = 0; reader && size < max;) {
+    const { done, value } = await reader.read()
+    if (done) return parts.join('') + decoder.decode()
+    size += value.byteLength; parts.push(decoder.decode(value, { stream: true }))
+  }
+  await reader?.cancel().catch(() => {})
+  return parts.join('')
+}
+// Copie independante : un extrait garde sinon toute la page d'origine en memoire.
+const own = (s: string) => (' ' + s).slice(1)
 export async function open(url: string, ms = 10000): Promise<{ html: string; url: string }> {
   try {
     const res = await tfetch(url, { headers: UA, redirect: 'follow' }, ms)
-    if (res.ok) return { html: await res.text(), url: res.url || url }
+    if (res.ok) return { html: await readText(res), url: res.url || url }
     await res.body?.cancel()
   } catch { /* source muette */ }
   return { html: '', url }
@@ -62,9 +76,9 @@ export interface Post { id: string; url: string; author: string; text: string; a
 // desc : resume du flux.
 export interface Article { url: string; title: string; at: number; desc: string }
 export function parseFeed(xml: string): Article[] {
-  const field = (it: string, k: string) => decode((it.match(new RegExp('<' + k + '\\b[^>]*>([\\s\\S]*?)</' + k + '>'))?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, ''))
+  const field = (it: string, k: string) => own(decode((it.match(new RegExp('<' + k + '\\b[^>]*>([\\s\\S]*?)</' + k + '>'))?.[1] || '').replace(/<!\[CDATA\[|\]\]>/g, '')))
   return xml.split(/<(?:item|entry)\b/).slice(1).map((it) => ({
-    url: field(it, 'link') || decode(it.match(/<link\b[^>]*href=["']([^"']+)/)?.[1] || ''), title: field(it, 'title'), at: Date.parse(field(it, 'pubDate') || field(it, 'dc:date') || field(it, 'published') || field(it, 'updated')) || 0,
+    url: field(it, 'link') || own(decode(it.match(/<link\b[^>]*href=["']([^"']+)/)?.[1] || '')), title: field(it, 'title'), at: Date.parse(field(it, 'pubDate') || field(it, 'dc:date') || field(it, 'published') || field(it, 'updated')) || 0,
     desc: decode(field(it, 'description') || field(it, 'summary')).replace(/\s+/g, ' ').slice(0, 600),
   })).filter((a) => /^https:/.test(a.url))
 }
@@ -75,7 +89,7 @@ async function pool<T>(items: T[], width: number, end: number, run: (t: T) => Pr
   await Promise.all(Array.from({ length: width }, async () => { while (i < items.length && Date.now() < end) await run(items[i++]) }))
 }
 // Numeros des posts X integres ou cites dans une page.
-export const postIds = (html: string) => new Set([...html.matchAll(/(?:twitter|x)\.com(?:\\?\/)(?:i\\?\/web|[A-Za-z0-9_]{1,15})(?:\\?\/)status(?:es)?(?:\\?\/)(\d{17,20})|tweet[-_]?id\\?["']?\s*[:=]\s*\\?["']?(\d{17,20})/gi)].map((m) => m[1] || m[2]))
+export const postIds = (html: string) => new Set([...html.matchAll(/(?:twitter|x)\.com(?:\\?\/)(?:i\\?\/web|[A-Za-z0-9_]{1,15})(?:\\?\/)status(?:es)?(?:\\?\/)(\d{17,20})|tweet[-_]?id\\?["']?\s*[:=]\s*\\?["']?(\d{17,20})/gi)].map((m) => own(m[1] || m[2])))
 const SEARCH = 'Use Google Search to find 8 different French press articles published in the LAST 12 HOURS about a post on X (Twitter) that people in France are reacting to: announcement, controversy, tribute, clash, joke or viral post by a public figure, athlete, club, brand or anonymous user. Run several queries in French ("sur X", "tweet", "a réagi sur X", "message publié sur X", "polémique tweet"). For each article give the title, the outlet and who wrote the post.'
 // Lit les articles de ces flux (et ceux trouves par Google) et releve les posts X recents qu'ils citent.
 interface Cited { press: Set<string>; titles: string[]; about: string }
@@ -101,7 +115,7 @@ async function cited(o: { feeds: string[]; hours: number; pages: number; talk: R
       if (at < since || at > now) continue
       const f = found.get(id) || { press: new Set<string>(), titles: [], about: '' }
       if (!f.press.size) t[2]++
-      f.press.add(site); f.titles.push(a.title || decode(html.match(/<title[^>]*>([^<]+)/)?.[1] || '')); f.about ||= a.desc; found.set(id, f)
+      f.press.add(site); f.titles.push(a.title || own(decode(html.match(/<title[^>]*>([^<]+)/)?.[1] || ''))); f.about ||= a.desc; found.set(id, f)
     }
   }
   await Promise.all([pool(queue.slice(0, o.pages), 16, now + 60000, read),
@@ -136,7 +150,7 @@ export async function bigPosts(google = true): Promise<{ posts: Post[]; articles
 //  Pages verifiees le 26/12/2026 : lisibles par un robot, et citant des posts X recents.
 const FUN = ['https://www.sudouest.fr/insolite/rss.xml', 'https://www.ladepeche.fr/insolite/rss.xml', 'https://www.7sur7.be/insolite/rss.xml', 'https://www.20minutes.fr/feeds/rss-insolite.xml',
   'https://www.lindependant.fr/insolite/rss.xml', 'https://www.cnews.fr/rss/categorie/insolite', 'https://www.sportbible.com/index.rss', 'https://www.ladbible.com/index.rss', 'https://brobible.com/feed/',
-  'https://www.hindustantimes.com/feeds/rss/trending/rssfeed.xml', 'https://indianexpress.com/section/trending/feed/', 'https://www.dexerto.com/feed/', 'https://www.neatorama.com/feed', 'https://www.boredpanda.com/feed/',
+  'https://www.hindustantimes.com/feeds/rss/trending/rssfeed.xml', 'https://indianexpress.com/section/trending/feed/', 'https://www.dexerto.com/feed/', 'https://www.neatorama.com/feed',
   'https://www.bfmtv.com/rss/people/', 'https://rmcsport.bfmtv.com/rss/fil-sport/', 'https://www.20minutes.fr/feeds/rss-une.xml', 'https://www.huffingtonpost.fr/rss/all_headline.xml', 'https://www.footmercato.net/flux-rss']
 const FUN_WORD = /insolite|dr[oô]le|hilar|viral|vid[ée]o|buzz|moqu|d[ée]tourn|blague|humour|internaute|parodi|surpren|incroyable|improbable|absurde|f[ou]n+y|laugh|joke|prank|meme|footage|watch|clip|bizarre|weird|caught|fans?\b|chat\b|chien|cat\b|dog\b/i
 const FUN_SEARCH = 'Use Google Search to find 8 different press articles, in French or in English, published in the LAST 24 HOURS about a FUNNY, absurd or surprising post or video that is going viral on X (Twitter): everyday fail, clever animal, improbable scene, joke by a brand or a club, hilarious answer. No politics, no tragedy, no crime. Run several queries ("vidéo virale insolite", "la vidéo amuse les internautes", "hilarious video viral on X"). For each article give the title, the outlet and what is funny.'
