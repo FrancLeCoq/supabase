@@ -1,13 +1,12 @@
 // ================================================================
-//  trends — /trend du owner, reponse en message prive. Le post fun part aussi seul chaque jour a 18h25.
+//  trends — /trend et /fun du owner, reponse en message prive.
 //  POST (x-cron-secret) { kind: 'rank' | 'post' | 'fun' } ; dryRun: true -> texte seul (google: false = sans recherche).
 //    rank : classement des tendances X en France, a l'instant.
 //    post : le post X a ne pas louper des 12 dernieres heures.
 //    fun  : un post X drole ou decale, avec un texte pret a coller. Jamais deux fois le meme en 7 jours. Rien n'est publie.
-//           daily: true -> envoi du jour, note dans automation_sent : le cron reessaie a 18h32 et 18h40 s'il manque.
 // ================================================================
 import { esc, formatCall, isNone, proofread } from '../_shared/ai.ts'
-import { logTopic, markSent, MEMORY_DAYS, OWNER_ID, recentTopics, tg } from '../_shared/publish.ts'
+import { logTopic, MEMORY_DAYS, OWNER_ID, recentTopics, tg } from '../_shared/publish.ts'
 import { bigPosts, franceTrends, funPosts, type Post, short, xSearch } from '../_shared/trends.ts'
 
 const NL = String.fromCharCode(10)
@@ -86,10 +85,10 @@ async function fun(google = true): Promise<Answer> {
   const skip = new Set((await recentTopics('in.(' + FUN_SLOT + ')', MEMORY_DAYS * 24)).map((t) => t.summary.split(' ')[0]))
   const { posts, articles } = await funPosts(skip, google), pick = posts.length ? await pickFun(posts) : null
   console.log('post fun:', articles, 'articles,', posts.length, 'posts,', pick ? pick.best.url : 'rien de drole')
-  if (!pick) return { text: '😂 <b>Le post fun du jour</b>' + NL + NL + 'Rien de vraiment drôle dans la presse aujourd\'hui, je préfère ne pas forcer. Les vidéos les plus aimées sur X, juste ici 👇', rows: [funOnX()] }
+  if (!pick) return { text: '😂 <b>Le post fun</b>' + NL + NL + 'Rien de vraiment drôle dans la presse aujourd\'hui, je préfère ne pas forcer. Les vidéos les plus aimées sur X, juste ici 👇', rows: [funOnX()] }
   const { best, why, fr, ready, others } = pick, handle = best.author.match(/\((@\w+)\)$/)?.[1] || ''
   return {
-    text: ['😂 <b>Le post fun du jour</b>', '', '👤 <b>' + esc(best.author) + '</b>' + (best.media ? ' · 🎬 avec photo ou vidéo' : ''), ...(best.text ? ['<blockquote>' + esc(best.text.slice(0, 500)) + '</blockquote>'] : []),
+    text: ['😂 <b>Le post fun</b>', '', '👤 <b>' + esc(best.author) + '</b>' + (best.media ? ' · 🎬 avec photo ou vidéo' : ''), ...(best.text ? ['<blockquote>' + esc(best.text.slice(0, 500)) + '</blockquote>'] : []),
       ...(fr ? ['🇫🇷 ' + esc(fr)] : []), ...(why ? ['💬 ' + esc(why)] : []), '📰 Vu dans ' + best.press.map(esc).join(', '),
       ...(ready ? ['', '✍️ <b>Texte prêt pour ton /post</b> <i>(touche-le pour le copier)</i>', '<code>' + esc(ready) + '</code>'] : []),
       ...(others.length ? ['', '<b>Aussi amusants</b>', ...others.map(({ p, what }) => '• ' + href(p.url, p.author) + ' : ' + esc((what || p.text || p.titles[0]).replace(/\s+/g, ' ').slice(0, 110)))] : []),
@@ -109,7 +108,7 @@ Deno.serve(async (req: Request) => {
   ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
     const a = await run(body.google !== false).catch((e): Answer => { console.error('trends', String(e)); return { text: '⚠️ Impossible de lire les tendances cette fois, réessaie.', rows: [] } })
     const sent = await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: a.text, parse_mode: 'HTML', disable_web_page_preview: true, ...(a.rows.length ? { reply_markup: { inline_keyboard: a.rows } } : {}) })
-    if (sent) await Promise.all([a.done?.(), body.daily === true && markSent('fun-post')])
+    if (sent) await a.done?.()
   })())
   return new Response('accepted', { status: 202 })
 })

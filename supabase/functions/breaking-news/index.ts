@@ -9,15 +9,17 @@
 //  photo de l'article -> apercu envoye au owner, qui publie avec image,
 //  sans image sur tous les canaux (Telegram, Threads, X, Facebook), ou annule (boutons pd:* geres par bot-handler).
 //  Rien trouve en ligne -> le sujet est presente comme une rumeur.
+//  { image: <brouillon>, message } : cherche une image pour un post X (bouton « Ajout média »).
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { digits, esc, formatCall, isNone, proofread, stripTags, writeNews } from '../_shared/ai.ts'
-import { checkSources } from '../_shared/article-image.ts'
-import { xAccount, xPost, xSize } from '../_shared/buffer.ts'
+import { checkSources, type Picture } from '../_shared/article-image.ts'
+import { xAccount, xMax, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { dmOwner, type Draft, sendDraft, withCredit } from '../_shared/publish.ts'
+import { db, dmOwner, type Draft, noCredit, OWNER_ID, sendDraft, sendPhoto, setMedia, withCredit } from '../_shared/publish.ts'
 import { type Beat, RACING_BRIEF } from '../_shared/press.ts'
+import { themePhoto } from '../_shared/theme-photo.ts'
 import { franceTrends, short } from '../_shared/trends.ts'
 
 const NL = String.fromCharCode(10)
@@ -94,11 +96,11 @@ async function writeX(subject: string, facts: string, max: number): Promise<stri
   return long ? (await xPost(esc(long), false, max)).text : ''
 }
 // Le francais part tel quel partout ; l'anglais ne sert qu'a Telegram.
-async function xDraft(subject: string, facts: string, en: string, trend = ''): Promise<Draft | null> {
+async function xDraft(subject: string, facts: string, en: string, sources: Draft['sources'], trend = ''): Promise<Draft | null> {
   const max = (await xAccount())?.paid ? 480 : 280, fr = await writeX(subject, facts, max)
   if (!fr) return null
   const other = en || esc((await formatCall(['Translate this French social media post into natural English. Keep the emoji, $tickers, figures, names and the empty line. No markdown, no comment.', 'Output ONLY the English text.', '', fr].join(NL), 0.3)).trim())
-  return { en: other, fr: esc(fr), threadId: 0, photo: null, logSlot: X_SLOT, logText: fr.slice(3).replace(/\s+/g, ' '), textOnly: true, everywhere: true, xPost: true,
+  return { en: other, fr: esc(fr), threadId: 0, photo: null, logSlot: X_SLOT, logText: fr.slice(3).replace(/\s+/g, ' '), sources, everywhere: true, xPost: true,
     label: '📤 Post X · ' + xSize(fr) + '/' + max + ' caractères', note: trend }
 }
 
@@ -115,7 +117,7 @@ async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolea
   if (!found) return { draft: null, error: 'Recherche indisponible pour le moment. Réessaie plus tard.', trace, next }
   const vague = 'Impossible de rédiger. Réessaie avec un sujet plus précis.'
   if (!cat) {
-    const draft = await xDraft(subject, found.text, '')
+    const draft = await xDraft(subject, found.text, '', found.sources)
     if (draft) draft.note = await alert(draft.logText || subject, 'news')
     return { draft, error: vague, trace: found.trace, job }
   }
@@ -135,7 +137,7 @@ async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<
   const note = [s.wide ? 'Les plus gros titres étaient déjà publiés ou trop anciens : voici une autre actu du moment.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : '', doubt(s.doubt)].filter(Boolean).join(NL)
   if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, everywhere: true } }
   const trend = (s.facts.match(/TREND\W{0,6}([^\n]+)/i)?.[1] || '').replace(/[*"»]+/g, '').trim()
-  const draft = await xDraft(s.item.head, s.facts + NL + stripTags(s.en), s.en, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))
+  const draft = await xDraft(s.item.head, s.facts + NL + stripTags(s.en), s.en, s.sources, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))
   return { draft, error: 'Impossible de rédiger ce post cette fois. Réessaie.', trace: s.trace, job: s.job }
 }
 const make = (ask: Ask, carry: Carry, dry = false) => ask.auto ? fromNews(ask, carry, dry) : fromSubject(ask, carry, dry)
@@ -152,6 +154,30 @@ async function run(token: string, ask: Ask, carry: Carry): Promise<void> {
   else await dmOwner(token, '🚨 ' + error)
 }
 
+// -- Image pour un post X --------------------------------------
+// Les articles deja trouves pour ce post, sinon une photo libre de droits. Aucune recherche Google en plus.
+// used : images deja proposees pour ce post, gardees avec ses sources.
+async function pickImage(id: number): Promise<{ picture: Picture | null; sources: any; trace: string[] } | null> {
+  const res = await db('publish_drafts?id=eq.' + id + '&claimed_at=is.null&select=en,fr,sources'), d = res ? (await res.json())[0] : null
+  if (!d) return null
+  const list = Array.isArray(d.sources) ? d.sources : [], used: string[] = list.filter((s: any) => s.used).map((s: any) => s.used), trace: string[] = []
+  // Auteur a citer : seulement si la mention tient dans le post, sinon X raccourcirait le texte.
+  const only = { skip: used, free: xSize(stripTags(noCredit(d.fr))) + 70 > xMax(await xAccount()) }
+  const [head, ...rest] = stripTags(noCredit(d.fr)).replace('🚨', '').trim().split(NL + NL), summary = rest.join(' ')
+  const c = await checkSources({ text: '', model: '', sources: list.filter((s: any) => s.uri), trace }, { en: noCredit(d.en || ''), fr: noCredit(d.fr), item: { head, summary } }, 60000, true, false, 30, only)
+  const picture = c.picture || (c.outdated ? await themePhoto(head + NL + summary, trace, only) : null)
+  return { picture, trace, sources: picture ? [...list, { used: picture.url }] : list }
+}
+async function addImage(token: string, id: number, message: number): Promise<void> {
+  const found = await pickImage(id)
+  if (!found) return   // publie ou annule entre-temps
+  console.log('image[x ' + id + ']', found.trace.join(' / '))
+  const { picture } = found, sent = picture ? await sendPhoto(token, OWNER_ID, picture, withCredit('🔍 Image proposée pour ton post', picture.credit), { parse_mode: 'HTML' }) : null
+  if (!sent?.fileId) { await dmOwner(token, '😕 Je n\'ai pas trouvé d\'image convaincante pour ce post. Tu peux ajouter la tienne avec « Ajout média », ou le publier tel quel.'); return }
+  await db('publish_drafts?id=eq.' + id, { method: 'PATCH', body: JSON.stringify({ sources: found.sources }) })
+  await setMedia(token, id, message, sent.fileId, picture?.credit)
+}
+
 Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('CRON_SECRET')
   if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
@@ -159,6 +185,12 @@ Deno.serve(async (req: Request) => {
   if (!token) return new Response('missing config', { status: 500 })
   let body: any = {}
   try { body = await req.json() } catch { /* corps invalide */ }
+  const image = Number(body?.image) || 0
+  if (image) {
+    if (body.dryRun === true) { const f = await pickImage(image); return Response.json(f && { trace: f.trace, url: f.picture?.url, credit: f.picture?.credit, sources: f.sources }) }
+    ;(globalThis as any).EdgeRuntime?.waitUntil?.(addImage(token, image, Number(body.message) || 0).catch(async (e) => { console.error('image exception', String(e)); await dmOwner(token, '😕 La recherche d\'image n\'a pas abouti, réessaie.') }))
+    return new Response('accepted', { status: 202 })
+  }
   const ask: Ask = { category: String(body?.category || '').toLowerCase(), subject: String(body?.subject || '').trim(), auto: body?.auto === true }
   if ((!CAT[ask.category] && ask.category !== 'x') || (!ask.subject && !ask.auto)) return new Response(JSON.stringify({ error: 'bad request' }), { status: 400 })
   if (body?.dryRun === true) {

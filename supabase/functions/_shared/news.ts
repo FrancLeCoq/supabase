@@ -159,7 +159,7 @@ export async function relay(fn: string, body: Record<string, unknown>, next?: Ne
   return false
 }
 
-export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean; doubt?: string }   // doubt : erreurs relevees par le controle final (a la demande seulement)
+export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean; doubt?: string; sources?: SearchResult['sources'] }   // doubt : erreurs relevees par le controle final (a la demande seulement)
 export const PRESS_RULES = [
   '- The facts are press articles about the event given on the first line. That line is only a label: the articles prevail. Ignore anything they say about other events, and write in your own words.',
   '- Use the newest state of the facts. If the articles give different figures, use the one of the most recent article, or "at least". A claim or an accusation stays attributed to its author.',
@@ -237,7 +237,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       if (!verified && busy && strict) return fail('verification en attente', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job, checks: checks + 1 }, waitMs: 60000 })
       if (!verified && !busy && o.mode === 'scheduled' && !(unverified && last)) { refuse('NON VERIFIE', head); if (last) unverified = true; continue }
       if (known) trace.push('SUITE DE (' + known.slice(0, 60) + ')')
-      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, doubt: news.errors, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, logText: (theme ? theme + ' — ' : '') + head + ' ' + news.item.summary, picture, trace }
+      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, doubt: news.errors, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, sources: one.sources, logText: (theme ? theme + ' — ' : '') + head + ' ' + news.item.summary, picture, trace }
     }
     wide = true; dry++
     await closeJob(step.job)

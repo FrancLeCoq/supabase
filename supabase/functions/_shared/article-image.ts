@@ -10,7 +10,7 @@
 // ================================================================
 import { type SearchResult, type Source, stripTags, tfetch, webSearch } from './ai.ts'
 
-import { chooseShot, type Picture, themePhoto } from './theme-photo.ts'
+import { chooseShot, type Only, type Picture, themePhoto } from './theme-photo.ts'
 export type { Picture }
 
 const UA = 'Mozilla/5.0 (compatible; NewsImageBot/1.0; link preview)'
@@ -111,7 +111,7 @@ export interface Check { outdated: boolean; verified: boolean; busy: boolean; pi
 //   outdated = les articles dates qui en parlent le mieux ont plus de days jours ;
 //   verified = au moins un article retrouve raconte bien cette actu ;
 //   busy = verification impossible pour l'instant (recherche saturee).
-export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000, wantPhoto = true, needVerified = false, days = 5): Promise<Check> {
+export async function checkSources(found: SearchResult, news: { en: string; fr: string; item: { head: string; summary: string } }, leftMs = 60000, wantPhoto = true, needVerified = false, days = 5, only: Only = {}): Promise<Check> {
   const wanted = keywords(stripTags(news.en + ' ' + news.fr)), now = Date.now(), trace = found.trace
   const recent = (c: Candidate) => c.published > now - days * 86400000
   const story = news.item.head + '\n' + news.item.summary
@@ -131,12 +131,12 @@ export async function checkSources(found: SearchResult, news: { en: string; fr: 
   if (dated.length && !dated.some((c) => recent(c) && c.score >= best * 0.6)) return { outdated: true, verified, busy, picture: null }
   if (!wantPhoto || (needVerified && !verified)) return { outdated: false, verified, busy, picture: null }
   // Photos d'articles : le modele les regarde et ecarte logos et hors-sujet.
-  const usable = pages.filter((c) => c.image && (!c.published || recent(c))).sort((a, b) => b.score - a.score).slice(0, 3)
+  const usable = pages.filter((c) => c.image && !only.skip?.includes(c.image) && (!c.published || recent(c))).sort((a, b) => b.score - a.score).slice(0, 3)
   const shots = (await Promise.all(usable.map(download))).filter((p): p is Picture => !!p && p.bytes.length < 5 * 1024 * 1024)
   if (shots.length) {
     const pick = await chooseShot(story, shots.map((p) => ({ bytes: p.bytes, mime: p.mime, note: 'picture of the press article ' + new URL(p.page).hostname })))
     if (pick === null || pick >= 0) { trace.push('photo article'); return { outdated: false, verified, busy, picture: shots[pick || 0] } }
     trace.push('photos article refusees')
   }
-  return { outdated: false, verified, busy, picture: await themePhoto(story, trace) }
+  return { outdated: false, verified, busy, picture: await themePhoto(story, trace, only) }
 }
