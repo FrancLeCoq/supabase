@@ -21,6 +21,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const MAX_SCORE   = 1_000_000   // garde-fou : au-dela, la valeur est refusee
 const MAX_LEVELS  = 50
+const LEVEL_REWARD = 600         // $FRANC par niveau termine, comme dans le jeu
+const MIN_LEVEL_MS = 3000        // en dessous, un niveau n'a pas pu etre joue
 const MAX_RUN_MS  = 24 * 3600_000   // duree de partie plausible (24 h)
 const MAX_AGE_SEC = 24 * 3600   // fenetre anti-rejeu sur auth_date
 const TOP_N       = 3
@@ -113,6 +115,17 @@ function msOrNull(v: unknown): number | null | undefined {
   return v
 }
 
+/**
+ * Le score d'une aventure ne peut etre que 600 par niveau termine. Les anciens
+ * clients comptaient le niveau en cours dans `levels` : on tolere donc un score
+ * inferieur a 600 x levels, jamais superieur. Ce n'est pas une preuve que la
+ * partie a ete jouee, mais un total invente ne passe plus.
+ */
+export function plausible(score: number, levels: number, durMs: number | null): boolean {
+  if (score % LEVEL_REWARD !== 0 || score > LEVEL_REWARD * levels) return false
+  return durMs === null || durMs >= (score / LEVEL_REWARD) * MIN_LEVEL_MS
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   const headers = { 'Content-Type': 'application/json', ...CORS }
@@ -163,7 +176,7 @@ Deno.serve(async (req) => {
       const levels = intIn(body?.levels, MAX_LEVELS)
       // la duree sert a departager les ex aequo ; absente = accepte (ancien client)
       const durMs  = msOrNull(body?.duration_ms)
-      if (score === null || levels === null || durMs === undefined) {
+      if (score === null || levels === null || durMs === undefined || !plausible(score, levels, durMs)) {
         return new Response(JSON.stringify({ ok: false, error: 'Invalid score' }), { status: 400, headers })
       }
       const { data, error } = await supabase.rpc('chickenblast_submit_score', {
