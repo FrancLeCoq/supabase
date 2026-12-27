@@ -1,9 +1,9 @@
 // ================================================================
-//  draft.ts — actu prete a publier : /f1 /motogp /worldroost /frenchcoop /crypto /people /x, tendance de /trend,
+//  draft.ts — actu prete a publier : /f1 /motogp /worldroost /frenchcoop /crypto /people /x /fun, tendance de /trend,
 //  /f1news /gpnews, et actus automatiques a valider. Sous l'apercu (sendDraft) :
 //    1. avec ou sans image. Avec : le owner envoie sa photo, sa video ou son GIF, garde la photo
 //       trouvee avec l'actu, ou en fait chercher une ;
-//    2. ou publier : les cases de /post (boutons pr:*, choiceKeyboard).
+//    2. ou publier : les cases de /post (boutons pr:*, choiceKeyboard), tout de suite ou plus tard (prog.ts).
 //    nw:img | txt | keep | find | back : <brouillon> ; pd:no annule.
 //    admin_pending : "nw:<brouillon>", en attente du fichier.
 //  Reseaux toujours en francais ; Telegram dans les deux langues.
@@ -19,26 +19,34 @@ import { choiceKeyboard, publishPost, send, WHERE } from './post.ts'
 export interface Row { id: number; en: string; fr: string; html: boolean; thread_id: number; photo_file_id: string | null; log_slot: string | null; log_text: string | null; sources: any[] | null }
 export const GONE = '⚠️ Cette actu est déjà publiée ou annulée. Relance la commande.'
 const open = (id: number) => 'publish_drafts?id=eq.' + id + '&claimed_at=is.null'
-const TITLES: Record<string, string> = { x_post: 'Post X', people: 'Actu people' }   // titre du bilan
+// Titre du bilan. Slot "post" : le texte de /fun, compte comme un post du owner.
+export const titleOf = (d: Row) => ({ x_post: 'Post X', people: 'Actu people', post: 'Post fun' } as Record<string, string>)[d.log_slot || ''] || 'Breaking news'
+export const homeOf = (d: Row) => d.log_slot === 'post' ? 'fr' as const : 'en' as const   // langue affichee d'abord sur Telegram
 // Un /post n'a que son texte, dans en ; une actu a toujours ses deux langues.
-const plain = (d: Row) => stripTags(d.fr)
+export const plain = (d: Row) => stripTags(d.fr)
 // Case cochee d'office : le sujet de la commande, ou X pour /x. Tout reste modifiable.
 const start = (d: Row) => d.log_slot === 'x_post' ? 4 : 1 | Math.max(0, TOPICS.findIndex((t) => t.threadId === Number(d.thread_id) && !t.chatId)) << 8
 
 export const placesKeyboard = (d: Row, mask: number) => d.fr ? choiceKeyboard(d.id, mask, d.photo_file_id || '', plain(d), 'news') : choiceKeyboard(d.id, mask, d.photo_file_id || '', d.en || '')
+const head = (media: string) => !media ? '📝 Sans image.' : isGif(media) ? '🎞️ Avec le GIF.' : isClip(media) ? '🎬 Avec la vidéo.' : '🖼️ Avec la photo.'
+// Message « ou publier », tel qu'il etait avant « Publier plus tard ».
+export const places = async (d: Row, mask: number) => ({ text: (d.fr ? head(d.photo_file_id || '') + '\n\n' : '') + WHERE(d.photo_file_id || '', d.fr ? plain(d) : d.en || ''), reply_markup: await placesKeyboard(d, mask) })
 export async function publishDraft(token: string, d: Row, mask: number): Promise<boolean> {
   if (!d.fr) return publishPost(token, d.en, d.photo_file_id || '', mask)
-  const error = await send(token, { home: 'en', en: d.en, fr: d.fr, net: d.fr, log: { slot: d.log_slot || '', text: d.log_text || '' } }, d.photo_file_id || '', mask, TITLES[d.log_slot || ''] || 'Breaking news')
+  const error = await send(token, { home: homeOf(d), en: d.en, fr: d.fr, net: d.fr, log: { slot: d.log_slot || '', text: d.log_text || '' } }, d.photo_file_id || '', mask, titleOf(d))
   if (error) await dmOwner(token, '❌ ' + error + ' Rien n\'a été publié.')
   return !error
 }
-export const forget = (id: number) => db('admin_pending?action=eq.nw:' + id, { method: 'DELETE' })
+// Plus rien n'est attendu pour ce brouillon : ni fichier, ni date.
+export const forget = (id: number) => Promise.all(['eq.nw:' + id, 'like.later:' + id + ':*'].map((f) => db('admin_pending?action=' + f, { method: 'DELETE' })))
 
 // Le dernier message du dialogue change sur place ; sous l'apercu ou une image, un nouveau le suit.
 async function show(token: string, message: any, text: string, inline_keyboard: any[][]): Promise<void> {
   const at = { chat_id: OWNER_ID, message_id: message?.message_id }
-  if (message?.text && !message.text.startsWith('Aperçu') && await tg(token, 'editMessageText', { ...at, text, reply_markup: { inline_keyboard } })) return
-  if (message) await tg(token, 'editMessageReplyMarkup', { ...at, reply_markup: { inline_keyboard: [] } })
+  if (message?.text && !/^(Aperçu|😂)/u.test(message.text) && await tg(token, 'editMessageText', { ...at, text, reply_markup: { inline_keyboard } })) return
+  // /fun : le lien du post reste, il sert a recuperer la video.
+  const kept = (message?.reply_markup?.inline_keyboard || []).map((r: any[]) => r.filter((b) => !/^(nw|pd|xm):/.test(b.callback_data || ''))).filter((r: any[]) => r.length)
+  if (message) await tg(token, 'editMessageReplyMarkup', { ...at, reply_markup: { inline_keyboard: kept } })
   await tg(token, 'sendMessage', { chat_id: OWNER_ID, text, reply_markup: { inline_keyboard } })
 }
 // Media retenu ('' : aucun), puis les cases. Le credit d'une photo ne reste que si elle part avec le texte.
@@ -46,8 +54,8 @@ async function choose(token: string, d: Row, message: any, media: string, credit
   const text = { en: withCredit(noCredit(d.en), credit), fr: withCredit(noCredit(d.fr), credit) }
   const res = await db(open(d.id), { method: 'PATCH', body: JSON.stringify({ photo_file_id: media || null, ...text }) }, 'return=representation'), saved: Row | undefined = res ? (await res.json())[0] : undefined
   if (!saved) { await dmOwner(token, GONE); return }
-  const what = !media ? '📝 Sans image.' : isGif(media) ? '🎞️ Avec le GIF.' : isClip(media) ? '🎬 Avec la vidéo.' : '🖼️ Avec la photo.'
-  await show(token, message, what + '\n\n' + WHERE(media, plain(saved)), (await placesKeyboard(saved, start(saved))).inline_keyboard)
+  const next = await places(saved, start(saved))
+  await show(token, message, next.text, next.reply_markup.inline_keyboard)
 }
 
 // Boutons des apercus envoyes avant le 27/12/2026 : ils menent au nouveau dialogue (a retirer mi-janvier).

@@ -1,5 +1,5 @@
 // ================================================================
-//  _shared/topics.ts — sujets Telegram proposes par /post et /postprog.
+//  _shared/topics.ts — sujets Telegram proposes par /post et les actus.
 //  Le rang d'un sujet est garde dans les boutons et dans scheduled_posts
 //  (voir post.ts) : en ajouter un a la fin, jamais au milieu.
 // ================================================================

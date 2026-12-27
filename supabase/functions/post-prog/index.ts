@@ -1,5 +1,5 @@
 // ================================================================
-//  post-prog — publie un post de /postprog a l'heure choisie.
+//  post-prog — publie un post ou une actu programmee a l'heure choisie (« Publier plus tard »).
 //  POST (x-cron-secret) { id }, appele chaque minute par le cron scheduled-posts,
 //       ou { report } : envoie le bilan d'un post, 5 min apres (cron post-reports).
 // ================================================================

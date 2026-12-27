@@ -33,6 +33,8 @@ lines = `1. [${both}] IMPACT 8: Zaza leaves television\n2. [${ids[1]}] IMPACT 7:
 titles = '1 | Zaza quitte la télé après 20 ans | Elle dit que « rien ne sera plus comme avant »\n2 | NON\n3 | Un tiktokeur célèbre grâce à son péage | Ses vidéos divisent tout le pays'
 reset({ pages }); await quiet(() => call(T, { kind: 'people' })); const m = text(), kb = m.reply_markup.inline_keyboard
 ok('sujets numerotes a la suite, journaux en lien, sujet refuse absent', /1️⃣ <b>Zaza quitte la télé après 20 ans<\/b>\nElle dit/.test(m.text) && /2️⃣ <b>Un tiktokeur/.test(m.text) && !/Momo/.test(m.text) && /<a href="https:\/\/www\.public\.fr\/a">public\.fr<\/a>/.test(m.text) && /closermag\.fr<\/a>/.test(m.text), m.text)
+titles = '3 | Un tiktokeur célèbre grâce à son péage | Ses vidéos divisent\n1 | Zaza quitte la télé après 20 ans | Elle dit tout'
+reset({ pages }); await quiet(() => call(T, { kind: 'people' })); ok('toujours du plus fort au moins fort', /1️⃣ <b>Zaza[\s\S]*2️⃣ <b>Un tiktokeur/.test(text().text), text().text)
 ok('boutons', kb.flat().map((b) => b.callback_data).join() === 'pe:1,pe:2,pe:more,pe:own', kb)
 ok('sujets proposes notes ; aucune recherche Google', w.posted.length === 2 && w.posted.every((p) => p.slot === 'people_idea') && !w.prompts.length, w.posted)
 ok('garde-fous dans la consigne', /mineur/.test(sort) && /orientation sexuelle/.test(sort) && /« selon… »/.test(sort) && /qu'une étiquette/.test(sort) && /si les gens sont ravis/.test(sort), sort)

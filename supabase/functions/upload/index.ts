@@ -1,5 +1,5 @@
 // ================================================================
-//  upload — page d'envoi des videos lourdes (/post, /postprog).
+//  upload — page d'envoi des videos lourdes (/post et actus).
 //  POST { initData, id, size, type } depuis la page : rend un lien de depot. Reserve au owner,
 //       reconnu par la signature de Telegram, pour un envoi attendu par le bot.
 //  POST (x-cron-secret) { clean: [ids] } : efface les fichiers dont plus aucun post ne se sert.

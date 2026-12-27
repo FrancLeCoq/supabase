@@ -29,9 +29,10 @@ reset();await post.publishPost('t','','PH',TG|X);ok('photo sans texte : rien',!r
 reset();refuse=true;await post.publishPost('t','Une actu dans le vide et la nuit','',TG);ok('refus Telegram : rien inscrit',!row().length,row())
 reset();await post.publishPost('t','Un post coquin pour la nuit et les amis','PH',TG|7<<8);ok('Golden Rooster : a part',row()[0].slot==='post_hot'&&!(await has(/coquin/)).length&&(await pub.ownerPosts(true)).length===1,row())
 ok('rangs inchanges',topics.TOPICS.map(t=>t.name.replace(/^\S+ /,'')).join()==='General,French Coop,World Roost,Crypto Coop,Hot Wings,Formula 1,MotoGP,Golden Rooster'&&!topics.isAdult(X|7<<8&0)&&topics.isAdult(1|4<<8)&&!topics.isAdult(1|5<<8))
-// /postprog
-reset();await prog.askProg('t','Le Louvre ferme ses portes pour un an','');const p=T.scheduled_posts[0];ok('programme sans date : ne compte pas',!(await has(/Louvre/)).length)
-p.places=X;p.fr='Le Louvre ferme ses portes pour un an';p.en='';p.publish_at=new Date(Date.now()+864e5).toISOString();p.created_at=new Date(Date.now()-20*864e5).toISOString()
+// « Publier plus tard »
+reset();T.publish_drafts.push({id:5,en:'Le Louvre ferme ses portes pour un an',fr:'',photo_file_id:null,claimed_at:null,created_at:new Date().toISOString()});ok('/post pas encore date : ne compte pas',!(await has(/Louvre/)).length)
+await prog.setLater('t','later:5:'+X+':3','demain 9h');const p=T.scheduled_posts[0];ok('le brouillon est devenu un post programme',p?.places===X&&!T.publish_drafts.length,T)
+p.created_at=new Date(Date.now()-20*864e5).toISOString()
 ok('programme : compte deja, meme prepare il y a 20 jours',(await has(/Louvre/)).length===1&&(await has(/Louvre/,'racing')).length===1);ok('alerte « deja publie » : seulement le publie',!(await has(/Louvre/,'news',false)).length)
 const copy={...p};await prog.progButton('t','pl:yes:'+p.id,{message_id:3});ok('annule : ne compte plus',!T.scheduled_posts.length&&!(await has(/Louvre/)).length)
 T.scheduled_posts.push({...copy,publish_at:new Date(Date.now()-1000).toISOString()});await prog.publishScheduled('t',copy.id);ok('parti : une seule fois, date du jour',!T.scheduled_posts.length&&row().length===1&&(await has(/Louvre/)).length===1&&(await has(/Louvre/))[0].slice(0,5)===new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',day:'2-digit',month:'2-digit'}).format(new Date()),row(),T.scheduled_posts)
