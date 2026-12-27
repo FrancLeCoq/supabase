@@ -7,8 +7,9 @@
 //    • 'submit' → enregistre un run termine puis renvoie le classement
 //
 //  Un joueur = une ligne. On ne garde que son MEILLEUR score :
-//  un nouveau run n'ecrase le precedent que s'il est strictement
-//  superieur (logique cote SQL, fonction chickenblast_submit_score).
+//  un nouveau run n'ecrase le precedent que s'il rapporte plus de
+//  $FRANC, ou autant en moins de temps (logique cote SQL, fonction
+//  chickenblast_submit_score).
 //
 //  Securite : contrairement aux anciennes fonctions du projet, les
 //  initData sont verifiees par HMAC-SHA256 avec BOT_TOKEN (methode
@@ -34,7 +35,7 @@ const CORS = {
 }
 
 /* ── HMAC helpers (Web Crypto) ─────────────────────────────── */
-async function hmac(key: Uint8Array, msg: string): Promise<Uint8Array> {
+async function hmac(key: Uint8Array<ArrayBuffer>, msg: string): Promise<Uint8Array<ArrayBuffer>> {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
   return new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)))
 }
@@ -162,7 +163,7 @@ Deno.serve(async (req) => {
       Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,
     )
 
-    let submitted: { improved: boolean; previous: number | null; best: number } | null = null
+    let submitted: { improved: boolean; previous: number | null } | null = null
 
     if (action === 'submit') {
       if (!user) {
@@ -209,8 +210,8 @@ Deno.serve(async (req) => {
       top:   (board as any)?.top   ?? [],
       me:    (board as any)?.me    ?? null,
       total: (board as any)?.total ?? 0,
-      improved: submitted?.improved ?? null,
-      previous: submitted?.previous ?? null,
+      improved: (submitted as any)?.improved ?? null,
+      previous: (submitted as any)?.previous ?? null,
     }), { headers })
 
   } catch (err) {
