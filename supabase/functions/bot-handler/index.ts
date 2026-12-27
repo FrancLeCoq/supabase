@@ -29,6 +29,7 @@ import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, maxText, readMedia } from './post.ts'
 import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
 import { attach, draftButton, forget, isDraft, placesKeyboard, publishDraft } from './draft.ts'
+import { askPeople, isPeople, peopleButton } from './people.ts'
 import { checkXp } from './xp.ts'
 import { askProg, isProg, postList, progButton, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
@@ -48,8 +49,9 @@ const BN_META: Record<string, BnMeta> = {
   '/frenchcoop': { cat: 'frenchcoop', emoji: '🇫🇷', label: 'French Coop' },
   '/crypto':     { cat: 'crypto',     emoji: '⚡', label: 'Crypto' },
   '/x':          { cat: 'x',          emoji: '📤', label: 'Post X' },
+  '/people':     { cat: 'people',     emoji: '⭐', label: 'Actu people' },
 }
-const bnTitle = (m: BnMeta) => m.emoji + ' <b>' + (m.cat === 'x' ? '' : 'Breaking news ') + m.label + '</b>'
+const bnTitle = (m: BnMeta) => m.emoji + ' <b>' + (/^(x|people)$/.test(m.cat) ? '' : 'Breaking news ') + m.label + '</b>'
 const bnWait = (m: BnMeta) => m.cat === 'x' ? '⏳ je rédige ton post et je te montre l\'aperçu…' : '⏳ je rédige et je te montre l\'aperçu EN+FR…'
 const bnAuto = (m: BnMeta) => m.cat === 'x' ? '⏳ je pars de la plus grosse tendance du moment en France, aperçu dans une minute ou deux…' : '⏳ je cherche la plus grosse actu des 12 dernières heures, aperçu dans une minute ou deux…'
 // Lance une fonction du projet sans attendre sa reponse.
@@ -599,6 +601,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── /people : un numero de la liste, d'autres sujets, ou mon sujet (OWNER) ──
+      if (isPeople(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(peopleButton(cbToken, cb.data, cb.message, runFn).catch((e) => console.error('people:', String(e))))
+        return new Response('ok')
+      }
+
       // ── /postprog, /postlist (OWNER) ──
       if (isProg(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(progButton(cbToken, cb.data, cb.message).catch((e) => console.error('postprog:', String(e))))
@@ -1056,6 +1064,7 @@ Deno.serve(async (req) => {
     //  Aperçu envoyé au owner par « breaking-news » : avec ou sans image, puis où publier (draft.ts).
     //  Le sujet peut aussi suivre la commande : « /f1 Toto Wolff en vacances… ».
     //  /trend (OWNER) — tendances X en France, ou le post à ne pas louper ; /fun — un post drôle venu de X (« trends »).
+    //  /people (OWNER) — les sujets people du moment, au choix (people.ts), ou « /people un nom ».
     // ══════════════════════════════════════════════════════════
     {
       const firstTok = text.split(/\s+/)[0], meta = BN_META[firstTok]
@@ -1069,6 +1078,7 @@ Deno.serve(async (req) => {
         }
         const inline = rawText.slice(firstTok.length).trim()   // sujet éventuel collé après la commande
         if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }]] } })
+        else if (meta.cat === 'people' && !inline) await askPeople(token, runFn)
         else if (inline) {
           runFn('breaking-news', { category: meta.cat, subject: inline })
           await sendMessage(token, chatId, bnTitle(meta) + ' — ' + bnWait(meta))
@@ -1103,7 +1113,7 @@ Deno.serve(async (req) => {
         `<b>3️⃣ Breaking news perso</b>\n` +
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X : 280 caractères au plus, 480 avec X payant\n` +
-        `<i>(automatique ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix)</i>\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt pour ton /post\n` +
+        `<i>(automatique ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix)</i>\n/people — Les sujets people qui font parler, tu en choisis un (ou /people suivi d’un nom)\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt pour ton /post\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction\n/postprog — Pareil, à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler tes posts programmés\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +

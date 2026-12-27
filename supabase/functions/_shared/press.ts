@@ -37,10 +37,16 @@ const FEEDS = {
     'https://rss.dw.com/rdf/rss-en-eu', 'https://rss.nytimes.com/services/xml/rss/nyt/Europe.xml', 'https://www.rfi.fr/fr/europe/rss', 'https://www.spiegel.de/international/index.rss', PAIS, EURONEWS],
   crypto: ['https://cointelegraph.com/rss', 'https://decrypt.co/feed', 'https://www.theblock.co/rss.xml', 'https://bitcoinmagazine.com/.rss/full/', 'https://cryptoslate.com/feed/', 'https://beincrypto.com/feed/', 'https://crypto.news/feed/',
     'https://www.dlnews.com/arc/outboundfeeds/rss/', 'https://blockworks.co/feed', 'https://protos.com/feed/', 'https://journalducoin.com/feed/', 'https://cryptoast.fr/feed/'],
+  // Presse people et phenomenes du web, puis generalistes : un sujet people repris par eux fait vraiment parler. (verifies le 27/12/2026)
+  people: ['https://www.public.fr/feed', 'https://www.closermag.fr/feed', 'https://www.bfmtv.com/rss/people/', 'https://www.cnews.fr/rss/categorie/people', 'https://www.20minutes.fr/feeds/rss-people.xml', 'https://www.parismatch.com/rss.xml',
+    'https://www.toutelatele.com/spip.php?page=backend', 'https://www.telestar.fr/feed', 'https://www.melty.fr/feed', 'https://www.booska-p.com/feed/', 'https://www.konbini.com/feed/', 'https://www.vanityfair.fr/feed/rss',
+    'https://www.letribunaldunet.fr/feed', 'https://www.75secondes.fr/feed', 'https://vl-media.fr/feed/', 'https://www.jeanmarcmorandini.com/rss.xml', 'https://rmc.bfmtv.com/rss/actualites/', 'https://www.bfmtv.com/rss/news-24-7/',
+    'https://www.20minutes.fr/feeds/rss-une.xml', 'https://www.huffingtonpost.fr/rss/all_headline.xml', 'https://www.tf1info.fr/feeds/rss-une.xml', 'https://www.cnews.fr/rss.xml'],
   f1: F1, motogp: GP, racing: [...F1, ...GP],
 }
 export type Beat = keyof typeof FEEDS
-export interface Press { beat: Beat; brief: string }   // brief : ce que cherche la rubrique
+// brief : ce que cherche la rubrique ; scale et skip : autre bareme et autres exclusions ; count : evenements rendus.
+export interface Press { beat: Beat; brief: string; scale?: string; skip?: string; count?: number }
 
 export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard facts: transfer, contract, team or staff change, regulation, controversy, injury, result. When they are rare (winter break), a new and significant statement by a rider, a driver, a team boss or an organiser about the future also fits. Never a season recap, a ranking or an old memory.'
 
@@ -92,6 +98,12 @@ async function regroup(events: { ids: number[]; head: string }[], list: Article[
   })
 }
 
+// Articles choisis par le owner (/people) : meme forme que pressEvents. null : aucun n'est lisible.
+export async function readPages(head: string, urls: string[]): Promise<SearchResult | null> {
+  const pages = (await Promise.all(urls.map(async (url) => ({ url, text: articleText((await open(url, 9000)).html) })))).filter((p) => p.text.length >= 300)
+  return pages.length ? { model: 'presse', trace: ['articles lus : ' + pages.length + '/' + urls.length], sources: urls.map((uri) => ({ uri, title: host(uri) })),
+    text: ['EVENT 1: ' + head, 'PRESS ARTICLES about this event:', ...pages.map((p) => '- ' + host(p.url) + ': ' + p.text)].join(NL) } : null
+}
 // Articles qui parlent d'un texte deja ecrit (photo d'un post X), sans IA ni recherche Google. Rubriques generales d'abord.
 export async function pressPages(text: string, trace: string[]): Promise<{ uri: string; title: string; at: number }[]> {
   const mine = stems(text), general = new Set([...FEEDS.world, ...FEEDS.france, ...FEEDS.europe]), rest = new Set(Object.values(FEEDS).flat().filter((f) => !general.has(f)))
@@ -110,7 +122,7 @@ export async function pressPages(text: string, trace: string[]): Promise<{ uri: 
 const weight = (e: { impact: number; outlets: number }) => e.impact + Math.min(e.outlets, 6) / 2
 // found absent : rien d'exploitable, la recherche Google prend le relais avec leads.
 export async function pressEvents(o: Press, covered: string[], days: number): Promise<{ found?: SearchResult; leads: string[]; trace: string[] }> {
-  const general = /^(world|france|europe)$/.test(o.beat), now = Date.now(), since = now - Math.max(30, days * 24) * HOUR, seen = new Set<string>()
+  const count = o.count || EVENTS, general = /^(world|france|europe)$/.test(o.beat), now = Date.now(), since = now - Math.max(30, days * 24) * HOUR, seen = new Set<string>()
   const read = await Promise.all(FEEDS[o.beat].map(async (f) => parseFeed((await open(f, 9000)).html).filter((a) => a.title && a.at > since && a.at < now + HOUR).sort((a, b) => b.at - a.at).slice(0, PER_FEED)))
   const list = read.flat().filter((a) => !seen.has(a.url) && seen.add(a.url)), mute = FEEDS[o.beat].filter((_, i) => !read[i].length).map(host)
   const trace = ['presse: ' + read.filter((r) => r.length).length + '/' + read.length + ' flux, ' + list.length + ' titres' + (mute.length ? ' (rien de recent : ' + mute.join(', ') + ')' : '')]
@@ -123,9 +135,9 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     ...list.map((a, i) => (i + 1) + ' | ' + host(a.url) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
     'Group the headlines that report the SAME precise event, in French or in English, then give the ' + RANKED + ' most important events that fit this edition, the most important first.',
     'How to rank: first what the major outlets are leading with (the number of different outlets is the best clue), then the real impact on people, then how fresh it is.',
-    'IMPACT is a mark for this edition: 10 = a turning point for the world or for what this edition puts first, 8 = changes the life, the money or the safety of millions of people, 6 = clear national or sector-wide consequences, 3 = a local crime, accident or court case, however shocking, 2 = speeches, greetings, videos, celebrities, curiosities.',
+    'IMPACT is a mark for this edition: ' + (o.scale || '10 = a turning point for the world or for what this edition puts first, 8 = changes the life, the money or the safety of millions of people, 6 = clear national or sector-wide consequences, 3 = a local crime, accident or court case, however shocking, 2 = speeches, greetings, videos, celebrities, curiosities.'),
     ...(general ? ['Add LOCAL after the mark when it is a crime, an accident, a fire, a disappearance or a court case that only concerns the people involved or one town. Do NOT add it when the story has become national: the government or parliament reacts, it starts a national debate, protests or a new rule, the toll is exceptional, or it paralyses a large part of the country.'] : []),
-    'SKIP opinion, analysis, recaps, retrospectives and year reviews, interviews without a new fact, guides, reviews, rumours, adverts, gossip, forecasts, and events older than ' + days + ' day(s).',
+    'SKIP ' + (o.skip || 'opinion, analysis, recaps, retrospectives and year reviews, interviews without a new fact, guides, reviews, rumours, adverts, gossip, forecasts') + ', and events older than ' + days + ' day(s).',
     'Always give ' + RANKED + ' events, unless the headlines hold fewer real ones. One line per event and nothing else, exactly like this:',
     '1. [12, 40, 57] IMPACT 8: <what happened, in English, 18 words at most>', '2. [3, 88] IMPACT 6: <what happened, in English, 18 words at most>', ...(general ? ['3. [21] IMPACT 3 LOCAL: <what happened, in English, 18 words at most>'] : []),
     'The brackets hold the numbers of ALL the headlines about this event. If no headline fits at all, reply exactly: NONE',
@@ -136,7 +148,7 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     return { ...e, head, items, outlets, risen, local: e.local && !risen, impact: risen ? Math.max(6, e.impact) : e.impact }
   }).filter((e) => e.items.length && e.impact >= FLOOR)
     // Un fait divers local passe apres tous les sujets nationaux ; ensuite l'importance, puis le nombre de medias.
-    .sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a)).slice(0, EVENTS + 1)
+    .sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a)).slice(0, count + 1)
   ranked.forEach((e, i) => {
     if (!sorted[i].items.length) trace.push('sans article : ' + e.head)
     else if (e.impact < FLOOR && !events.some((x) => x.items === sorted[i].items)) trace.push('ecarte (impact ' + e.impact + ', ' + new Set(sorted[i].items.map((a) => host(a.url))).size + ' medias' + (e.local ? ', fait divers local' : '') + ') : ' + sorted[i].head)
@@ -152,7 +164,7 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     // Page fermee aux robots : le resume du flux suffit parfois.
     const pages = opened[i].map((p) => ({ a: p.a, text: p.text.length >= 400 ? p.text : p.a.desc.length >= 100 ? p.a.desc : '' })).filter((p) => p.text).sort((x, y) => Number(y.text.length >= 400) - Number(x.text.length >= 400))
     trace.push('[impact ' + e.impact + ', ' + e.outlets + ' medias, ' + pages.length + ' lus' + (e.local ? ', fait divers local' : e.risen ? ', fait divers devenu national' : '') + '] ' + e.head)
-    if (texts.length >= EVENTS || pages.reduce((n, p) => n + p.text.length, 0) < 300) { leads.push(e.head); return }
+    if (texts.length >= count || pages.reduce((n, p) => n + p.text.length, 0) < 300) { leads.push(e.head); return }
     const head = e.head.replace(/^[^\p{L}\d$€"«]+/u, ''), sport = o.beat === 'racing' ? ['SPORT: ' + (e.items.filter((a) => /moto-?gp/i.test(a.url + ' ' + a.title)).length * 2 > e.items.length ? 'MotoGP' : 'F1')] : []
     texts.push(['EVENT ' + (texts.length + 1) + ': ' + head, ...sport, 'PRESS ARTICLES about this event (' + e.outlets + ' outlets report it):',
       ...pages.slice(0, READ).map((p) => '- ' + host(p.a.url) + ', published ' + when(p.a.at) + ': ' + p.a.title + '. ' + p.text)].join(NL))

@@ -19,7 +19,7 @@ export function sameStory(a: string, b: string): boolean {
 // Les groupes d'une famille partagent leur memoire : une actu du World Roost ne
 // revient ni dans le French Coop, ni dans Crypto Coop, ni sur X (memes reseaux).
 const FAMILY = {
-  news: ['wr_morning', 'wr_eco', 'wr_midday', 'wr_tech', 'wr_evening', 'wr_demand', 'fr_morning', 'fr_eu', 'fr_evening', 'fr_demand', 'morning', 'midday', 'x_post'],
+  news: ['wr_morning', 'wr_eco', 'wr_midday', 'wr_tech', 'wr_evening', 'wr_demand', 'fr_morning', 'fr_eu', 'fr_evening', 'fr_demand', 'morning', 'midday', 'x_post', 'people'],
   racing: ['racing_f1_news', 'racing_gp_news'],
 }
 export type Family = keyof typeof FAMILY
