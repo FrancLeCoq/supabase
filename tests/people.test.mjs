@@ -35,7 +35,7 @@ reset({ pages }); await quiet(() => call(T, { kind: 'people' })); const m = text
 ok('sujets numerotes a la suite, journaux en lien, sujet refuse absent', /1️⃣ <b>Zaza quitte la télé après 20 ans<\/b>\nElle dit/.test(m.text) && /2️⃣ <b>Un tiktokeur/.test(m.text) && !/Momo/.test(m.text) && /<a href="https:\/\/www\.public\.fr\/a">public\.fr<\/a>/.test(m.text) && /closermag\.fr<\/a>/.test(m.text), m.text)
 ok('boutons', kb.flat().map((b) => b.callback_data).join() === 'pe:1,pe:2,pe:more,pe:own', kb)
 ok('sujets proposes notes ; aucune recherche Google', w.posted.length === 2 && w.posted.every((p) => p.slot === 'people_idea') && !w.prompts.length, w.posted)
-ok('garde-fous dans la consigne', /mineur/.test(sort) && /orientation sexuelle/.test(sort) && /« selon… »/.test(sort), sort)
+ok('garde-fous dans la consigne', /mineur/.test(sort) && /orientation sexuelle/.test(sort) && /« selon… »/.test(sort) && /qu'une étiquette/.test(sort) && /si les gens sont ravis/.test(sort), sort)
 reset({ pages, log: [{ slot: 'people_idea', summary: 'Zaza quitte la télé', created_at: new Date().toISOString() }, { slot: 'people', summary: 'Vieille actu people', created_at: new Date().toISOString() }] })
 await quiet(() => call(T, { kind: 'people', more: true })); ok('« D\'autres sujets » : ceux deja vus et deja publies sont exclus', /already proposed: Zaza quitte la télé/.test(rank.at(-1)) && /Vieille actu people/.test(rank.at(-1)), rank.at(-1).slice(0, 2500))
 await quiet(() => call(T, { kind: 'people' })); ok('nouvelle demande simple : ils peuvent revenir', !/already proposed/.test(rank.at(-1)))
