@@ -1,13 +1,15 @@
 // ================================================================
-//  trends — /trend et /fun du owner, reponse en message prive.
-//  POST (x-cron-secret) { kind: 'rank' | 'post' | 'fun' } ; dryRun: true -> texte seul (google: false = sans recherche).
+//  trends — /trend, /fun et /people du owner, reponse en message prive.
+//  POST (x-cron-secret) { kind: 'rank' | 'post' | 'fun' | 'people' } ; dryRun: true -> texte seul (google: false = sans recherche).
 //    rank : classement des tendances X en France, a l'instant.
 //    post : le post X a ne pas louper des 12 dernieres heures.
 //    fun  : un post X drole ou decale, avec un texte pret a coller. Jamais deux fois le meme en 7 jours. Rien n'est publie.
+//    people : les sujets people du moment (people.ts) ; more: true -> sans ceux deja proposes.
 // ================================================================
 import { esc, formatCall, isNone, proofread } from '../_shared/ai.ts'
 import { logTopic, MEMORY_DAYS, OWNER_ID, recentTopics, tg } from '../_shared/publish.ts'
 import { bigPosts, franceTrends, funPosts, type Post, short, xSearch } from '../_shared/trends.ts'
+import { people } from './people.ts'
 
 const NL = String.fromCharCode(10)
 const hour = (at: number) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(new Date(at)).replace(':', 'h')
@@ -16,7 +18,7 @@ const day = (at: number) => new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe
 // Recherche de X triee par popularite : posts en francais tres aimes depuis 12 h.
 const topOnX = () => ({ text: '🔝 Les plus aimés, directement sur X', url: xSearch('lang:fr min_faves:5000 since_time:' + Math.floor(Date.now() / 1000 - 43200) + ' -filter:replies', true) })
 // done : a noter seulement une fois le message arrive.
-interface Answer { text: string; rows: any[][]; done?: () => Promise<void> }
+export interface Answer { text: string; rows: any[][]; done?: () => Promise<void> }
 
 async function rank(): Promise<Answer> {
   const { list, site } = await franceTrends()
@@ -102,7 +104,7 @@ Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('CRON_SECRET'), token = Deno.env.get('BOT_TOKEN')
   if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
   if (!token) return new Response('missing config', { status: 500 })
-  const body = await req.json().catch(() => ({})), run = ({ post, rank, fun } as Record<string, (google?: boolean) => Promise<Answer>>)[body?.kind]
+  const body = await req.json().catch(() => ({})), run = ({ post, rank, fun, people: () => people(body.more === true) } as Record<string, (google?: boolean) => Promise<Answer>>)[body?.kind]
   if (!run) return new Response('bad request', { status: 400 })
   if (body.dryRun === true) return Response.json(await run(body.google !== false))
   ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {

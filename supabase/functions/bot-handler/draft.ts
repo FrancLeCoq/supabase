@@ -1,5 +1,5 @@
 // ================================================================
-//  draft.ts — actu prete a publier : /f1 /motogp /worldroost /frenchcoop /crypto /x, tendance de /trend,
+//  draft.ts — actu prete a publier : /f1 /motogp /worldroost /frenchcoop /crypto /people /x, tendance de /trend,
 //  /f1news /gpnews, et actus automatiques a valider. Sous l'apercu (sendDraft) :
 //    1. avec ou sans image. Avec : le owner envoie sa photo, sa video ou son GIF, garde la photo
 //       trouvee avec l'actu, ou en fait chercher une ;
@@ -19,6 +19,7 @@ import { choiceKeyboard, publishPost, send, WHERE } from './post.ts'
 export interface Row { id: number; en: string; fr: string; html: boolean; thread_id: number; photo_file_id: string | null; log_slot: string | null; log_text: string | null; sources: any[] | null }
 export const GONE = '⚠️ Cette actu est déjà publiée ou annulée. Relance la commande.'
 const open = (id: number) => 'publish_drafts?id=eq.' + id + '&claimed_at=is.null'
+const TITLES: Record<string, string> = { x_post: 'Post X', people: 'Actu people' }   // titre du bilan
 // Un /post n'a que son texte, dans en ; une actu a toujours ses deux langues.
 const plain = (d: Row) => stripTags(d.fr)
 // Case cochee d'office : le sujet de la commande, ou X pour /x. Tout reste modifiable.
@@ -27,7 +28,7 @@ const start = (d: Row) => d.log_slot === 'x_post' ? 4 : 1 | Math.max(0, TOPICS.f
 export const placesKeyboard = (d: Row, mask: number) => d.fr ? choiceKeyboard(d.id, mask, d.photo_file_id || '', plain(d), 'news') : choiceKeyboard(d.id, mask, d.photo_file_id || '', d.en || '')
 export async function publishDraft(token: string, d: Row, mask: number): Promise<boolean> {
   if (!d.fr) return publishPost(token, d.en, d.photo_file_id || '', mask)
-  const error = await send(token, { home: 'en', en: d.en, fr: d.fr, net: d.fr, log: { slot: d.log_slot || '', text: d.log_text || '' } }, d.photo_file_id || '', mask, d.log_slot === 'x_post' ? 'Post X' : 'Breaking news')
+  const error = await send(token, { home: 'en', en: d.en, fr: d.fr, net: d.fr, log: { slot: d.log_slot || '', text: d.log_text || '' } }, d.photo_file_id || '', mask, TITLES[d.log_slot || ''] || 'Breaking news')
   if (error) await dmOwner(token, '❌ ' + error + ' Rien n\'a été publié.')
   return !error
 }
