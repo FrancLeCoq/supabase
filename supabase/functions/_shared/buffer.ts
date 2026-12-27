@@ -193,7 +193,7 @@ export async function publishInstagram(html: string, fileId: string): Promise<Re
   return finish(await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: clip ? 'reel' : 'post', shouldShareToFeed: true } }))
 }
 
-// TikTok : videos de /post et /postprog seulement, jamais les actus. TikTok
+// TikTok : videos envoyees par le owner seulement, jamais les actus. TikTok
 // exige de signaler la promotion de sa propre activite : fait des que $FRANC est cite.
 export async function publishTikTok(html: string, fileId: string): Promise<Result> {
   const acc = await xAccount()
@@ -205,7 +205,7 @@ export async function publishTikTok(html: string, fileId: string): Promise<Resul
   return finish(await create(acc, acc.tt.id, text, up.assets, /\$franc\b/i.test(text) ? { tiktok: { isBrandOrganic: true } } : undefined))
 }
 
-// YouTube Shorts : videos de /post et /postprog seulement. Titre obligatoire : la premiere ligne.
+// YouTube Shorts : videos envoyees par le owner seulement. Titre obligatoire : la premiere ligne.
 export async function publishYouTube(html: string, fileId: string): Promise<Result> {
   const acc = await xAccount()
   if (!acc?.yt) return out('', 'chaîne YouTube non reliée', false)

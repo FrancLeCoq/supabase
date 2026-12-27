@@ -40,7 +40,7 @@ export async function logTopic(slot: string, summary: string, imageUrl = '', cre
 }
 // Memoire anti-repetition des actus, de Hot Wings et des posts du owner. Le nettoyage de nuit efface au-dela.
 export const MEMORY_DAYS = 7
-// Posts du owner (/post, /postprog) : meme memoire que les actus, pour que l'automatique ne les
+// Posts du owner (/post, /fun) : meme memoire que les actus, pour que l'automatique ne les
 // repete pas. Ceux des sujets adultes sont a part : leur texte ferait refuser une recherche d'actualite.
 export const logPost = (text: string, places: number) => logTopic(isAdult(places) ? 'post_hot' : 'post', stripTags(text))
 // soon : aussi ceux qui sont programmes, pour que l'automatique ne passe pas devant.
@@ -100,7 +100,7 @@ export async function sendPhoto(token: string, chatId: number, photo: Photo, cap
   return { id: Number(r?.message_id) || 0, fileId: String(sizes[sizes.length - 1]?.file_id || '') }
 }
 // Credit photo (derniere ligne) : retire quand le message part sans la photo.
-export const withCredit = (text: string, credit?: string) => credit ? text + '\n\n' + credit : text
+export const withCredit = (text: string, credit?: string) => credit && text ? text + '\n\n' + credit : text
 export const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
 // Publie (photo + legende, sinon texte seul) et enregistre EN/FR pour la bascule.
 export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number; rows?: any[][]; protect?: boolean; photoOnly?: boolean }): Promise<Sent> {

@@ -1,5 +1,5 @@
 // ================================================================
-//  heavy.ts — /post, /postprog et actus (draft.ts) : video de plus de 20 Mo, ou GIF que Telegram n'anime pas.
+//  heavy.ts — /post et actus (draft.ts) : video de plus de 20 Mo, ou GIF que Telegram n'anime pas.
 //  Le bot propose une page d'envoi (GitHub Pages, depot FrancRun) qui depose le fichier dans
 //  Supabase et convertit les GIF ; « C'est charge » reprend ensuite le dialogue habituel.
 // ================================================================

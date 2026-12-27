@@ -3,7 +3,7 @@
 //  la ou le owner le choisit. Son texte part tel quel, jamais traduit, sur Threads, X (raccourci si
 //  besoin, sauf X payant : /xp), Facebook, Instagram (photo ou video), TikTok et YouTube (video). Sur Telegram seulement,
 //  un bouton le traduit vers l'autre langue (French Coop s'affiche toujours d'abord en francais).
-//  /postprog (prog.ts) : idem, a l'heure choisie.
+//  « Publier plus tard » (prog.ts) : a l'heure choisie, aussi pour les actus (draft.ts).
 // ================================================================
 import { esc, formatCall, proofread, tfetch } from '../_shared/ai.ts'
 import { db, dmOwner, type Lang, logPost, logTopic, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
@@ -165,10 +165,10 @@ async function networks(media: string): Promise<string[]> {
   const [threads, buffer, facebook, ig] = await Promise.all([loadAccount('threads'), loadAccount('buffer'), loadAccount('facebook'), hasInstagram()])
   return [...(threads ? ['Threads'] : []), ...(buffer ? ['X'] : []), ...(facebook ? ['Facebook'] : []), ...(ig && media ? ['Instagram'] : []), ...(buffer?.tt && isClip(media) ? ['TikTok'] : []), ...(buffer?.yt && isClip(media) ? ['YouTube'] : [])]
 }
-// pub : /post ; news : actu (draft.ts) ; date : /postprog, la date vient ensuite ; edit : post deja programme.
-export type Mode = 'pub' | 'news' | 'date' | 'edit'
+// pub : /post ; news : actu (draft.ts) ; edit : post deja programme (prog.ts).
+export type Mode = 'pub' | 'news' | 'edit'
 export async function choiceKeyboard(id: number, mask: number, media: string, text: string, mode: Mode = 'pub'): Promise<any> {
-  const out = tight(text, media).map((l) => l.name), list = (await networks(media)).filter((n) => !out.includes(n)), p = mode === 'pub' || mode === 'news' ? 'pr' : 'pp', bit = (n: string) => 1 << PLACES.indexOf(n)
+  const out = tight(text, media).map((l) => l.name), list = (await networks(media)).filter((n) => !out.includes(n)), p = mode === 'edit' ? 'pp' : 'pr', bit = (n: string) => 1 << PLACES.indexOf(n)
   const btn = (text: string, next: number) => ({ text, callback_data: p + ':' + id + ':' + next })
   const pairs = (b: any[]) => b.flatMap((_, i) => i % 2 ? [] : [b.slice(i, i + 2)])
   // GIF : TikTok et YouTube restent a cocher a la main (Telegram classe aussi en GIF une video sans son).
@@ -181,7 +181,7 @@ export async function choiceKeyboard(id: number, mask: number, media: string, te
     ...(out.includes('Telegram') ? [] : [[{ text: '✈️ TELEGRAM : un sujet au choix 👇', callback_data: 'noop' }],
       ...pairs(TOPICS.map((t, i) => { const on = !!(mask & 1) && topicOf(mask) === i; return btn((on ? '✅ ' : '') + t.name, on ? none : none | 1 | i << 8) }))]),
   ]
-  if (mask) rows.push([{ text: { pub: '🚀 Publier : ', news: '🚀 Publier : ', date: '🗓 Choisir la date : ', edit: '💾 Enregistrer : ' }[mode] + go, callback_data: p + 'go:' + id + ':' + mask }])
+  if (mask) rows.push([{ text: (mode === 'edit' ? '💾 Enregistrer : ' : '🚀 Publier : ') + go, callback_data: p + 'go:' + id + ':' + mask }], ...(mode === 'edit' ? [] : [[{ text: '🗓 Publier plus tard', callback_data: 'prlater:' + id + ':' + mask }]]))
   if (mode === 'news') rows.push([{ text: '↩️ Avec ou sans image', callback_data: 'nw:back:' + id }, { text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   else rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }

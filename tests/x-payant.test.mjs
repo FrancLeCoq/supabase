@@ -21,7 +21,7 @@ globalThis.fetch=async(u,i={})=>{u=String(u);const b=typeof i.body==='string'?JS
   return Response.json({data:{channel:{metadata:{subscriptionType:plan}}}})}
  if(u.includes('googleapis')){aiN++;return Response.json({candidates:[{content:{parts:[{text:ai}]}}]})}
  return Response.json({})}
-const X=await import('./.build/xp.mjs'),B=await import('./.build/buffer-lib.mjs'),P=await import('./.build/post.mjs'),G=await import('./.build/prog.mjs'),N=await import('./.build/social.mjs')
+const X=await import('./.build/xp.mjs'),B=await import('./.build/buffer-lib.mjs'),P=await import('./.build/post.mjs'),N=await import('./.build/social.mjs')
 const last=()=>tgs.at(-1)[1],btns=()=>last().reply_markup.inline_keyboard.flat().map(b=>b.text)
 const run=async(m)=>{tgs=[];await X.checkXp('T',m)}
 reset();await run();ok('/xp gratuit : lien Buffer + revérifier',tgs[0][0]==='sendMessage'&&/X gratuit, d'après Buffer/.test(last().text)&&btns().join()==='🔗 Ouvrir Buffer,🔁 Revérifier'&&last().reply_markup.inline_keyboard[0][0].url==='https://publish.buffer.com/settings/channels'&&!saved.length&&q.length===1,last(),q)
@@ -43,6 +43,5 @@ reset();ok('gratuit : 481 refuse',/480 au maximum.*\/xp/.test(await P.tooLong(T(
 reset({paid:true});await P.askPlaces('T',T(900),'');ok('900 caracteres : Threads retire, Telegram propose',!btns().some(b=>/Threads/.test(b))&&btns().some(b=>/ X$/.test(b))&&btns().some(b=>/General/.test(b))&&/900 caractères, trop long pour :\n• Threads \(500/.test(last().text)&&!/Instagram \(/.test(last().text),last())
 await P.askPlaces('T',T(1200),'PH');ok('1200 avec photo : Telegram et Threads retires',!btns().some(b=>/Threads|General|TELEGRAM/.test(b))&&btns().some(b=>/Instagram/.test(b))&&/Telegram \(1024/.test(last().text),last())
 await P.askPlaces('T',T(2300),'video:V');ok('2300 avec video : reste X, Facebook, YouTube',btns().filter(b=>/^⬜/.test(b)).join()==='⬜ X,⬜ Facebook,⬜ YouTube',btns());await P.askPlaces('T',T(400),'video:V');ok('400 : tout propose, aucun avertissement',btns().filter(b=>/^⬜/.test(b)).length===6&&!/trop long/.test(last().text),btns())
-await G.askProg('T',T(900),'');ok('/postprog : pareil',!btns().some(b=>/Threads/.test(b))&&/900 caractères/.test(last().text),last())
 reset({paid:true});ai='EN\n'+T(5000);r=await P.prepare(T(4000),'',1);ok('traduction trop longue : sans bouton',!r.error&&!(r.en&&r.fr),r)
 process.stdout.write((ko?'ECHECS '+ko:'TOUT OK')+'\n');process.exit(ko?1:0)

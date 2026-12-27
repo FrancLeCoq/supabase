@@ -15,7 +15,7 @@ export const SENT = { text: '🚀 C\'est parti, bilan dans 5 min', callback_data
 const NETS: [string, Network, string][] = [['Threads', 'threads', ''], ['X', 'buffer', ''], ['Facebook', 'facebook', ''], ['Instagram', 'buffer', 'instagram'], ['TikTok', 'buffer', 'tiktok'], ['YouTube', 'buffer', 'youtube']]
 
 // Envoie tout de suite sur les reseaux de only, en francais. Sans only (breaking news) :
-// tous, sauf TikTok et YouTube, reserves a /post et /postprog.
+// tous, sauf TikTok et YouTube, reserves aux videos envoyees par le owner.
 export async function publishEverywhere(token: string, o: { title: string; telegram: Report['telegram']; fr: string; fileId: string; only?: string[] }): Promise<void> {
   const nets = NETS.filter(([n]) => o.only ? o.only.includes(n) : n === 'Instagram' ? !!o.fileId : n !== 'TikTok' && n !== 'YouTube')
   const line = stripTags(o.fr).trim().split('\n')[0]
