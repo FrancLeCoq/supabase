@@ -67,16 +67,18 @@ async function trendPrompt(): Promise<string> {
 // X payant, car le post part aussi sur Threads), toujours en francais. Refuse si un chiffre ne vient ni du sujet ni des faits.
 // people : ton des actus people, avec leurs garde-fous (vie privee, accusations, mineurs).
 const PEOPLE_RULES = [
+  '- Le SUJET donne l\'angle : l\'accroche raconte la nouvelle la plus récente (la réponse, l\'aveu, la décision, la phrase choc), pas seulement ce qui s\'est passé avant elle.',
+  '- TEXTE dit pourquoi tout le monde en parle : le reproche ou la question du public, ce que la personne répond, le détail que l\'on répète à ses amis. Le lecteur doit tout comprendre sans avoir suivi l\'histoire : dis qui est la personne si elle n\'est pas très connue (« candidate de la Star Academy »), et ne lui donne aucun titre ni statut que les articles n\'expliquent pas.',
   '- Ton vif, complice et curieux, comme on raconte la nouvelle à un ami : l\'accroche donne le nom et donne envie de lire la suite. Une pointe d\'humour si le sujet s\'y prête, jamais sur un décès, une maladie, un accident ou une violence.',
   '- Une phrase marquante citée dans les articles vaut mieux qu\'une description : recopie-la mot pour mot entre guillemets « », avec son auteur.',
-  '- Un ou deux émojis bien choisis dans TEXTE, aucun dans ACCROCHE. Aucun hashtag, lien ni markdown.',
+  '- Un ou deux émojis bien choisis dans TEXTE, aucun dans ACCROCHE. Sur un drame : ton sobre, et un seul émoji de peine au plus, jamais un émoji festif ou musical. Aucun hashtag, lien ni markdown.',
   '- Une accusation, une enquête ou une rumeur est toujours attribuée (« selon… ») et au conditionnel. Rien sur la santé, une grossesse, l\'orientation ou la religion que la personne n\'a pas dit elle-même.',
   '- Jamais de moquerie sur un physique, une origine ou une personne fragile. Un mineur : seulement les faits publics, avec bienveillance.',
 ]
 async function writeX(subject: string, facts: string, max: number, people = false): Promise<string> {
   const known = new Set(digits(subject + ' ' + facts))
   const roomy = max > 280
-  let goal = max - 35, note = '', long = ''
+  let goal = max - 35, note = '', long = '', short = ''   // short : texte juste mais maigre, garde si l'essai plus complet echoue
   for (let i = 0; i < 4; i++) {
     const raw = await formatCall([
       (people ? 'Tu rédiges une actu people en français naturel et sans faute, pour une chaîne grand public qui adore les stars, la télé, les influenceurs et les phénomènes du web.' : 'Tu rédiges un post X (Twitter) en français naturel et sans faute, pour un compte grand public.') + ' Pas de jeu de mots sur les coqs ou les animaux.',
@@ -97,13 +99,15 @@ async function writeX(subject: string, facts: string, max: number, people = fals
     const head = get('ACCROCHE'), body = get('TEXTE')
     if (!head || !body) { note = NL + 'Ta dernière réponse ne respectait pas les deux lignes ACCROCHE: et TEXTE:.'; continue }
     const post = '🚨 ' + head + NL + NL + body, made = digits(post).filter((n) => !known.has(n))
+    if (people && !made.length && !short && i < 3 && xSize(post) < 270) { short = post; note = NL + 'Ta dernière réponse était trop maigre (' + xSize(post) + ' caractères) : garde le même ton et ajoute les faits des articles qui font réagir (reproche, réponse, citation, contexte).'; continue }
     if (!made.length && xSize(post) <= max) { const [clean] = await proofread([post]); return xSize(clean) <= max ? clean : post }
     if (made.length) note = NL + 'Ta dernière réponse contenait des chiffres absents des faits : ' + made.join(', ') + '.'
     else { long = post; goal -= 30; note = NL + 'Ta dernière réponse était trop longue (' + xSize(post) + '). Écris plus court.' }
   }
+  if (short) return (await proofread([short]))[0]
   return long ? (await xPost(esc(long), false, max)).text : ''
 }
-const english = async (fr: string) => esc((await formatCall(['Translate this French social media post into natural English. Keep the emoji, $tickers, figures, names and the empty line. No markdown, no comment.', 'Output ONLY the English text.', '', fr].join(NL), 0.3)).trim())
+const english = async (fr: string) => esc((await formatCall(['Translate this French social media post into natural, idiomatic English, as a native speaker would write it ("a enflammé la Toile" = "set the internet on fire"). Keep the emoji, $tickers, figures, names and the empty line. No markdown, no comment.', 'Output ONLY the English text.', '', fr].join(NL), 0.3)).trim())
 // Le francais part tel quel partout ; l'anglais ne sert qu'a Telegram.
 async function xDraft(subject: string, facts: string, en: string, sources: Draft['sources'], trend = ''): Promise<Draft | null> {
   const max = (await xAccount())?.paid ? 480 : 280, fr = await writeX(subject, facts, max)

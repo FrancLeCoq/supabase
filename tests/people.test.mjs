@@ -9,6 +9,9 @@ const A = 'Zaza quitte la télé après 20 ans', B = 'Le rappeur Momo répond à
 const feed = 'https://www.public.fr/feed', closer = 'https://www.closermag.fr/feed'
 const pages = { [feed]: '<rss>' + item('https://www.public.fr/a', A) + item('https://www.public.fr/b', B) + item('https://www.public.fr/c', C) + item('https://www.public.fr/d', 'Horoscope du jour') + '</rss>', [closer]: '<rss>' + item('https://www.closermag.fr/a', A) + '</rss>',
   'https://www.public.fr/a': page(A), 'https://www.closermag.fr/a': page(A), 'https://www.public.fr/b': page(B), 'https://www.public.fr/c': page(C) }
+const SHORT = 'ACCROCHE: Zaza quitte la télé après 20 ans\nTEXTE: Devant 3 millions de téléspectateurs, elle a lâché : « rien ne sera plus comme avant ». 😢'
+const FULL = SHORT + ' ' + 'Ses fans lui reprochent de partir sans prévenir, et elle leur répond qu\'elle voulait le dire elle-même. '.repeat(2).trim()
+let writes = 0, write = () => FULL
 let rank = [], sort = '', titles = '', fr = '', lines = ''
 const f0 = globalThis.fetch
 globalThis.fetch = async (u, o = {}) => {
@@ -16,7 +19,7 @@ globalThis.fetch = async (u, o = {}) => {
     if (p.startsWith('You are the news editor')) { rank.push(p); return gem(lines) }
     if (p.startsWith('You sort press headlines')) return gem('')
     if (p.startsWith('Tu présentes au rédacteur')) { sort = p; return gem(titles) }
-    if (p.startsWith('Tu rédiges une actu people')) { fr = p; return gem('ACCROCHE: Zaza quitte la télé après 20 ans\nTEXTE: Devant 3 millions de téléspectateurs, elle a lâché : « rien ne sera plus comme avant ». 😢') } }
+    if (p.startsWith('Tu rédiges une actu people')) { fr = p; writes++; return gem(write(writes)) } }
   return f0(u, o) }
 const n = (t) => { const i = rank.at(-1)?.split('\n').find((l) => /^\d+ \|/.test(l) && l.includes(t)); return i?.split(' ')[0] }
 const text = () => w.tg.at(-1)[1]
@@ -48,5 +51,8 @@ ok('relue contre les articles', w.checks.length === 1 && /PRESS|public\.fr/.test
 reset({ pages, check: () => 'WRONG: "20 ans" = les articles disent 10 ans' }); await quiet(() => call(B2, { category: 'people', subject: A, urls })); ok('erreur relevee : signalee au owner', /À relire avant de publier/.test(text().text) && /10 ans/.test(text().text), w.tg)
 reset({ pages: {}, search: () => 'NONE' }); await quiet(() => call(B2, { category: 'people', subject: 'Hamza', urls })); ok('articles illisibles : recherche ; rien de credible : jamais de rumeur', w.prompts.length === 1 && /only a name/.test(w.prompts[0]) && /pas écrire une rumeur/.test(text().text) && !w.saved?.never && w.tg.length === 1, w.tg)
 reset({ pages: {}, search: () => 'Zaza left TV after 20 years, 3 million viewers.' }); await quiet(() => call(B2, { category: 'people', subject: 'Zaza' })); ok('/people un nom : recherche puis redaction', w.prompts.length === 1 && /Actu people/.test(text().text), w.tg)
+writes = 0; write = (i) => i === 1 ? SHORT : FULL; reset({ pages }); await quiet(() => call(B2, { category: 'people', subject: A, urls })); ok('texte maigre : un essai plus complet', writes === 2 && /trop maigre/.test(fr) && /Ses fans/.test(w.saved.fr), [writes, w.saved?.fr])
+writes = 0; write = (i) => i === 1 ? SHORT : SHORT + ' Un record de 77 ans.'; reset({ pages }); await quiet(() => call(B2, { category: 'people', subject: A, urls })); ok('essai suivant faux : le texte juste est garde', /avant ». 😢$/.test(w.saved.fr) && !/77/.test(w.saved.fr), [writes, w.saved?.fr])
+write = () => FULL
 const bad = await call(B2, { category: 'people', auto: true }); ok('sans sujet : refuse', bad.error === 'bad request', bad)
 fin()
