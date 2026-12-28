@@ -189,7 +189,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       'Each event is ONE precise fact, never a round-up of several topics, a general overview or a mood. Fewer than 4 real events of the period: give only those.'].join(NL))
   if (o.press && !leads && !held && !start.wait && !start.retry) {
     if (left() < 90000) return fail('execution deja entamee', { carry: start, waitMs: freshWait() || 5000 })
-    const p = await pressEvents(o.press, o.covered.map(brief), maxAge || 1)
+    const p = await pressEvents(o.press, o.covered.map(brief), maxAge || 1, o.covered)
     leads = p.leads; held = p.found
     if (!held) trace.push(...p.trace)
     else if (o.job) job = await openJob(o.job, { retry: 0, ...state(), found: held })
