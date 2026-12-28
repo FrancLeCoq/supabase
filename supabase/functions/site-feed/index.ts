@@ -2,9 +2,10 @@
 //  site-feed — fil d'actu public du site web. Lecture seule.
 //
 //  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media }] }
-//  GET ?hot=1 -> les messages de Hot Wings et les actus du General du Golden
-//  Rooster (texte seul) : le site les demande apres confirmation des 18 ans, et
-//  les range a part. Un titre trop cru (CRU) reste sur Telegram.
+//  GET ?hot=1 -> les actus du General du Golden Rooster (texte seul) : le site
+//  les demande apres confirmation des 18 ans, et les range a part. Un titre trop
+//  cru (CRU) reste sur Telegram. Hot Wings n'est jamais repris : ses messages ne
+//  se comprennent qu'avec leur photo, que Telegram garde pour lui.
 //  Les 48 dernieres heures, du plus recent au plus ancien ; avec after :
 //  seulement ce qui est plus recent. La suite se lit sur Telegram.
 //  media : 'photo', 'video' ou ''. Rien n'est stocke : le site affiche le
@@ -30,11 +31,9 @@ const RUBRIQUES: Record<string, { slots: string[]; threadId: number; prive?: boo
   motogp: { slots: ['racing_gp_news'], threadId: 2259 },
   crypto: { slots: ['morning', 'midday', 'evening'], threadId: 1490 },
   francis: { slots: ['post', 'x_post'], threadId: -1 },   // posts du owner : sujet inconnu du journal, lien sans sujet
-  hot: { slots: ['hot_wings'], threadId: 1488 },
   golden: { slots: ['hot'], threadId: 0, prive: true },
 }
-const RESERVE = ['hot', 'golden']   // seulement avec ?hot=1
-const ECARTES = ['post_hot']
+const ECARTES = ['post_hot', 'hot_wings']
 const CRU = /\b(anale?s?|sodom\w*|fella\w*|blow ?jobs?|creampies?|gang ?bangs?|cum|cumshots?|cumming|squirt\w*|orgas?m\w*|spank\w*|fess\w*|step ?-?(mom|sis|son|dad|bro|daughter|mother|sister|brother)\w*|belle-(mère|sœur|fille)|famil\w*|teens?|ados?|adolescen\w*|school\w*|lycée\w*|étudiante?s?|viols?|viol(er|é|ée|és|ées)|rapes?|raped)(?![\wàâéèêëîïôûç])/i
 const SLOT = new Map(Object.entries(RUBRIQUES).flatMap(([name, r]) => r.slots.map((s) => [s, name] as const)))
 const GROUP = 'https://t.me/LeCoqFrancis/'
@@ -58,8 +57,7 @@ async function onTelegram(id: number): Promise<string | null | undefined> {
     const media = page.includes('Post not found') && page.includes('tgme_widget_message_error') ? null
       : !page.includes('tgme_widget_message_bubble') ? undefined
       : page.includes('tgme_widget_message_video_player') ? 'video'
-      : page.includes('tgme_widget_message_photo_wrap') ? 'photo'
-      : page.includes('message_media_not_supported') ? 'protege' : ''   // anti-copie : visible seulement dans Telegram
+      : page.includes('tgme_widget_message_photo_wrap') ? 'photo' : ''
     if (media !== undefined) checked.set(id, { at: Date.now(), media })
     return media === undefined ? known?.media : media
   } catch { return known?.media }
@@ -86,10 +84,10 @@ async function load(): Promise<Item[] | null> {
     const texte = (x: string) => t.html ? x : x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     items.push({ id: t.message_id, rubrique, le: t.created_at, fr: texte(t.fr), en: texte(t.en),
       lien: (prive ? GOLDEN.link : LINK.get(RUBRIQUES[rubrique].threadId) || GROUP) + t.message_id,
-      media: rubrique === 'hot' ? 'protege' : !prive && l.image_url ? 'photo' : '' })
+      media: !prive && l.image_url ? 'photo' : '' })
   }
   const seenThere = await Promise.all(items.map((i) => i.rubrique === 'golden' ? undefined : onTelegram(i.id)))   // un groupe prive n'a pas de page publique
-  const kept = items.map((i, n) => ({ ...i, media: seenThere[n] === 'protege' && i.rubrique !== 'hot' ? '' : seenThere[n] ?? i.media }))
+  const kept = items.map((i, n) => ({ ...i, media: seenThere[n] ?? i.media }))
     .filter((_, n) => seenThere[n] !== null)
     .filter((i, n, all) => all.findIndex((x) => x.fr === i.fr) === n)   // un post envoye dans plusieurs sujets n'apparait qu'une fois
   for (const id of checked.keys()) if (!items.some((i) => i.id === id)) checked.delete(id)
@@ -104,7 +102,7 @@ Deno.serve(async (req: Request) => {
   const items = await load()
   if (!items) return Response.json({ error: 'unavailable' }, { status: 503, headers: CORS })
   const q = new URL(req.url).searchParams, hot = q.get('hot') === '1', after = Date.parse(q.get('after') || '')
-  const chosen = items.filter((i) => RESERVE.includes(i.rubrique) === hot && !(Date.parse(i.le) <= after))
+  const chosen = items.filter((i) => (i.rubrique === 'golden') === hot && !(Date.parse(i.le) <= after))
   return Response.json({ items: chosen },
     { headers: { ...CORS, 'Cache-Control': 'public, max-age=60' } })
 })
