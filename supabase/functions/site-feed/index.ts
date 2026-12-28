@@ -6,8 +6,9 @@
 //  demande apres confirmation des 18 ans, et les range a part.
 //  Les 48 dernieres heures, du plus recent au plus ancien ; avec after :
 //  seulement ce qui est plus recent. La suite se lit sur Telegram.
-//  media : true si le message a (ou peut avoir) une photo ou une video. Rien
-//  n'est stocke : le site affiche le message de Telegram lui-meme.
+//  media : 'photo', 'video' ou ''. Rien n'est stocke : le site affiche le
+//  message de Telegram lui-meme.
+//  Un message supprime sur Telegram disparait d'ici en dix minutes environ.
 //
 //  Les tables restent fermees au public. Ne sort d'ici que :
 //    * ce qui a ete poste dans The Chicken Coop (jamais le Golden Rooster) ;
@@ -35,10 +36,28 @@ const SLOT = new Map(Object.entries(RUBRIQUES).flatMap(([name, r]) => r.slots.ma
 const GROUP = 'https://t.me/LeCoqFrancis/'
 const LINK = new Map(TOPICS.filter((t) => !t.chatId).map((t) => [t.threadId, t.link]))
 
-interface Item { id: number; rubrique: string; le: string; lien: string; fr: string; en: string; media: boolean }
+interface Item { id: number; rubrique: string; le: string; lien: string; fr: string; en: string; media: string }
 const GAP_MS = 20000      // ecart maximal entre l'envoi et le journal (moins d'une seconde en pratique)
 const CACHE_MS = 60000    // une seule lecture de la base par minute, quel que soit le nombre de visiteurs
+const CHECK_MS = 600000   // chaque message est relu sur Telegram toutes les 10 minutes
+const checked = new Map<number, { at: number; media: string | null }>()   // null = supprime
 let cache: { at: number; items: Item[] } | null = null
+
+// La page publique du message dit s'il existe encore et ce qu'il porte. Pas de reponse claire : undefined, on ne change rien.
+async function onTelegram(id: number): Promise<string | null | undefined> {
+  const known = checked.get(id)
+  if (known && Date.now() - known.at < CHECK_MS) return known.media
+  try {
+    const r = await fetch(GROUP + id + '?embed=1', { signal: AbortSignal.timeout(3000) })
+    const page = r.ok ? await r.text() : ''
+    const media = page.includes('Post not found') && page.includes('tgme_widget_message_error') ? null
+      : !page.includes('tgme_widget_message_bubble') ? undefined
+      : page.includes('tgme_widget_message_video_player') ? 'video'
+      : page.includes('tgme_widget_message_photo_wrap') ? 'photo' : ''
+    if (media !== undefined) checked.set(id, { at: Date.now(), media })
+    return media === undefined ? known?.media : media
+  } catch { return known?.media }
+}
 
 async function load(): Promise<Item[] | null> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.items
@@ -50,18 +69,22 @@ async function load(): Promise<Item[] | null> {
   if (!logRes || !textRes) return cache?.items ?? null
   const log: { slot: string; image_url: string | null; created_at: string }[] = await logRes.json()
   const texts: { message_id: number; en: string; fr: string; created_at: string }[] = await textRes.json()
-  const items: Item[] = [], seen = new Set<string>()
+  const items: Item[] = []
   for (const t of texts) {
     // Le premier journal ecrit apres ce message est le sien (log va du plus recent au plus ancien).
     const at = Date.parse(t.created_at), l = log.findLast((x) => Date.parse(x.created_at) >= at)
     const rubrique = l && Date.parse(l.created_at) - at <= GAP_MS ? SLOT.get(l.slot) : undefined
-    if (!l || !rubrique || seen.has(t.fr)) continue
-    seen.add(t.fr)   // un post envoye dans plusieurs sujets n'apparait qu'une fois
+    if (!l || !rubrique) continue
     items.push({ id: t.message_id, rubrique, le: t.created_at, lien: (LINK.get(RUBRIQUES[rubrique].threadId) || GROUP) + t.message_id, fr: t.fr, en: t.en,
-      media: rubrique === 'francis' || (rubrique !== 'hot' && !!l.image_url) })
+      media: rubrique !== 'hot' && l.image_url ? 'photo' : '' })
   }
-  cache = { at: Date.now(), items }
-  return items
+  const seenThere = await Promise.all(items.map((i) => onTelegram(i.id)))
+  const kept = items.map((i, n) => ({ ...i, media: i.rubrique === 'hot' ? '' : seenThere[n] ?? i.media }))
+    .filter((_, n) => seenThere[n] !== null)
+    .filter((i, n, all) => all.findIndex((x) => x.fr === i.fr) === n)   // un post envoye dans plusieurs sujets n'apparait qu'une fois
+  for (const id of checked.keys()) if (!items.some((i) => i.id === id)) checked.delete(id)
+  cache = { at: Date.now(), items: kept }
+  return kept
 }
 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey' }
