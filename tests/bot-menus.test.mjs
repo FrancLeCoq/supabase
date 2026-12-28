@@ -1,9 +1,12 @@
-// /postauto (et ses raccourcis /f1 ... /x), /trend, boutons de publication, /commandes, /horaires.
+// /postauto (et ses rubriques de course), /trend, boutons de publication, /commandes, /horaires.
 import { bg, cb, db, fin, fn, H, last, msg, O, ok, rest, send, tg } from './outils/bot.mjs'
-for(const [c,cat] of [['/f1','f1'],['/motogp','motogp'],['/worldroost','worldroost'],['/frenchcoop','frenchcoop'],['/crypto','crypto'],['/x','x']]){await send(msg(c));const m=last('sendMessage');const k=m?.reply_markup?.inline_keyboard?.[0];ok(c+' : 2 boutons',k?.length===2&&k[0].callback_data==='bn:auto:'+cat&&k[1].callback_data==='bn:man:'+cat&&!fn.length,[m,fn])}
 const kb=k=>last(k)?.reply_markup?.inline_keyboard||[],datas=k=>kb(k).flat().map(b=>b.callback_data).join(),CATS=['f1','motogp','worldroost','frenchcoop','crypto','x']
 await send(msg('/postauto'));ok('/postauto : la question, puis les six rubriques',/Qu'est-ce que ça concerne/.test(last('sendMessage').text)&&datas('sendMessage')===CATS.map(c=>'bn:pick:'+c).join()&&!fn.length,tg);
-for(const c of CATS){await send(cb('bn:pick:'+c));const k=kb('editMessageText');ok(c+' choisi : automatique ou mon sujet, et retour',k[0]?.map(b=>b.callback_data).join()==='bn:auto:'+c+',bn:man:'+c&&k[0][0].text===(c==='x'?'📈 Tendance du moment':'🤖 Actu automatique')&&k[1]?.[0].callback_data==='bn:menu'&&!fn.length,tg)}
+const RACE='we,essais,qualifs,course,qualifssprint,sprint,constructeurs,prog,news'.split(',');
+for(const c of CATS){await send(cb('bn:pick:'+c));const k=kb('editMessageText'),r=c==='f1'?'f1':c==='motogp'?'gp':'';ok(c+' choisi : automatique ou mon sujet, les courses pour F1 et MotoGP, et retour',k[0]?.map(b=>b.callback_data).join()==='bn:auto:'+c+',bn:man:'+c&&k[0][0].text===(c==='x'?'📈 Tendance':'🤖 Actu auto')&&k.slice(1,-1).flat().map(b=>b.callback_data).join()===(r?RACE.map(t=>'rc:'+r+':'+t).join():'')&&k.at(-1)[0].callback_data==='bn:menu'&&!fn.length,tg);ok(c+' : aucun bouton coupe sur telephone',k.every(l=>l.length<3&&(l.length<2||l.every(b=>[...b.text.replace(/^\S+ /,'')].length<=14))),k)}
+for(const [d,command,nom] of [['rc:f1:we','f1we','🏎️ F1 · Programme du week-end'],['rc:gp:qualifssprint','gpqualifssprint','🏍️ MotoGP · Qualifs sprint'],['rc:gp:news','gpnews','🏍️ MotoGP · Potins paddock'],['rc:f1:prog','f1prog','🏎️ F1 · Week-ends restants']]){await send(cb(d));ok(d+' : preparation demandee a racing',fn.length===1&&fn[0][0]==='racing'&&fn[0][1].command===command&&fn[0][2]==='cs'&&last('editMessageText').text.includes(nom)&&!kb('editMessageText').length,[fn,tg]);await send(cb(d));ok(d+' : double appui, rien de plus',!fn.length,fn)}
+await send(cb('rc:f1:autre'));ok('rubrique de course inconnue : rien',!fn.length&&!last('editMessageText'),tg);await send(cb('rc:f1:essais',42));ok('course par un autre : rien',!fn.length&&!last('editMessageText'),tg);
+for(const c of ['/f1','/motogp','/worldroost','/frenchcoop','/crypto','/x','/f1 Hamilton arrête','/F1we','/GPwe','/F1essais','/GPqualifssprint','/F1news','/GPprog','/F1constructeurs']){await send(msg(c));ok(c+' : supprimee',!fn.length&&!last('sendMessage'),[fn,tg])}
 await send(cb('bn:menu'));ok('retour : les six rubriques, sur place',datas('editMessageText')===CATS.map(c=>'bn:pick:'+c).join()&&!last('sendMessage'),tg);
 await send(cb('bn:man:f1'));ok('mon sujet : un retour aussi',datas('editMessageText')==='bn:pick:f1'&&db.admin_pending[0]?.action==='breaking:f1',tg);
 await send(cb('bn:pick:f1',O,'autre'));ok('retour depuis mon sujet : plus rien d\'attendu',!db.admin_pending.length,db.admin_pending);await send(msg('bonjour'));ok('le message suivant n\'est pas pris pour un sujet',!fn.some(f=>f[0]==='breaking-news'),fn);
@@ -12,7 +15,7 @@ const lu=deja.replace(/<\/?b>/g,'').replace(/&lt;/g,'<').replace(/&gt;/g,'>');aw
 await send(cb('bn:sub:f1',O,lu));ok('double appui : une seule redaction',!fn.length,fn);
 await send(msg('/postauto',42));ok('/postauto par un autre : rien',!tg.some(t=>/concerne/.test(t[1]?.text||'')),tg);await send(cb('bn:menu',42));ok('bouton par un autre : rien',!last('editMessageText'),tg);
 await send(msg('/postauto '+'a<'.repeat(2000)));ok('sujet tres long : sous la limite de Telegram',last('sendMessage').text.replace(/&lt;/g,'<').replace(/<\/?b>/g,'').length<4096,last('sendMessage')?.text.length);
-await send(msg('/f1 Hamilton arrête'));ok('sujet colle',fn[0]?.[0]==='breaking-news'&&fn[0][1].subject==='Hamilton arrête'&&fn[0][2]==='cs',fn);
+await send(msg('/people Toto Wolff'));ok('/people suivi d\'un nom : redaction',fn.length===1&&fn[0][0]==='breaking-news'&&fn[0][1].category==='people'&&fn[0][1].subject==='Toto Wolff'&&/Actu people/.test(last('sendMessage').text),[fn,tg]);await send(msg('/people'));ok('/people : la liste',fn[0]?.[0]==='trends'&&fn[0][1].kind==='people',fn);
 await send(msg('/trend'));ok('/trend : 2 boutons',last('sendMessage')?.reply_markup?.inline_keyboard?.flat().map(b=>b.callback_data).join()==='tr:rank,tr:post',tg);
 await send(cb('bn:auto:crypto'));ok('auto lance',fn.length===1&&fn[0][1].auto===true&&fn[0][1].category==='crypto'&&/12 dernières heures/.test(last('editMessageText').text),[fn,tg]);
 await send(cb('bn:auto:crypto'));ok('double clic : rien',fn.length===0,fn);
@@ -29,7 +32,7 @@ const dr=()=>{db.publish_drafts=[{id:9,en:'EN',fr:'🚨 A\n\nB',thread_id:0,home
 dr();await send(cb('pd:no:9'));ok('annuler : refus memorise',rest.some(r=>r[1]==='daily_news_log'&&r[2].slot==='refused'&&r[2].summary==='A')&&/annulé/.test(last('sendMessage').text),[rest,tg]);
 await send(cb('pd:no:9'));ok('deja traite',/au bout de 14 jours/.test(last('sendMessage').text),tg);
 await send(msg('/commandes'));ok('/commandes < 4096',last('sendMessage').text.length<4096&&/\/trend/.test(last('sendMessage').text),last('sendMessage')?.text.length);console.log('  longueur',last('sendMessage').text.length);
-ok('/commandes : /postauto remplace les six',/\/postauto — /.test(last('sendMessage').text)&&!/^\/(f1|motogp|worldroost|frenchcoop|crypto|x) —/m.test(last('sendMessage').text),last('sendMessage').text);
+ok('/commandes : plus aucune ancienne commande',!/\/(F1|GP)[a-z]/i.test(last('sendMessage').text)&&/\/postauto — /.test(last('sendMessage').text)&&!/^\/(f1|motogp|worldroost|frenchcoop|crypto|x) —/m.test(last('sendMessage').text),last('sendMessage').text);
 ok('/commandes : /fun, actus avec ou sans image',/\/fun — /.test(last('sendMessage').text)&&/avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram/.test(last('sendMessage').text),0);
 await send(msg('/horaires'));ok('/horaires',!/post fun/i.test(last('sendMessage').text)&&/Chaque nuit, entre 3h et 4h30/.test(last('sendMessage').text)&&last('sendMessage').text.length<4096,tg);
 fin()

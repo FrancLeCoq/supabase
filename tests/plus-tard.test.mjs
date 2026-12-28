@@ -10,7 +10,7 @@ const post = () => tg.filter((t) => t[0].startsWith('send') && String(t[1].chat_
 const due = async () => { S().publish_at = new Date(Date.now() - 1000).toISOString(); vide(); tg.length = 0; await prog(new Request('http://x', { method: 'POST', headers: { 'x-cron-secret': 'cs' }, body: JSON.stringify({ id: S().id }) })); for (const p of bg) await p }
 
 // -- Le bouton
-for (const [slot, name] of [['people', '/people'], ['x_post', '/x'], ['racing_f1_news', '/f1'], ['wr_demand', '/worldroost'], ['post', '/fun']]) {
+for (const [slot, name] of [['people', '/people'], ['x_post', 'X'], ['racing_f1_news', 'F1'], ['wr_demand', 'World Roost'], ['post', '/fun']]) {
   draft({ log_slot: slot }); await cb('nw:txt:9', O, { text: 'Aperçu — ' + name }); const b = btn(), i = b.findIndex((x) => /^🚀 Publier/.test(x.text))
   ok(name + ' : « Publier plus tard » juste sous « Publier »', b[i + 1]?.text === '🗓 Publier plus tard' && b[i + 1].callback_data === b[i].callback_data.replace('prgo', 'prlater'), b)
 }
