@@ -11,6 +11,8 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const b=o.body&&typeof o.body==='st
  if(u.startsWith('http://sb/rest/v1/')){const p=u.slice(18);
   if(p.startsWith('daily_news_log')){if(o.method==='POST'){w.posted.push(b);return Response.json([])}const m=decodeURIComponent(p).match(/slot=in\.\(([^)]*)\)/)[1].split(',');return Response.json(w.log.filter(r=>m.includes(r.slot)))}
   if(p.startsWith('publish_drafts')){if(o.method==='POST'){w.saved=b;return Response.json([{id:9}])}return Response.json(w.drafts)}
+  if(p.startsWith('feed_switch'))return Response.json((w.stopped||[]).map(key=>({key,label:null,stopped:true})));
+  if(p.startsWith('news_focus')){const area=p.match(/area=eq\.(\w+)/)?.[1];return Response.json((w.focus||[]).filter(f=>!area||f.area===area))}
   if(p.startsWith('news_jobs'))return Response.json(o.method==='POST'?[{id:5}]:[{id:5}]);
   if(p.startsWith('rpc/start_long_search'))return Response.json(0);
   return Response.json([])}
@@ -22,6 +24,7 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const b=o.body&&typeof o.body==='st
   if(b.tools){w.prompts.push(p);return gem(w.search(p,w.prompts.length))}
   if(p.startsWith('You choose the news')){w.judges.push(p);const r=abc(p,w.judge(p,w.judges.length));return r===null?new Response('{}',{status:429}):gem(r)}
   if(p.startsWith('You are a reliable news editor'))return gem(w.news(p,w.prompts.length));
+  if(p.startsWith('You run the live desk')){(w.desk=w.desk||[]).push(p);return gem((w.follow||(()=>'NONE'))(p,w.desk.length))}
   if(p.startsWith('Translate this news item'))return gem('HEAD: Un grand événement\nSUMMARY: C\'est important pour tout le monde.');
   if(p.startsWith('Tu rédiges un post X')){w.xp=(w.xp||[]);w.xp.push(p);return gem(w.x(p,w.xp.length))}
   if(p.startsWith('You are the fact-checker')){(w.checks=w.checks||[]).push(p);return gem((w.check||(()=>'OK'))(p,w.checks.length))}

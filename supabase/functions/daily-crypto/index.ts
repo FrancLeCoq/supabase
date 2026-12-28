@@ -24,6 +24,7 @@
 // ================================================================
 
 import { esc, formatCall, isNone, proofread, stripTags } from '../_shared/ai.ts'
+import { focusOn, off } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
@@ -87,7 +88,7 @@ async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string
 // Crypto Morning / Midday : format epure (accroche + explication). Le titre est
 // deja dans le bandeau image de la rubrique.
 async function generateNews(carry: Carry, job?: Job): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next; job?: number; review?: boolean }> {
-  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered: await published('news'), prompt: searchPromptNews(), press: { beat: 'crypto', brief: CRYPTO_BRIEF }, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
+  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered: await published('news'), prompt: searchPromptNews(), press: { beat: 'crypto', brief: CRYPTO_BRIEF, focus: await focusOn('crypto') }, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
   if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
   return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next, job: s.job, review: s.review }
 }
@@ -301,6 +302,8 @@ Deno.serve(async (req: Request) => {
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
+  // /stop : une recherche deja commencee s'arrete aussi.
+  if (await off('crypto')) { await closeJob(carry.job); return new Response('stopped') }
   const bg = (async () => {
     try {
       const result: any = await gen()

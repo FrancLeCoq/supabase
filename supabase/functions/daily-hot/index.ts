@@ -23,6 +23,7 @@
 // ================================================================
 
 import { proofread } from '../_shared/ai.ts'
+import { off } from '../_shared/feeds.ts'
 import { MEMORY_DAYS, ownerPosts } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -381,6 +382,7 @@ Deno.serve(async (req: Request) => {
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
+  if (await off('hotnews')) return new Response('stopped')   // /stophot
   const bg = (async () => {
     try {
       const result = await generateHot(src)

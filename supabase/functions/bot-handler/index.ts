@@ -9,11 +9,6 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 import { FRANCIS_COOLDOWN_MS, FRANCIS_DM_COOLDOWN_MS, FRANCIS_REPLY_DELAY_MS, askFrancisAI, buildBatchedReply, claimReplySlot, fetchChatMemory, isUserPaused, lastFrancisReplyByChat, releaseReplySlot, saveChatMemory } from './francis-ai.ts'
 
-// Libellé lisible d'un scope de pause par utilisateur.
-function pauseScopeLabel(scope: string): string {
-  return scope === 'chickencoop' ? 'The Chicken Coop'
-    : 'les échanges individuels (DM + Business)'
-}
 import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_MENU_TEXT, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, gameRules, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
 import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
@@ -29,6 +24,7 @@ import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, maxText, placesText, readMedia } from './post.ts'
 import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
 import { attach, draftButton, forget, isDraft, places, placesKeyboard, publishDraft } from './draft.ts'
+import { focus, focusSubject, isPanel, panelButton, pauseUser, stopBot, stopFeeds } from './panels.ts'
 import { askPeople, isPeople, peopleButton } from './people.ts'
 import { checkXp } from './xp.ts'
 import { askLater, isProg, postList, progButton, setLater, setWhen } from './prog.ts'
@@ -607,6 +603,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── /stopbot, /stop, /stophot, /focus (OWNER) ──
+      if (isPanel(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(panelButton(cbToken, cb.data, cb.message).catch((e) => console.error('reglages:', String(e))))
+        return new Response('ok')
+      }
+
       // ── Posts programmés, /postlist (OWNER) ──
       if (isProg(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(progButton(cbToken, cb.data, cb.message).catch((e) => console.error('programme:', String(e))))
@@ -826,22 +828,6 @@ Deno.serve(async (req) => {
         }
       }
 
-      // ── Bouton de réactivation d'un utilisateur (liste /playbot…user) ──
-      if (cb.data && cb.data.startsWith('unpause:')) {
-        if (String(cbUser.id) === OWNER_ID) {
-          const parts = cb.data.split(':')          // unpause:<scope>:<username>
-          const uScope = parts[1]
-          const uName = parts.slice(2).join(':')
-          try { await cbSupa.from('user_pause').delete().eq('scope', uScope).eq('username', uName) } catch (_) { /* ok */ }
-          if (cb.message) {
-            await fetch(`https://api.telegram.org/bot${cbToken}/sendMessage`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ chat_id: cb.message.chat.id, parse_mode: 'HTML',
-                text: `▶️ Francis répond de nouveau à <b>@${uName}</b> dans <b>${pauseScopeLabel(uScope)}</b>.` })
-            })
-          }
-        }
-      }
       return new Response('ok')
     }
 
@@ -905,7 +891,7 @@ Deno.serve(async (req) => {
         const { data: indivPause } = await sb.from('bot_pause').select('paused').eq('chat_id', 0).single()
         if (indivPause?.paused) return new Response('ok')
       } catch (_) { /* pas de ligne → actif */ }
-      // Utilisateur précis mis en pause (/stopbotuser) ?
+      // Utilisateur précis mis en pause (/stopbot) ?
       if (await isUserPaused(sb, 'dm', bm.from.username)) return new Response('ok')
       await saveChatMemory(sb, memKeyB, 'user', bText)   // contexte immédiat (batch + mémoire)
       // CA impératif : réponse déterministe (jamais générée par l'IA → zéro erreur d'adresse).
@@ -1123,14 +1109,12 @@ Deno.serve(async (req) => {
         `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
         `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X : 280 caractères au plus, 480 avec X payant\n` +
         `<i>(automatique ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix, tout de suite ou plus tard)</i>\n/people — Les sujets people qui font parler, tu en choisis un (ou /people suivi d’un nom)\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt à publier\n` +
-        `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction. Tout de suite, ou à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler ce qui est programmé\n\n` +
+        `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction. Tout de suite, ou à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler ce qui est programmé\n` +
+        `/focus — Mettre un sujet en avant dans une rubrique, pour la durée de ton choix\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
-        `/stopbotuser — Couper le bot pour un user (DM)\n` +
-        `/stopbotchickencoopuser — … dans The Chicken Coop\n` +
-        `/playbotuser · /playbotchickencoopuser — Réactiver un user\n` +
-        `/stopbot · /stopbotchickencoop — Couper par groupe\n` +
-        `/playbot · /playbotchickencoop — Réactiver par groupe\n` +
+        `/stopbot — Arrêter ou relancer les réponses de Francis : dans The Chicken Coop, en privé, ou pour une personne\n` +
+        `/stop — Arrêter ou relancer les publications automatiques, par rubrique\n/stophot — Pareil dans le Golden Rooster\n` +
         `/enablesecretary — Mode secrétaire Business\n\n` +
         `<b>5️⃣ Publiques (tous)</b>\n` +
         `/start · /help · /rules · /status · /ca · /nodm\n` +
@@ -1173,7 +1157,7 @@ Deno.serve(async (req) => {
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
         `22h55 — 📊 Rapport quotidien\n` +
-        `🧠 Actus automatiques : le bot part des titres de la presse et lit les articles (Google en secours). Seulement du jour ou de la veille (F1 et MotoGP : 3 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post, même programmés, n'est pas répété ; une vraie suite ou un nouveau sondage passe\n` +
+        `🧠 Actus automatiques : le bot part des titres de la presse et lit les articles (Google en secours). Seulement du jour ou de la veille (F1 et MotoGP : 3 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post, même programmés, n'est pas répété ; une vraie suite ou un nouveau sondage passe. Quand une grosse actu évolue, il cherche ce qui a changé depuis le dernier post. /focus force un sujet, /stop arrête une rubrique\n` +
         `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus de plus de 7 jours, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
       return new Response('ok')
     }
@@ -1219,74 +1203,22 @@ Deno.serve(async (req) => {
     }
 
     // ══════════════════════════════════════════════════════════
-    //  PAUSE / REPRISE de Francis IA dans The Chicken Coop
-    //  À taper dans le bot en privé (réservé au owner) :
-    //   /stopbotchickencoop · /playbotchickencoop
-    //  Coupe / relance les réponses auto de Francis quand les
-    //  membres discutent entre eux et n'ont pas besoin du bot.
+    //  RÉGLAGES (OWNER) — panneaux à boutons, envoyés en privé (panels.ts) :
+    //  /stopbot  : où Francis ne répond plus (groupe, privé, une personne), avec la liste
+    //  /stop · /stophot : publications automatiques, rubrique par rubrique
+    //  /focus [sujet]   : sujet d'actualité mis en avant, avec la liste
+    //  Les anciennes commandes (/playbot, /stopbotuser…) ouvrent le même panneau.
     // ══════════════════════════════════════════════════════════
-    if (text === '/stopbotchickencoop' || text === '/playbotchickencoop') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement
-      const target = CHICKEN_COOP
-      const groupName = 'The Chicken Coop'
-      const paused = text.startsWith('/stop')
-      await supabase.from('bot_pause')
-        .upsert({ chat_id: target, paused, updated_at: new Date().toISOString() }, { onConflict: 'chat_id' })
-      await sendMessage(token, chatId,
-        paused
-          ? `⏸️ <b>Francis mis en pause</b> dans « ${groupName} ».\nIl n'enverra plus de réponses automatiques. Tape la commande /play… pour le réactiver.`
-          : `▶️ <b>Francis réactivé</b> dans « ${groupName} ».\nIl répond de nouveau aux membres.`)
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  PAUSE / REPRISE des réponses INDIVIDUELLES (DM + Business)
-    //  /stopbot · /playbot — réservé au owner, à taper dans le bot.
-    //  Clé sentinelle chat_id = 0 dans bot_pause (aucun chat réel = 0).
-    // ══════════════════════════════════════════════════════════
-    if (text === '/stopbot' || text === '/playbot') {
-      if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement
-      const paused = text === '/stopbot'
-      await supabase.from('bot_pause')
-        .upsert({ chat_id: 0, paused, updated_at: new Date().toISOString() }, { onConflict: 'chat_id' })
-      await sendMessage(token, chatId,
-        paused
-          ? `⏸️ <b>Réponses individuelles en pause.</b>\nFrancis ne répond plus en privé (DM) ni en mode secrétaire (Business). Tape /playbot pour réactiver.`
-          : `▶️ <b>Réponses individuelles réactivées.</b>\nFrancis répond de nouveau en privé et en mode secrétaire.`)
-      return new Response('ok')
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  PAUSE / REPRISE par UTILISATEUR (owner, en privé)
-    //  /stopbotuser · /stopbotchickencoopuser
-    //     → le bot demande le pseudo, puis coupe Francis pour cet user.
-    //  /playbotuser · /playbotchickencoopuser
-    //     → le bot liste les users en pause (boutons) pour réactiver.
-    // ══════════════════════════════════════════════════════════
-    if (text === '/stopbotuser' || text === '/stopbotchickencoopuser') {
-      if (userId !== OWNER_ID) return new Response('ok')
-      const scope = text.includes('chickencoop') ? 'chickencoop' : 'dm'
-      await supabase.from('admin_pending')
-        .upsert({ owner_id: userId, action: 'stopuser:' + scope, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-      await sendMessage(token, chatId,
-        `👤 Pour <b>${pauseScopeLabel(scope)}</b> : quel utilisateur dois-je arrêter ?\nRéponds avec son pseudo (ex. <code>@jean</code> ou <code>jean</code>).`)
-      return new Response('ok')
-    }
-
-    if (text === '/playbotuser' || text === '/playbotchickencoopuser') {
-      if (userId !== OWNER_ID) return new Response('ok')
-      const scope = text.includes('chickencoop') ? 'chickencoop' : 'dm'
-      const { data: rows } = await supabase.from('user_pause')
-        .select('username').eq('scope', scope).eq('paused', true).order('added_at')
-      if (!rows || rows.length === 0) {
-        await sendMessage(token, chatId, `✅ Aucun utilisateur en pause pour <b>${pauseScopeLabel(scope)}</b>.`)
+    {
+      const cmd = text.split(/\s+/)[0], bot = cmd.match(/^\/(stop|play)bot(chickencoop)?(user)?$/)
+      if (bot || ['/stop', '/stophot', '/focus'].includes(cmd)) {
+        if (userId !== OWNER_ID) return new Response('ok')
+        await supabase.from('admin_pending').delete().eq('owner_id', userId)
+        if (bot) await stopBot(token, bot[1] === 'play')
+        else if (cmd === '/focus') await focus(token, rawText.replace(/^\S+\s*/, ''))
+        else await stopFeeds(token, cmd === '/stophot' ? 'hot' : 'coop')
         return new Response('ok')
       }
-      const kb = rows.map((r: any) => [{ text: '▶️ @' + r.username, callback_data: 'unpause:' + scope + ':' + r.username }])
-      await sendMessage(token, chatId,
-        `👤 Utilisateurs en pause pour <b>${pauseScopeLabel(scope)}</b> — touche pour réactiver :`,
-        { reply_markup: { inline_keyboard: kb } })
-      return new Response('ok')
     }
 
     // ══════════════════════════════════════════════════════════
@@ -1434,18 +1366,10 @@ Deno.serve(async (req) => {
         await sendMessage(token, chatId, meta ? bnTitle(meta) + ' — ' + bnWait(meta) : '⏳ Je rédige…')
         return new Response('ok')
       }
-      if (pend?.action && String(pend.action).startsWith('stopuser:')) {
-        const scope = String(pend.action).split(':')[1]
-        try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
-        const uname = rawText.trim().replace(/^@/, '').toLowerCase()
-        if (!/^[a-z0-9_]{3,32}$/.test(uname)) {
-          await sendMessage(token, chatId, `❌ Pseudo invalide « ${rawText.trim()} ». Relance la commande /stopbot…user.`)
-          return new Response('ok')
-        }
-        await supabase.from('user_pause')
-          .upsert({ scope, username: uname, paused: true, added_at: new Date().toISOString() }, { onConflict: 'scope,username' })
-        await sendMessage(token, chatId,
-          `⏸️ Francis ne répondra plus à <b>@${uname}</b> dans <b>${pauseScopeLabel(scope)}</b>.\n(<code>/playbot${scope === 'chickencoop' ? 'chickencoop' : ''}user</code> pour réactiver.)`)
+      // Pseudo demandé par /stopbot, sujet demandé par /focus (valables 30 min).
+      const asked = String(pend?.action || '').match(/^(stopuser|focus):(\w+)$/)
+      if (asked && Date.now() - Date.parse(pend.created_at) < 1800000 && !isKeyboardButton(text)) {
+        if (await (asked[1] === 'focus' ? focusSubject : pauseUser)(token, asked[2], rawText)) await supabase.from('admin_pending').delete().eq('owner_id', userId).eq('action', pend.action)
         return new Response('ok')
       }
     }
@@ -1643,12 +1567,12 @@ Deno.serve(async (req) => {
         // On ne réagit qu'à de vrais messages texte (pas commandes, pas vide)
         const isPlainText = rawText.length > 0 && !rawText.startsWith('/')
         if (isPlainText) {
-          // Bot en pause pour ce groupe ? (piloté par /stopbot… /playbot… depuis le bot en privé)
+          // Bot en pause pour ce groupe ? (/stopbot)
           try {
             const { data: pauseRow } = await supabase.from('bot_pause').select('paused').eq('chat_id', chatId).single()
             if (pauseRow?.paused) return new Response('ok')
           } catch (_) { /* pas de ligne / table injoignable → on considère actif */ }
-          // Utilisateur précis mis en pause dans CE groupe (/stopbot…user) ?
+          // Utilisateur précis mis en pause dans CE groupe (/stopbot) ?
           if (await isUserPaused(supabase, 'chickencoop', msg.from.username)) return new Response('ok')
           const grpKey = 'grp:' + chatId
           await saveChatMemory(supabase, grpKey, 'user', rawText)   // contexte immédiat (batch + cohérence)
@@ -2398,7 +2322,7 @@ Deno.serve(async (req) => {
         const { data: indivPause } = await supabase.from('bot_pause').select('paused').eq('chat_id', 0).single()
         if (indivPause?.paused) return new Response('ok')
       } catch (_) { /* pas de ligne → actif */ }
-      // Utilisateur précis mis en pause (/stopbotuser) ?
+      // Utilisateur précis mis en pause (/stopbot) ?
       if (await isUserPaused(supabase, 'dm', msg.from.username)) return new Response('ok')
       const memKey = 'dm:' + chatId
       await saveChatMemory(supabase, memKey, 'user', rawText)   // contexte immédiat (batch + mémoire)

@@ -4,6 +4,8 @@
 //    2. l'IA regroupe ceux qui racontent le meme evenement et les classe, puis une
 //       deuxieme lecture, sur une liste courte, retire les titres mal ranges ;
 //    3. ouvre les articles des premiers evenements : les faits viennent de la.
+//  Une actu majeure deja publiee n'est pas abandonnee : followUp cherche ce qui s'est passe
+//  DEPUIS. Meme chemin, en tete du classement, pour les sujets choisis avec /focus.
 //  Un evenement illisible (pages fermees aux robots) devient une piste (leads)
 //  pour la recherche Google, qui reste le secours.
 // ================================================================
@@ -46,7 +48,8 @@ const FEEDS = {
 }
 export type Beat = keyof typeof FEEDS
 // brief : ce que cherche la rubrique ; scale et skip : autre bareme et autres exclusions ; count : evenements rendus.
-export interface Press { beat: Beat; brief: string; scale?: string; skip?: string; count?: number }
+// focus : sujets du owner (/focus), cherches aussi dans les flux generaux de la rubrique (focusBeat).
+export interface Press { beat: Beat; brief: string; scale?: string; skip?: string; count?: number; focus?: string[]; focusBeat?: Beat }
 
 export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard facts: transfer, contract, team or staff change, regulation, controversy, injury, result. When they are rare (winter break), a new and significant statement by a rider, a driver, a team boss or an organiser about the future also fits. Never a season recap, a ranking or an old memory.'
 
@@ -54,6 +57,9 @@ export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard 
 const PER_FEED = 40, EVENTS = 4, RANKED = 8, READ = 3, SIZE = 1800
 const NATIONAL = 0.4   // repris par 4 medias sur 10, un fait divers est devenu un sujet national
 const FLOOR = 4   // en dessous (fait divers, curiosite), mieux vaut une recherche Google
+// Actu majeure : note de 9 ou 10, reprise par 3 medias sur 10 (5 au moins). Sa suite doit valoir 6 pour passer.
+const MAJOR = 9, MAJOR_SHARE = 0.3, MAJOR_OUTLETS = 5, NEXT_STEP = 6
+export const FOLLOW = 'FOLLOW-UP of a running story: the news is the fact of the first line, the rest is known background.'
 const when = (at: number) => new Date(at).toLocaleString('sv-SE', { timeZone: 'Europe/Paris', dateStyle: 'short', timeStyle: 'short' })
 const JUNK = /cookie|newsletter|s['’]abonner|abonnez|navigateur|n['’]est plus disponible|your browser|subscribe|sign up|copyright|all rights reserved|droits réservés|javascript/i
 // Texte d'un article : donnees structurees, sinon ses paragraphes.
@@ -98,6 +104,29 @@ async function regroup(events: { ids: number[]; head: string }[], list: Article[
   })
 }
 
+// Suite d'une histoire en cours : le fait nouveau le plus important que les lecteurs n'ont pas encore lu. null : rien de neuf.
+// brief : la suite doit concerner cette rubrique ; absent pour un sujet choisi par le owner, qui passe quoi qu'il arrive.
+async function followUp(story: string, list: Article[], covered: string[], brief = ''): Promise<{ impact: number; head: string; items: Article[] } | null> {
+  if (!list.length) return null
+  const out = await formatCall([
+    'You run the live desk of a news channel. It is ' + when(Date.now()) + ' in Paris. You follow ONE running story and tell readers what has just happened in it.',
+    'THE STORY (chosen by the editor, in any language): ' + story, '',
+    'WHAT READERS HAVE ALREADY BEEN TOLD (day/month, oldest first; many items are about other stories):', ...(covered.length ? covered.slice(-70).map((c) => '- ' + c) : ['(nothing yet)']), '',
+    'PRESS HEADLINES (number | outlet | published | headline):', ...list.map((a, i) => (i + 1) + ' | ' + host(a.url) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
+    'Find the most important NEW fact of this story that no item above already tells. If no item above is about this story, give its main fact.',
+    'NEW means something that happened or became known since: a retaliation, another strike, a first or much heavier toll, a decision, a vote, a sanction, an emergency meeting, an evacuation, the official reaction of a government, an army or an international body, an arrest, a result, a price that jumps.',
+    'NOT new: the same fact in other words, analysis, opinion, portraits, explainers, history, a reaction by a secondary figure, a toll that barely moves. Between two new facts, take the most important one, then the most recent.',
+    ...(brief ? ['The new fact ITSELF must belong to this edition, not only the story: ' + brief] : []),
+    'IMPACT is a mark out of 10 for a reader who already knows the rest of the story: 9 = the story takes a new turn, 7 = an important step, 5 = a useful detail, 3 = almost nothing new.',
+    'Answer with ONE line and nothing else, exactly like this, with the numbers of all the headlines about this new fact:', '1. [12, 40] IMPACT 7: <the new fact alone, in English, 18 words at most>',
+    'If the headlines hold nothing new about this story, or nothing about it at all, reply exactly: NONE',
+  ].join(NL), 0.1)
+  const found = isNone(out) ? undefined : readRanking(out)[0]
+  if (!found) return null
+  const [{ items, head }] = await regroup([found], list)
+  return items.length ? { impact: found.impact, head, items } : null
+}
+
 // Articles choisis par le owner (/people) : meme forme que pressEvents. null : aucun n'est lisible.
 export async function readPages(head: string, urls: string[]): Promise<SearchResult | null> {
   const pages = (await Promise.all(urls.map(async (url) => ({ url, text: articleText((await open(url, 9000)).html) })))).filter((p) => p.text.length >= 300)
@@ -123,11 +152,15 @@ const weight = (e: { impact: number; outlets: number }) => e.impact + Math.min(e
 // found absent : rien d'exploitable, la recherche Google prend le relais avec leads.
 export async function pressEvents(o: Press, covered: string[], days: number): Promise<{ found?: SearchResult; leads: string[]; trace: string[] }> {
   const count = o.count || EVENTS, general = /^(world|france|europe)$/.test(o.beat), now = Date.now(), since = now - Math.max(30, days * 24) * HOUR, seen = new Set<string>()
-  const read = await Promise.all(FEEDS[o.beat].map(async (f) => parseFeed((await open(f, 9000)).html).filter((a) => a.title && a.at > since && a.at < now + HOUR).sort((a, b) => b.at - a.at).slice(0, PER_FEED)))
+  const fetchAll = (feeds: string[]) => Promise.all(feeds.map(async (f) => parseFeed((await open(f, 9000)).html).filter((a) => a.title && a.at > since && a.at < now + HOUR).sort((a, b) => b.at - a.at).slice(0, PER_FEED)))
+  const focus = o.focus || [], more = focus.length && o.focusBeat ? FEEDS[o.focusBeat].filter((f) => !FEEDS[o.beat].includes(f)) : []
+  const [read, extra] = await Promise.all([fetchAll(FEEDS[o.beat]), fetchAll(more)])
   const list = read.flat().filter((a) => !seen.has(a.url) && seen.add(a.url)), mute = FEEDS[o.beat].filter((_, i) => !read[i].length).map(host)
   const trace = ['presse: ' + read.filter((r) => r.length).length + '/' + read.length + ' flux, ' + list.length + ' titres' + (mute.length ? ' (rien de recent : ' + mute.join(', ') + ')' : '')]
-  if (list.length < 5) return { leads: [], trace }
-  const out = await formatCall([
+  // Titres des flux generaux, pour /focus seulement : un sujet du monde doit passer aussi dans le creneau eco ou tech.
+  const wide = [...list, ...extra.flat().filter((a) => !seen.has(a.url) && seen.add(a.url))]
+  if (wide.length < 5) return { leads: focus, trace }
+  const [chosen, out] = await Promise.all([Promise.all(focus.map((f) => followUp(f, wide, covered))), formatCall([
     'You are the news editor of a channel that publishes ONE important and fresh story at a time. It is ' + when(now) + ' in Paris.',
     'WHAT THIS EDITION WANTS: ' + o.brief, '',
     'ALREADY PUBLISHED (day/month), never again unless something important has happened since:', ...(covered.length ? covered.slice(-70).map((c) => '- ' + c) : ['(nothing yet)']), '',
@@ -141,14 +174,26 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
     'Always give ' + RANKED + ' events, unless the headlines hold fewer real ones. One line per event and nothing else, exactly like this:',
     '1. [12, 40, 57] IMPACT 8: <what happened, in English, 18 words at most>', '2. [3, 88] IMPACT 6: <what happened, in English, 18 words at most>', ...(general ? ['3. [21] IMPACT 3 LOCAL: <what happened, in English, 18 words at most>'] : []),
     'The brackets hold the numbers of ALL the headlines about this event. If no headline fits at all, reply exactly: NONE',
-  ].join(NL), 0.1)
+  ].join(NL), 0.1)])
   const ranked = isNone(out) ? [] : readRanking(out).slice(0, RANKED), sorted = await regroup(ranked, list), alive = read.filter((r) => r.length).length
   const events = ranked.map((e, i) => {
     const { items, head } = sorted[i], outlets = new Set(items.map((a) => host(a.url))).size, risen = e.local && outlets >= Math.max(5, alive * NATIONAL)
-    return { ...e, head, items, outlets, risen, local: e.local && !risen, impact: risen ? Math.max(6, e.impact) : e.impact }
+    return { ...e, head, items, outlets, risen, local: e.local && !risen, impact: risen ? Math.max(6, e.impact) : e.impact, follow: '' }
   }).filter((e) => e.items.length && e.impact >= FLOOR)
     // Un fait divers local passe apres tous les sujets nationaux ; ensuite l'importance, puis le nombre de medias.
-    .sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a)).slice(0, count + 1)
+  const order = () => events.sort((a, b) => Number(a.local) - Number(b.local) || weight(b) - weight(a))
+  // L'actu majeure du moment : sa suite prend sa place si elle compte. Sinon elle reste telle quelle, et le controle anti-redite tranche.
+  const top = order()[0], major = top && !top.local && top.impact >= MAJOR && top.outlets >= Math.max(MAJOR_OUTLETS, alive * MAJOR_SHARE) ? top : undefined
+  if (major) {
+    const next = await followUp(major.head, list, covered, o.brief)
+    if (next && next.impact >= NEXT_STEP) Object.assign(major, { ...next, follow: 'suite de « ' + major.head + ' »' })
+    else trace.push('grosse actu sans suite importante : ' + major.head)
+    order()
+  }
+  // Les sujets de /focus passent devant tout le reste.
+  chosen.forEach((c, i) => { if (!c) trace.push('focus « ' + focus[i] + ' » : rien de nouveau') })
+  events.unshift(...chosen.flatMap((c, i) => c ? [{ ...c, ids: [], outlets: new Set(c.items.map((a) => host(a.url))).size, risen: false, local: false, follow: 'focus « ' + focus[i] + ' »' }] : []))
+  events.splice(count + 1)
   ranked.forEach((e, i) => {
     if (!sorted[i].items.length) trace.push('sans article : ' + e.head)
     else if (e.impact < FLOOR && !events.some((x) => x.items === sorted[i].items)) trace.push('ecarte (impact ' + e.impact + ', ' + new Set(sorted[i].items.map((a) => host(a.url))).size + ' medias' + (e.local ? ', fait divers local' : '') + ') : ' + sorted[i].head)
@@ -163,10 +208,10 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
   events.forEach((e, i) => {
     // Page fermee aux robots : le resume du flux suffit parfois.
     const pages = opened[i].map((p) => ({ a: p.a, text: p.text.length >= 400 ? p.text : p.a.desc.length >= 100 ? p.a.desc : '' })).filter((p) => p.text).sort((x, y) => Number(y.text.length >= 400) - Number(x.text.length >= 400))
-    trace.push('[impact ' + e.impact + ', ' + e.outlets + ' medias, ' + pages.length + ' lus' + (e.local ? ', fait divers local' : e.risen ? ', fait divers devenu national' : '') + '] ' + e.head)
+    trace.push('[impact ' + e.impact + ', ' + e.outlets + ' medias, ' + pages.length + ' lus' + (e.local ? ', fait divers local' : e.risen ? ', fait divers devenu national' : e.follow ? ', ' + e.follow : '') + '] ' + e.head)
     if (texts.length >= count || pages.reduce((n, p) => n + p.text.length, 0) < 300) { leads.push(e.head); return }
     const head = e.head.replace(/^[^\p{L}\d$€"«]+/u, ''), sport = o.beat === 'racing' ? ['SPORT: ' + (e.items.filter((a) => /moto-?gp/i.test(a.url + ' ' + a.title)).length * 2 > e.items.length ? 'MotoGP' : 'F1')] : []
-    texts.push(['EVENT ' + (texts.length + 1) + ': ' + head, ...sport, 'PRESS ARTICLES about this event (' + e.outlets + ' outlets report it):',
+    texts.push(['EVENT ' + (texts.length + 1) + ': ' + head, ...(e.follow ? [FOLLOW] : []), ...sport, 'PRESS ARTICLES about this event (' + e.outlets + ' outlets report it):',
       ...pages.slice(0, READ).map((p) => '- ' + host(p.a.url) + ', published ' + when(p.a.at) + ': ' + p.a.title + '. ' + p.text)].join(NL))
     sources.push(...[...pages.map((p) => p.a), ...opened[i].map((p) => p.a)].filter((a, n, all) => all.indexOf(a) === n).map((a: Article) => ({ uri: a.url, title: host(a.url), head, at: a.at })))
   })

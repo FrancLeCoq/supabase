@@ -18,6 +18,7 @@
 // ================================================================
 
 import { proofread, stripTags, translateFr, webSearch } from '../_shared/ai.ts'
+import { off } from '../_shared/feeds.ts'
 import { markSent, postI18n } from '../_shared/publish.ts'
 import { queueNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
@@ -266,6 +267,7 @@ Deno.serve(async (req: Request) => {
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
+  if (await off('crypto')) return new Response('stopped')   // /stop
   const bg = (async () => {
     try {
       const result = await generateMove(kind)

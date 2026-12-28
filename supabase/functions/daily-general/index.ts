@@ -19,6 +19,7 @@
 // ================================================================
 
 import { formatCall, proofread } from '../_shared/ai.ts'
+import { off } from '../_shared/feeds.ts'
 import { logTopic, markSent, postI18n, recentTopics } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -123,6 +124,7 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ kind, en, fr }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
+  if (await off('general')) return new Response('stopped')   // /stop
   const bg = (async () => {
     try {
       // Les deux versions sont générées avant de poster (bascule pré-enregistrée).
