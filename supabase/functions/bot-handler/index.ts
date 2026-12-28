@@ -1145,7 +1145,7 @@ Deno.serve(async (req) => {
       if (userId !== OWNER_ID) return new Response('ok')
       await sendMessage(token, chatId,
         `🕒 <b>Programme journalier d'envoi</b>\n<i>(heure de Paris)</i>\n\n` +
-        `<b>1️⃣ The Chicken Coop 🇬🇧🇫🇷</b> (bilingue)\n` +
+        `<b>1️⃣ The Chicken Coop 🇬🇧🇫🇷</b> (bilingue)\n<i>+1 à 15 min, au hasard chaque jour</i>\n` +
         `07h00 — 🌍 World Roost · Matin\n` +
         `07h55 — ⏰ Crypto Morning\n` +
         `08h50 — 😄 Bonjour du matin\n` +
@@ -1165,14 +1165,14 @@ Deno.serve(async (req) => {
         `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
         `22h30 — 🌙 Bonne nuit\n\n` +
         `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou par /xp).\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement les vidéos que tu envoies toi-même\n\n` +
-        `<b>2️⃣ Golden Rooster 🔞</b>\n` +
+        `<b>2️⃣ Golden Rooster 🔞</b>\n<i>Hot News : +1 à 15 min, au hasard chaque jour</i>\n` +
         `10h10 — 🌶️ Hot News · Matin\n` +
         `13h10 — 🌶️ Hot News · Midi\n` +
         `20h10 — 🌶️ Hot News · Soir\n` +
         `🖼️ Feed images : chaque heure, de 8h à 22h (via le NAS)\n` +
         `\n` +
         `<b>ℹ️ Interne (toi seul)</b>\n` +
-        `22h40 — 📊 Rapport quotidien\n` +
+        `22h55 — 📊 Rapport quotidien\n` +
         `🧠 Actus automatiques : le bot part des titres de la presse et lit les articles (Google en secours). Seulement du jour ou de la veille (F1 et MotoGP : 3 jours). Un fait déjà publié depuis 7 jours, ou dans tes /post, même programmés, n'est pas répété ; une vraie suite ou un nouveau sondage passe\n` +
         `Chaque nuit, entre 3h et 4h30 — 🧹 Nettoyage de Supabase (actus de plus de 7 jours, brouillons et conversations de plus de 14 jours, traductions des actus de plus de 60 jours ; les /setup sont gardés)`)
       return new Response('ok')

@@ -36,6 +36,13 @@ export async function storedMb(id: number): Promise<number> {
   return (Number(res?.headers.get('content-length')) || 0) / 1048576
 }
 export const readFile = async (id: number): Promise<Blob | null> => await (await storage('authenticated/' + BUCKET + '/' + file(id), 'GET', undefined, {}, 60000))?.blob().catch(() => null) ?? null
+// Photo du NAS (hot-wings) : gardee jusqu'a sa minute, tiree au sort. Un seul fichier par creneau.
+export const holdPhoto = async (name: string, bytes: Uint8Array) => !!await storage(BUCKET + '/' + name + '.jpg', 'POST', bytes.slice().buffer, { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' })
+export async function heldPhoto(name: string): Promise<Uint8Array | null> {
+  const data = await (await storage('authenticated/' + BUCKET + '/' + name + '.jpg', 'GET'))?.arrayBuffer().catch(() => null)
+  return data ? new Uint8Array(data) : null
+}
+export const dropPhoto = (name: string) => storage(BUCKET, 'DELETE', { prefixes: [name + '.jpg'] })
 export async function removeFiles(ids: number[]): Promise<void> {
   if (ids.length && await storage(BUCKET, 'DELETE', { prefixes: ids.map(file) })) await db('uploads?id=in.(' + ids.join(',') + ')', { method: 'DELETE' })
 }
