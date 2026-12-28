@@ -1,19 +1,16 @@
 // ================================================================
-//  news.ts — actu F1 / MotoGP.
-//    * « Potins paddock » de /postauto : brouillon envoye au owner pour validation
-//    * 18h55 (cron)       : la plus forte des deux, publiee directement
-//  Les deux partagent la meme memoire (daily_news_log) : une actu
-//  publiee ces 7 derniers jours n'est jamais reprise.
+//  news.ts — actu F1 / MotoGP de 18h55 (cron) : la plus forte des deux, publiee directement.
+//  A la demande : « Actu auto » de /postauto, fonction « breaking-news ». Les deux partagent la meme
+//  memoire (daily_news_log) : une actu publiee ces 7 derniers jours n'est jamais reprise.
 // ================================================================
 import type { Picture } from '../_shared/article-image.ts'
 import { focusOn, stopped } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay } from '../_shared/news.ts'
-import { RACING_BRIEF } from '../_shared/press.ts'
+import { RACING_BRIEF, RACING_DAYS } from '../_shared/press.ts'
 import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
-export const RACING_DAYS = 3   // moins d'actu qu'ailleurs, surtout hors saison
-export const newsSlot = (isF1: boolean) => isF1 ? 'racing_f1_news' : 'racing_gp_news'
+const newsSlot = (isF1: boolean) => isF1 ? 'racing_f1_news' : 'racing_gp_news'
 export const racingThread = (isF1: boolean) => isF1 ? 1631 : 2259
 
 function prompt(sport: 'F1' | 'MotoGP' | 'any'): string {
@@ -27,10 +24,10 @@ function prompt(sport: 'F1' | 'MotoGP' | 'any'): string {
   ].join(NL)
 }
 export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; doubt?: string }
-// daily : actu de 18h55, publiee sans relecture ; elle suit aussi les sujets de /focus.
-export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null), job?: Job, daily = sport === 'any'): Promise<RacingNews> {
-  const focus = daily ? (await Promise.all([...(sport !== 'MotoGP' ? ['f1'] : []), ...(sport !== 'F1' ? ['motogp'] : [])].map(focusOn))).flat() : []
-  const s = await findStory({ carry, job, mode: daily ? 'scheduled' : 'demand', covered: await published('racing'), prompt: prompt(sport), maxAge: RACING_DAYS, press: { beat: sport === 'any' ? 'racing' : sport === 'F1' ? 'f1' : 'motogp', brief: RACING_BRIEF, focus },
+// Publiee sans relecture ; suit aussi les sujets de /focus.
+export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null), job?: Job): Promise<RacingNews> {
+  const focus = (await Promise.all([...(sport !== 'MotoGP' ? ['f1'] : []), ...(sport !== 'F1' ? ['motogp'] : [])].map(focusOn))).flat()
+  const s = await findStory({ carry, job, mode: 'scheduled', covered: await published('racing'), prompt: prompt(sport), maxAge: RACING_DAYS, press: { beat: sport === 'any' ? 'racing' : sport === 'F1' ? 'f1' : 'motogp', brief: RACING_BRIEF, focus },
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
   // 18h55 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')
@@ -43,7 +40,7 @@ export async function publishDailyRacingNews(token: string, carry: Carry): Promi
   if (!sport) { await closeJob(carry.job); return }
   // Actu des deux sports deja en main, puis un sport arrete : on repart de zero pour l'autre.
   if (sport !== 'any' && /^SPORT: /m.test(carry.found?.text || '')) { await closeJob(carry.job); carry = { ...carry, found: undefined, job: undefined } }
-  const n = await makeRacingNews(sport, carry, { fn: 'racing', body: { action: 'daily_news' } }, true)
+  const n = await makeRacingNews(sport, carry, { fn: 'racing', body: { action: 'daily_news' } })
   if (!n.ok) { console.error('racing-news 18h55:', n.reason, n.trace.join(' / ')); await relay('racing', { action: 'daily_news' }, n.next); return }
   if (!await closeJob(n.job)) return   // deja publie par une autre execution
   if (n.review) {
