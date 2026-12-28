@@ -1,0 +1,34 @@
+// Cours du $FRANC : sources dans l'ordre, historique une seule fois, valeur saisie par le owner en secours, acces public en lecture.
+let ko = 0; const ok = (n, c, ...x) => { if (!c) ko++; console.log(c ? 'ok ' : 'KO ', n, ...(c ? [] : x.map((z) => JSON.stringify(z)?.slice(0, 900)))) }
+let H, w; globalThis.Deno = { env: { get: (k) => k === 'SUPABASE_URL' ? 'http://sb' : 'cs' }, serve: (f) => { H = f } }; console.error = () => {}; const log = console.log
+const SOL = 'AacckLUizxHFpSGdcN9ppEfv2UCbdqZspEhHeR8Gpump', TON = 'EQBMR3POM1sdShe7QoSVt6DDauoor4QOK4HsN7eBdoi5lrn6', HAND = '2026-12-22T13:28:40.478+00:00'
+globalThis.fetch = async (u, i = {}) => { u = String(u); w.calls.push(u)
+  if (u.includes('/rest/v1/franc_price?on_conflict')) { w.saved.push(...JSON.parse(i.body)); return new Response(null, { status: 201 }) }
+  if (u.includes('/rest/v1/franc_price?chain')) return Response.json(w.old || [])
+  if (u.includes('/rest/v1/franc_market')) return Response.json([{ market_cap_usd: u.includes('eq.sol') ? 3250 : 474, updated_at: HAND }])
+  if (u.includes('rpc/franc_price_series')) return w.down ? new Response('x', { status: 500 }) : Response.json(w.series || {})
+  for (const [k, v] of Object.entries({ ...w.web, 'jetton/masters': w.web['jetton/masters'] || { jetton_masters: [{ total_supply: '2000000000000000000', jetton_content: { decimals: '9' } }] } })) if (u.includes(k)) return typeof v === 'number' ? new Response('', { status: v }) : Response.json(v)
+  return new Response('', { status: 404 }) }
+const load = async (o) => { w = { calls: [], saved: [], web: {}, ...o }; await import('./.build/franc-cours.mjs?' + Math.random()) }
+const post = async (body, h = { 'x-cron-secret': 'cs' }) => { console.log = () => {}; try { return await H(new Request('http://x', { method: 'POST', body: JSON.stringify(body), headers: h })) } finally { console.log = log } }
+const near = (a, b) => Math.abs(a - b) < b * 1e-6
+
+await load({ web: { 'frontend-api-v3.pump.fun': { usd_market_cap: 4000, total_supply: 1e15 }, ['tokens/' + SOL]: {}, '/pools/POOL/ohlcv/day': { data: { attributes: { ohlcv_list: [[1000, 1, 1, 1, 2e-6, 5], [90000, 1, 1, 1, 3e-6, 5]] } } }, '/pools/POOL/ohlcv/hour': { data: { attributes: { ohlcv_list: [[90000, 1, 1, 1, 3.5e-6, 5], [93600, 1, 1, 1, 0, 5]] } } } } })
+w.web = { [SOL + '/pools']: { data: [{ attributes: { address: 'POOL' } }] }, ...w.web }
+let r = await (await post({ collect: true })).json(), sol = w.saved.filter((s) => s.chain === 'solana'), ton = w.saved.filter((s) => s.chain === 'ton')
+ok('Solana : cours de pump.fun, market cap divise par les jetons', near(sol[0].price_usd, 4e-6) && /:00:00\.000Z$/.test(sol[0].at), sol)
+ok('historique : jours puis heures, sans doublon ni prix nul', sol.length === 3 && near(sol[1].price_usd, 2e-6) && near(sol[2].price_usd, 3.5e-6), sol)
+ok('TON sans marche : valeur saisie par le owner, a sa date', ton.length === 1 && near(ton[0].price_usd, 237e-9) && ton[0].at === HAND, ton, r)
+await load({ old: [{ at: 'x' }], web: { dexscreener: { pairs: [{ chainId: 'ton', baseToken: { address: TON }, priceUsd: '0.0000006', liquidity: { usd: 5 } }, { chainId: 'ton', baseToken: { address: 'AUTRE' }, priceUsd: '9', liquidity: { usd: 900 } }] } } })
+await post({ collect: true }); ok('historique deja la : pas redemande ; TON par DexScreener, jamais un autre jeton', !w.calls.some((u) => /ohlcv|\/pools/.test(u)) && near(w.saved.find((s) => s.chain === 'ton').price_usd, 6e-7), w.saved, w.calls)
+await load({}); ok('releve sans le secret : refuse', (await post({ collect: true }, {})).status === 403 && !w.saved.length)
+const now = Date.now() / 1000 | 0, read = async () => { const q = await H(new Request('http://x')); return { s: q.status, cors: q.headers.get('access-control-allow-origin'), ...await q.json() } }
+await load({ series: { solana: [[now - 90000, 3e-6], [now - 600, 4e-6]] } }); r = await read()
+ok('lecture publique : dernier cours, points, etat', r.s === 200 && r.cors === '*' && r.chains.solana.price === 4e-6 && r.chains.solana.live && r.chains.solana.points.length === 2, r)
+ok('TON jamais releve : aucun prix', r.chains.ton.price === 0 && !r.chains.ton.live && !r.chains.ton.points.length, r)
+await load({ series: { ton: [[now - 6 * 86400, 2e-7]] } }); r = await read(); ok('dernier prix ancien : donne avec sa date, pas « en direct »', r.chains.ton.price === 2e-7 && !r.chains.ton.live, r)
+w.calls = []; await read(); ok('deuxieme visiteur : memoire, la base n\'est pas relue', !w.calls.length, w.calls)
+ok('une visite n\'interroge jamais les sources', !w.calls.some((u) => /pump|dexscreener|gecko|tonapi/.test(u)))
+await load({ down: true }); ok('base en panne : 503', (await read()).s === 503)
+await load({ web: { 'jetton/masters': 429 } }); await post({ collect: true }); ok('nombre de jetons TON illisible : aucun prix invente', !w.saved.some((s) => s.chain === 'ton'), w.saved)
+console.log(ko ? 'ECHECS ' + ko : 'TOUT OK'); process.exit(ko ? 1 : 0)

@@ -1,0 +1,125 @@
+// ================================================================
+//  franc-cours — cours du $FRANC pour le site : valeur du portefeuille et graphiques.
+//
+//  GET -> { ok, chains: { solana: { price, at, live, points: [[secondes, prix], ...] }, ton: ... } }
+//    price en dollars pour 1 $FRANC. live false : dernier prix connu, par exemple le market cap tape avec /franc.
+//  POST { collect: true } (x-cron-secret, chaque heure) : releve le cours, et recupere l'historique
+//    des marches tant qu'il manque.
+//
+//  Les visiteurs ne contactent que cette adresse : aucune source n'apprend qui regarde.
+//  Sources, dans l'ordre : pump.fun (Solana), DexScreener, GeckoTerminal, TonAPI (TON), puis /franc.
+// ================================================================
+import { tfetch } from '../_shared/ai.ts'
+import { db } from '../_shared/publish.ts'
+
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, apikey' }
+const COINS = { solana: 'AacckLUizxHFpSGdcN9ppEfv2UCbdqZspEhHeR8Gpump', ton: 'EQBMR3POM1sdShe7QoSVt6DDauoor4QOK4HsN7eBdoi5lrn6' }
+type Chain = keyof typeof COINS
+const CHAINS = Object.keys(COINS) as Chain[]
+const SUPPLY = 1e9   // jetons emis par pump.fun
+const GECKO = 'https://api.geckoterminal.com/api/v2/networks/'
+
+const get = async (url: string): Promise<any> => {
+  try {
+    const res = await tfetch(url, { headers: { Accept: 'application/json' } }, 9000)
+    if (!res.ok) { await res.body?.cancel(); return { error: 'HTTP ' + res.status } }
+    return await res.json()
+  } catch (e) { return { error: String(e).slice(0, 80) } }
+}
+const good = (n: unknown): number => { const v = Number(n); return isFinite(v) && v > 0 ? v : 0 }
+// Chaque source rend le prix d'un jeton en dollars, 0 si elle ne le connait pas.
+const SOURCES: Record<string, (chain: Chain) => Promise<{ price: number; note: string }>> = {
+  'pump.fun': async (chain) => {
+    if (chain !== 'solana') return { price: 0, note: 'sans objet' }
+    const d = await get('https://frontend-api-v3.pump.fun/coins/' + COINS.solana)
+    return { price: good(d?.usd_market_cap) / (good(d?.total_supply) / 1e6 || SUPPLY), note: d?.error || 'cap ' + d?.usd_market_cap }
+  },
+  dexscreener: async (chain) => {
+    const d = await get('https://api.dexscreener.com/latest/dex/tokens/' + COINS[chain])
+    const pairs = (d?.pairs || []).filter((p: any) => p?.chainId === chain && p?.baseToken?.address === COINS[chain]).sort((a: any, b: any) => (b?.liquidity?.usd || 0) - (a?.liquidity?.usd || 0))
+    return { price: good(pairs[0]?.priceUsd), note: d?.error || pairs.length + ' marches' }
+  },
+  geckoterminal: async (chain) => {
+    const d = await get(GECKO + chain + '/tokens/' + COINS[chain])
+    return { price: good(d?.data?.attributes?.price_usd), note: d?.error || 'lu' }
+  },
+  tonapi: async (chain) => {
+    if (chain !== 'ton') return { price: 0, note: 'sans objet' }
+    const d = await get('https://tonapi.io/v2/rates?tokens=' + COINS.ton + '&currencies=usd')
+    return { price: good((Object.values(d?.rates || {})[0] as any)?.prices?.USD), note: d?.error || 'lu' }
+  },
+}
+async function live(chain: Chain): Promise<number> {
+  for (const name of Object.keys(SOURCES)) { const { price } = await SOURCES[name](chain); if (price) return price }
+  return 0
+}
+// Bougies passees : [secondes, prix de cloture].
+async function past(chain: Chain, notes: string[] = []): Promise<[number, number][]> {
+  const pools = await get(GECKO + chain + '/tokens/' + COINS[chain] + '/pools'), pool = pools?.data?.[0]?.attributes?.address
+  notes.push(chain + ' : ' + (pools?.error || (pools?.data?.length || 0) + ' marches'))
+  if (!pool) return []
+  const read = async (step: string, limit: number) => {
+    const d = await get(GECKO + chain + '/pools/' + pool + '/ohlcv/' + step + '?currency=usd&limit=' + limit + '&token=' + COINS[chain]), list = d?.data?.attributes?.ohlcv_list
+    notes.push(step + ' : ' + (d?.error || (list?.length || 0) + ' points'))
+    return (Array.isArray(list) ? list : []).map((c: any) => [Number(c[0]), good(c[4])] as [number, number]).filter((c) => c[0] > 0 && c[1])
+  }
+  const [days, hours] = [await read('day', 365), await read('hour', 700)], first = Math.min(...hours.map((h) => h[0]), Infinity)
+  return [...days.filter((d) => d[0] < first), ...hours]
+}
+const save = (rows: { chain: Chain; at: string; price_usd: number }[]) => db('franc_price?on_conflict=chain,at', { method: 'POST', body: JSON.stringify(rows) }, 'resolution=merge-duplicates,return=minimal')
+// Jetons emis sur TON, lus sur la blockchain.
+async function tonSupply(): Promise<number> {
+  const j = (await get('https://toncenter.com/api/v3/jetton/masters?limit=1&address=' + COINS.ton))?.jetton_masters?.[0]
+  return good(j?.total_supply) / 10 ** Number(j?.jetton_content?.decimals ?? 9)
+}
+// Dernier market cap tape par le owner avec /franc, ramene au prix d'un jeton.
+async function typed(chain: Chain): Promise<{ at: string; price: number } | null> {
+  const res = await db('franc_market?chain=eq.' + (chain === 'solana' ? 'sol' : 'ton') + '&select=market_cap_usd,updated_at'), row = res ? (await res.json())[0] : null
+  const supply = row && good(row.market_cap_usd) ? chain === 'ton' ? await tonSupply() : SUPPLY : 0
+  return supply ? { at: row.updated_at, price: Number(row.market_cap_usd) / supply } : null
+}
+async function collect(): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}, hour = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString()
+  for (const chain of CHAINS) {
+    const price = await live(chain), hand = price ? null : await typed(chain)
+    if (price) await save([{ chain, at: hour, price_usd: price }])
+    else if (hand) await save([{ chain, at: hand.at, price_usd: hand.price }])
+    out[chain] = price ? 'cours ' + price : hand ? 'saisi le ' + hand.at.slice(0, 10) : 'aucun cours'
+    // Historique : une seule fois, tant que rien n'est plus vieux que deux jours.
+    const old = await db('franc_price?chain=eq.' + chain + '&at=lt.' + new Date(Date.now() - 2 * 86400000).toISOString() + '&select=at&limit=1' + (hand ? '&at=neq.' + encodeURIComponent(hand.at) : ''))
+    if (old && !(await old.json()).length) {
+      const notes: string[] = [], points = await past(chain, notes)
+      if (points.length) await save(points.map(([t, p]) => ({ chain, at: new Date(t * 1000).toISOString(), price_usd: p })))
+      out[chain] += ', historique : ' + notes.join(', ')
+    }
+  }
+  return out
+}
+
+let memory: { at: number; body: unknown } | null = null
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  if (req.method === 'POST') {
+    const secret = Deno.env.get('CRON_SECRET')
+    if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
+    await req.body?.cancel()
+    const done = await collect()
+    memory = null
+    console.log('franc-cours', JSON.stringify(done))
+    return Response.json({ ok: true, ...done })
+  }
+  if (req.method !== 'GET') return Response.json({ ok: false, error: 'method' }, { status: 405, headers: CORS })
+  if (!memory || Date.now() - memory.at > 300000) {
+    const res = await db('rpc/franc_price_series', { method: 'POST', body: '{}' })
+    const series: Record<string, [number, number][]> | null = res ? await res.json() : null
+    if (!series) return memory ? Response.json(memory.body, { headers: CORS }) : Response.json({ ok: false, error: 'unavailable' }, { status: 503, headers: CORS })
+    const chains = Object.fromEntries(CHAINS.map((c) => {
+      const points = series[c] || [], last = points[points.length - 1]
+      // Seul un releve de moins de 6 h compte comme un cours en direct.
+      const fresh = !!last && last[0] > Date.now() / 1000 - 6 * 3600
+      return [c, { price: last ? last[1] : 0, at: last ? last[0] : 0, live: fresh, points }]
+    }))
+    memory = { at: Date.now(), body: { ok: true, chains } }
+  }
+  return Response.json(memory.body, { headers: { ...CORS, 'Cache-Control': 'public, max-age=300' } })
+})

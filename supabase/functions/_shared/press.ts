@@ -104,27 +104,27 @@ async function regroup(events: { ids: number[]; head: string }[], list: Article[
   })
 }
 
-// Suite d'une histoire en cours : le fait nouveau le plus important que les lecteurs n'ont pas encore lu. null : rien de neuf.
+// Suite d'une histoire en cours : les deux faits nouveaux les plus importants que les lecteurs n'ont pas encore lus. Vide : rien de neuf.
 // brief : la suite doit concerner cette rubrique ; absent pour un sujet choisi par le owner, qui passe quoi qu'il arrive.
-async function followUp(story: string, list: Article[], covered: string[], brief = ''): Promise<{ impact: number; head: string; items: Article[] } | null> {
-  if (!list.length) return null
+async function followUp(story: string, list: Article[], covered: string[], brief = ''): Promise<{ impact: number; head: string; items: Article[] }[]> {
+  if (!list.length) return []
   const out = await formatCall([
     'You run the live desk of a news channel. It is ' + when(Date.now()) + ' in Paris. You follow ONE running story and tell readers what has just happened in it.',
     'THE STORY (chosen by the editor, in any language): ' + story, '',
     'WHAT READERS HAVE ALREADY BEEN TOLD (day/month, oldest first; many items are about other stories):', ...(covered.length ? covered.slice(-70).map((c) => '- ' + c) : ['(nothing yet)']), '',
     'PRESS HEADLINES (number | outlet | published | headline):', ...list.map((a, i) => (i + 1) + ' | ' + host(a.url) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
-    'Find the most important NEW fact of this story that no item above already tells. If no item above is about this story, give its main fact.',
+    'Find the TWO most important NEW facts of this story that no item above already tells. If no item above is about this story, the first one is its main fact.',
     'NEW means something that happened or became known since: a retaliation, another strike, a first or much heavier toll, a decision, a vote, a sanction, an emergency meeting, an evacuation, the official reaction of a government, an army or an international body, an arrest, a result, a price that jumps.',
-    'NOT new: the same fact in other words, analysis, opinion, portraits, explainers, history, a reaction by a secondary figure, a toll that barely moves. Between two new facts, take the most important one, then the most recent.',
+    'NOT new: the same fact in other words, analysis, opinion, portraits, explainers, history, a reaction by a secondary figure, a toll that barely moves. The most important fact first, then the most recent.',
+    'Each line tells ONLY what is new, with the one who acts as the subject, and never repeats what readers already know: write "Cuba breaks off diplomatic relations with Washington", not "US strikes on Cuba lead to a break in diplomatic relations".',
     ...(brief ? ['The new fact ITSELF must belong to this edition, not only the story: ' + brief] : []),
     'IMPACT is a mark out of 10 for a reader who already knows the rest of the story: 9 = the story takes a new turn, 7 = an important step, 5 = a useful detail, 3 = almost nothing new.',
-    'Answer with ONE line and nothing else, exactly like this, with the numbers of all the headlines about this new fact:', '1. [12, 40] IMPACT 7: <the new fact alone, in English, 18 words at most>',
+    'Answer with one line per new fact and nothing else, exactly like this, with the numbers of all the headlines that report this very fact:', '1. [12, 40] IMPACT 7: <the new fact alone, in English, 18 words at most>', '2. [3] IMPACT 6: <another new fact, if there is one>',
     'If the headlines hold nothing new about this story, or nothing about it at all, reply exactly: NONE',
   ].join(NL), 0.1)
-  const found = isNone(out) ? undefined : readRanking(out)[0]
-  if (!found) return null
-  const [{ items, head }] = await regroup([found], list)
-  return items.length ? { impact: found.impact, head, items } : null
+  const found = isNone(out) ? [] : readRanking(out).slice(0, 2), sorted = await regroup(found, list)
+  // Le titre reste celui d'ici : la relecture ramenerait l'histoire a son fait le plus connu.
+  return found.map((f, i) => ({ impact: f.impact, head: f.head, items: sorted[i].items })).filter((f) => f.items.length)
 }
 
 // Articles choisis par le owner (/people) : meme forme que pressEvents. null : aucun n'est lisible.
@@ -186,13 +186,14 @@ export async function pressEvents(o: Press, covered: string[], days: number): Pr
   const top = order()[0], major = top && !top.local && top.impact >= MAJOR && top.outlets >= Math.max(MAJOR_OUTLETS, alive * MAJOR_SHARE) ? top : undefined
   if (major) {
     const next = await followUp(major.head, list, covered, o.brief)
-    if (next && next.impact >= NEXT_STEP) Object.assign(major, { ...next, follow: 'suite de « ' + major.head + ' »' })
+    const steps = next.filter((n) => n.impact >= NEXT_STEP).map((n) => ({ ...major, ...n, follow: 'suite de « ' + major.head + ' »' }))
+    if (steps.length) events.splice(events.indexOf(major), 1, ...steps)
     else trace.push('grosse actu sans suite importante : ' + major.head)
     order()
   }
   // Les sujets de /focus passent devant tout le reste.
-  chosen.forEach((c, i) => { if (!c) trace.push('focus « ' + focus[i] + ' » : rien de nouveau') })
-  events.unshift(...chosen.flatMap((c, i) => c ? [{ ...c, ids: [], outlets: new Set(c.items.map((a) => host(a.url))).size, risen: false, local: false, follow: 'focus « ' + focus[i] + ' »' }] : []))
+  chosen.forEach((c, i) => { if (!c.length) trace.push('focus « ' + focus[i] + ' » : rien de nouveau') })
+  events.unshift(...chosen.flatMap((list, i) => list.map((c) => ({ ...c, ids: [], outlets: new Set(c.items.map((a) => host(a.url))).size, risen: false, local: false, follow: 'focus « ' + focus[i] + ' »' }))))
   events.splice(count + 1)
   ranked.forEach((e, i) => {
     if (!sorted[i].items.length) trace.push('sans article : ' + e.head)

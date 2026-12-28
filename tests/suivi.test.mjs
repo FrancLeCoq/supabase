@@ -41,6 +41,9 @@ x = await N({ follow: un(6) }); ok('suite moyenne contre une autre grosse actu :
 x = await N({ follow: un(), ranking: RANK(8) }); ok('actu ordinaire : aucune recherche de suite', w.desk.length === 0 && /Serbia/.test(x.r.en), x)
 x = await N({ follow: un(), judge: (p) => judge(p).replace('UPDATE 1', 'REPEAT 1') }); ok('suite deja racontee : ecartee, l\'actu suivante part', /Serbia/.test(x.r.en) && x.r.trace.some((t) => /^DEJA PUBLIE.*UN Security/.test(t)), x)
 
+x = await N({ follow: (p) => '1. [' + desk(p, /strike military/) + '] IMPACT 8: US forces strike military targets again, leading to a UN meeting\n2. [' + desk(p, /Security Council/) + '] IMPACT 7: UN Security Council holds emergency meeting on Cuba strikes' }); ok('premier fait deja connu : le deuxieme fait nouveau part', /UN Security/.test(x.r.en) && x.r.trace.some((t) => /^DEJA PUBLIE.*leading to a UN/.test(t)), x)
+ok('consigne : le fait nouveau seul, sans rappeler l\'ancien', /tells ONLY what is new/.test(w.desk[0]))
+
 // -- /focus
 const CUBA = [{ id: 1, area: 'world', subject: 'Frappes américaines à Cuba', until: '2100' }]
 x = await N({ focus: CUBA, ranking: RANK(6), follow: un(5) }); ok('/focus : le sujet passe devant, meme moins bien note', x.r.ok && /UN Security Council/.test(x.r.en) && /Frappes américaines à Cuba/.test(w.desk[0]) && !/must belong to this edition/.test(w.desk[0]) && x.r.trace.some((t) => /focus « Frappes/.test(t)), x)
