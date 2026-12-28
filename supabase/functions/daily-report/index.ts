@@ -53,7 +53,7 @@ async function fetchStatus(): Promise<{ day: string; crons: string[] } | null> {
 }
 
 // Creneaux : _shared/feeds.ts (heure de Paris ; le post part 1 a 15 min plus tard, au hasard).
-// off : rubriques arretees par /stop ou /stophot, affichees a part et jamais comptees comme manquantes.
+// off : rubriques arretees par /stop, affichees a part et jamais comptees comme manquantes.
 function buildReport(day: string, crons: string[], off: Set<string>): string {
   const lines: string[] = ['📊 Rapport Francis - ' + day, '']
   let total = 0, okCount = 0, paused = 0
@@ -69,7 +69,7 @@ function buildReport(day: string, crons: string[], off: Set<string>): string {
   }
   lines.push(okCount + '/' + total + ' messages envoyes')
   if (okCount < total) lines.push('(❌ = message NON envoye aujourd hui - a verifier)')
-  if (paused) lines.push('(⏸️ = rubrique arretee par toi : /stop ou /stophot)')
+  if (paused) lines.push('(⏸️ = rubrique arretee par toi, avec /stop)')
   return lines.join(NL)
 }
 
@@ -108,7 +108,7 @@ async function watch(token: string): Promise<string[]> {
     const end = await accessUntil(), day = (t: number) => Date.parse(new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })), days = (day(end) - day(Date.now())) / 86400000
     if (end && [14, 7, 3, 2, 1, 0, -1].includes(days)) await alert('meta', '🔑 Facebook et Instagram : accès à renouveler' + NL + NL
       + (days >= 0 ? 'Meta limite l\'accès du bot au ' + new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long' }).format(new Date(end)) + (days ? ', dans ' + days + ' jour' + (days > 1 ? 's' : '') : ', aujourd\'hui') + '.' : 'L\'accès accordé par Meta est arrivé à sa fin.')
-      + ' Ensuite, les publications peuvent s\'arrêter.' + NL + NL + '1. Ouvre developers.facebook.com/tools/explorer, choisis ton application et génère un jeton d\'accès.' + NL + '2. Renvoie ici : /facebook JETON ID_APPLICATION CLE_SECRETE' + NL + 'Instagram suit automatiquement.')
+      + ' Ensuite, les publications peuvent s\'arrêter.' + NL + NL + '1. Ouvre developers.facebook.com/tools/explorer, choisis ton application et génère un jeton d\'accès.' + NL + '2. Tape ici /reseaux, touche « Facebook » puis « Nouveau jeton », et suis les indications.' + NL + 'Instagram suit automatiquement.')
   }
   return late.map((s) => s.job)
 }

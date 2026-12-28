@@ -1,5 +1,5 @@
 // ================================================================
-//  buffer — publie sur X (raccourci a 280 caracteres, sauf X payant : /xp), TikTok, YouTube (Buffer) ou Instagram.
+//  buffer — publie sur X (raccourci a 280 caracteres, sauf X payant : /reseaux), TikTok, YouTube (Buffer) ou Instagram.
 //  POST (x-cron-secret) { text?, fileId?, asked?, report?, to?: 'instagram' | 'tiktok' | 'youtube' } ; dryRun: true -> texte seul.
 // ================================================================
 import { stripTags } from '../_shared/ai.ts'

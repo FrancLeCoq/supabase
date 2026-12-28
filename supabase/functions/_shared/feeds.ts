@@ -1,6 +1,6 @@
 // ================================================================
 //  _shared/feeds.ts — publications automatiques : rubriques et creneaux.
-//    /stop et /stophot arretent une rubrique (table feed_switch), partout ou
+//    /stop arrete une rubrique (table feed_switch), partout ou
 //    seulement sur certaines plateformes ;
 //    /focus met un sujet en avant dans une rubrique (table news_focus).
 //  Chaque fonction programmee demande « off(cle) » avant de travailler.

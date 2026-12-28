@@ -2,12 +2,12 @@
 //  franc-cours — cours du $FRANC pour le site : valeur du portefeuille et graphiques.
 //
 //  GET -> { ok, chains: { solana: { price, at, live, points: [[secondes, prix], ...] }, ton: ... } }
-//    price en dollars pour 1 $FRANC. live false : dernier prix connu, par exemple le market cap tape avec /franc.
+//    price en dollars pour 1 $FRANC. live false : dernier prix connu, par exemple le market cap tape dans /postauto.
 //  POST { collect: true } (x-cron-secret, chaque heure) : releve le cours, et recupere l'historique
 //    des marches tant qu'il manque.
 //
 //  Les visiteurs ne contactent que cette adresse : aucune source n'apprend qui regarde.
-//  Sources, dans l'ordre : la blockchain Solana, pump.fun, DexScreener, GeckoTerminal, TonAPI (TON), puis /franc.
+//  Sources, dans l'ordre : la blockchain Solana, pump.fun, DexScreener, GeckoTerminal, TonAPI (TON), puis le market cap tape.
 //  Sur pump.fun, le prix sort d'un compte de la blockchain (la courbe) : il reste lisible meme sans aucun echange.
 // ================================================================
 import { tfetch } from '../_shared/ai.ts'
@@ -97,7 +97,7 @@ async function tonSupply(): Promise<number> {
   const j = (await get('https://toncenter.com/api/v3/jetton/masters?limit=1&address=' + COINS.ton))?.jetton_masters?.[0]
   return good(j?.total_supply) / 10 ** Number(j?.jetton_content?.decimals ?? 9)
 }
-// Dernier market cap tape par le owner avec /franc, ramene au prix d'un jeton.
+// Dernier market cap tape par le owner (/postauto, $FRANC), ramene au prix d'un jeton.
 async function typed(chain: Chain): Promise<{ at: string; price: number } | null> {
   const res = await db('franc_market?chain=eq.' + (chain === 'solana' ? 'sol' : 'ton') + '&select=market_cap_usd,updated_at'), row = res ? (await res.json())[0] : null
   const supply = row && good(row.market_cap_usd) ? chain === 'ton' ? await tonSupply() : SUPPLY : 0

@@ -1,5 +1,5 @@
 // ================================================================
-//  people.ts — /people : les sujets people qui font parler, d'apres la presse. Aucune recherche Google.
+//  people.ts — /postauto, People : les sujets people qui font parler, d'apres la presse. Aucune recherche Google.
 //  Le owner touche un numero (bot-handler/people.ts) ; breaking-news redige alors l'actu d'apres ces articles.
 // ================================================================
 import { esc, formatCall, isNone, proofread } from '../_shared/ai.ts'

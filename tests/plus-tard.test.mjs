@@ -39,7 +39,9 @@ draft(); await cb('prlater:9:' + ALL, O, cases); await cb('pd:no:9', O, quand); 
 draft(); await cb('prlater:9:' + COOP, O, cases); await msg({ text: 'bof' }); ok('date illisible : redemandee', /pas compris/.test(said()) && pend() === `later:9:${COOP}:7` && D() && !D().claimed_at, said(), pend())
 await msg({ text: 'demain 9h' }); ok('actu programmee', S()?.places === COOP && S().media === 'PHOTO' && S().fr === FR && S().en === EN && S().text === FR.replace(/<\/?b>/g, '') && S().news.title === 'Actu people' && S().news.slot === 'people' && !D() && !pend(), S())
 ok('confirmation : date, lieux, conseil, boutons ; cases retirees', /Programmé : .* à 9h00/.test(said()) && /French Coop/.test(said()) && /Si l'info change/.test(said()) && /pl:when:\d+,pl:where:\d+,pl:del:\d+/.test(data(btn())) && tg.some((t) => t[0] === 'editMessageReplyMarkup' && t[1].message_id === 7 && !t[1].reply_markup.inline_keyboard.length), said())
-await msg({ text: '/postlist' }); ok('/postlist : actu reconnaissable', /Actu people/.test(said()) && /Zaza quitte la télé/.test(said()) && /pl:see/.test(data(btn())), said())
+ok('confirmation : la liste a portee', /pl:list/.test(data(btn())), btn())
+await msg({ text: '/post' }); ok('/post : un bouton, avec le nombre', btn().some((b) => b.text === '🗓 Programmés (1)' && b.callback_data === 'pl:list'), btn()); await cb('pl:list', 42); ok('liste par un autre : rien', !said(), said())
+await cb('pl:list'); ok('liste : actu reconnaissable', /Actu people/.test(said()) && /Zaza quitte la télé/.test(said()) && /pl:see/.test(data(btn())), said())
 await cb('pl:where:' + S().id); ok('changer ou publier', /pp:/.test(data(btn())) && !/prlater/.test(data(btn())), btn()); await cb('ppgo:' + S().id + ':2'); ok('enregistre sans retoucher les textes', S().places === 2 && S().fr === FR && S().en === EN && /C'est noté/.test(said()), S(), said())
 await cb('pl:when:' + S().id); await msg({ text: 'dans 2h' }); ok('reprogrammer', Math.abs(Date.parse(S().publish_at) - Date.now() - 72e5) < 9e4 && /Programmé/.test(said()), S(), said())
 
@@ -56,8 +58,7 @@ clear(); await msg({ text: '/post Salut les amis' }); const id = D().id; await c
 await msg({ text: 'demain 9h' }); ok('/post programme tel quel', S()?.text === 'Salut les amis' && !S().news && [S().fr, S().en].includes('Salut les amis') && !/Si l'info/.test(said()), S())
 await due(); ok('puis publie', /Salut les amis/.test(JSON.stringify(post())) && db.daily_news_log[0].slot === 'post', post(), db.daily_news_log)
 
-// -- /postprog
-clear(); await msg({ text: '/postprog Salut' }); ok('/postprog : retire, dit quoi faire', /n'existe plus/.test(said()) && /Publier plus tard/.test(said()) && !db.scheduled_posts.length && !D(), said())
-await msg({ text: '/commandes' }); ok('/commandes : plus de /postprog', !/postprog/.test(said()) && /tout de suite ou plus tard/.test(said()) && tg.filter((t) => t[0] === 'sendMessage').every((t) => t[1].text.length < 4096), said().length)
-await msg({ text: '/postlist' }); ok('/postlist vide : dit comment faire', /Rien de programmé/.test(said()) && /Publier plus tard/.test(said()), said())
+// -- Rien de programme
+clear(); await msg({ text: '/post' }); ok('/post : pas de nombre', btn().some((b) => b.text === '🗓 Programmés'), btn())
+await cb('pl:list'); ok('liste vide : dit comment faire', /Rien de programmé/.test(said()) && /Publier plus tard/.test(said()), said())
 fin()

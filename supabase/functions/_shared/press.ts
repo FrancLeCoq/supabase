@@ -130,7 +130,7 @@ async function followUp(story: string, list: Article[], told: string[], brief = 
   return found.map((f, i) => ({ impact: f.impact, head: f.head, items: sorted[i].items })).filter((f) => f.items.length)
 }
 
-// Articles choisis par le owner (/people) : meme forme que pressEvents. null : aucun n'est lisible.
+// Articles choisis par le owner (/postauto, People) : meme forme que pressEvents. null : aucun n'est lisible.
 export async function readPages(head: string, urls: string[]): Promise<SearchResult | null> {
   const pages = (await Promise.all(urls.map(async (url) => ({ url, text: articleText((await open(url, 9000)).html) })))).filter((p) => p.text.length >= 300)
   return pages.length ? { model: 'presse', trace: ['articles lus : ' + pages.length + '/' + urls.length], sources: urls.map((uri) => ({ uri, title: host(uri) })),
