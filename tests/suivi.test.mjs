@@ -44,6 +44,17 @@ x = await N({ follow: un(), judge: (p) => judge(p).replace('UPDATE 1', 'REPEAT 1
 x = await N({ follow: (p) => '1. [' + desk(p, /strike military/) + '] IMPACT 8: US forces strike military targets again, leading to a UN meeting\n2. [' + desk(p, /Security Council/) + '] IMPACT 7: UN Security Council holds emergency meeting on Cuba strikes' }); ok('premier fait deja connu : le deuxieme fait nouveau part', /UN Security/.test(x.r.en) && x.r.trace.some((t) => /^DEJA PUBLIE.*leading to a UN/.test(t)), x)
 ok('consigne : le fait nouveau seul, sans rappeler l\'ancien', /tells ONLY what is new/.test(w.desk[0]))
 
+// -- Une crise qui en ouvre une autre : Cuba deja raconte, Taiwan qui monte
+const TW = 'China sends warships around Taiwan citing US strikes on Cuba', LONG = 'US forces strike military targets in Cuba, the Pentagon says. ' + 'x'.repeat(170) + ' Havana port is closed.'
+const TWO = { ...PAGES, ...Object.fromEntries(WORLD.map((f, i) => [f, PAGES[f].replace('</channel>', item(TW + ' ' + i, five[i] + '/tw', 2) + '</channel>')])), ...Object.fromEntries(five.map((d) => [d + '/tw', page(TW, 2, 'China sent warships around Taiwan on Monday and cited the American strikes on Cuba, Taipei said. '.repeat(6))])) }
+const both = (m) => RANK()(m) + '\n3. [' + nums(m, /Taiwan/) + '] IMPACT 9: China sends warships around Taiwan'
+const line = (p, re, i, h) => '1. [' + desk(p, re) + '] IMPACT ' + i + ': ' + h
+x = await N({ pages: TWO, ranking: both, log: [{ ...KNOWN[0], summary: LONG }], follow: (p) => /THE STORY[^\n]*Taiwan/.test(p) ? line(p, /Taiwan/, 9, 'China sends warships around Taiwan') : 'NONE' })
+ok('deux grosses actus : chacune a sa recherche de suite, Taiwan part', w.desk.length === 2 && /Taiwan/.test(x.r.en) && x.r.trace.some((t) => /sans suite importante : US forces/.test(t)), x, w.desk.length)
+ok('la recherche de suite lit le texte des posts, pas seulement leur titre', w.desk.every((p) => /Havana port is closed/.test(p)) && !/Havana port is closed/.test(w.rank[0]), w.desk[0].slice(0, 1500))
+ok('une consequence dans un autre pays compte, si la presse fait le lien', w.desk.every((p) => /ANOTHER country/.test(p) && /Never make that link yourself/.test(p)))
+x = await N({ pages: TWO, ranking: both, follow: (p) => line(p, /Taiwan/, 8, 'China sends warships around Taiwan') }); ok('le meme fait trouve deux fois n\'est garde qu\'une fois', x.r.trace.filter((t) => /^\[impact 8.*Taiwan/.test(t)).length === 1, x)
+
 // -- /focus
 const CUBA = [{ id: 1, area: 'world', subject: 'Frappes américaines à Cuba', until: '2100' }]
 x = await N({ focus: CUBA, ranking: RANK(6), follow: un(5) }); ok('/focus : le sujet passe devant, meme moins bien note', x.r.ok && /UN Security Council/.test(x.r.en) && /Frappes américaines à Cuba/.test(w.desk[0]) && !/must belong to this edition/.test(w.desk[0]) && x.r.trace.some((t) => /focus « Frappes/.test(t)), x)
