@@ -1,12 +1,13 @@
 // ================================================================
 //  setups.ts — messages de presentation epingles dans chaque sujet de The Chicken Coop.
-//  /setup... : publie et epingle ; remplace l'ancien message du meme sujet.
-//  /setupmaj : corrige sur place les messages deja epingles, sans rien reposter.
+//  /setup (owner) : un panneau. Un sujet, puis « Mettre a jour » (corrige sur place, sans rien reposter) ou
+//  « Republier » (nouveau message epingle, l'ancien est retire) ; ou tout mettre a jour d'un coup.
+//    su:menu | su:all | su:pick:<sujet> | su:up:<sujet> | su:new:<sujet>
 //  Les deux langues sont gardees dans setup_i18n (bouton 🇬🇧/🇫🇷). Le nettoyage de
-//  nuit n'y touche jamais : seul un nouveau /setup efface l'ancien.
+//  nuit n'y touche jamais : seul « Republier » efface l'ancien.
 // ================================================================
-import { tfetch } from '../_shared/ai.ts'
-import { db, tg } from '../_shared/publish.ts'
+import { esc, tfetch } from '../_shared/ai.ts'
+import { db, OWNER_ID, tg } from '../_shared/publish.ts'
 import {
   BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CASHBACK_DEEPLINK, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL,
   CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL,
@@ -15,7 +16,7 @@ import {
 import { CHICKEN_COOP } from './telegram.ts'
 
 type Rows = Array<Array<Record<string, string>>>
-interface Setup { name: string; thread: number; home?: 'fr'; en: string; fr: string; enKb: Rows; frKb: Rows }
+interface Setup { emoji: string; name: string; thread: number; home?: 'fr'; en: string; fr: string; enKb: Rows; frKb: Rows }
 
 const MENU_EN = [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK }]
 const MENU_FR = [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }]
@@ -35,8 +36,8 @@ const GAMES: Rows = [
 ]
 
 export const SETUPS: Record<string, Setup> = {
-  '/setupchickencoop': {
-    name: 'The Chicken Coop', thread: 1,
+  coop: {
+    emoji: '💬', name: 'General', thread: 1,
     en: `🐓 <b>Welcome to The Chicken Coop!</b>\n\n` +
       `The official home of <b>$FRANC by Francis the rooster</b> — a community memecoin with a whole universe of games. 🎮\n\n` +
       `Find your way around:\n` +
@@ -70,8 +71,8 @@ export const SETUPS: Record<string, Setup> = {
       `🌐 Groupe bilingue : 🇬🇧🇫🇷 — écris en français ou en anglais !`,
     frKb: [MENU_FR, [{ text: '📜 Règles des jeux', url: RULES_DEEPLINK }, { text: '🔗 Wallet', url: WALLET_URL }], BUY_FR],
   },
-  '/setupwallet': {
-    name: 'Wallet', thread: 405,
+  wallet: {
+    emoji: '🔗', name: 'Wallet', thread: 405,
     en: `🔗 <b>UNLOCK THE FULL EXPERIENCE</b>\n\n` +
       `Hold just 1 $FRANC on <b>Solana</b> or <b>TON</b> to unlock every level, mode and bonus in all our games. It costs less than a cent!\n\n` +
       `Or unlock everything for life with ⭐ Stars and get a generous cashback.\n\n` +
@@ -83,8 +84,8 @@ export const SETUPS: Record<string, Setup> = {
       `<i>La détection du $FRANC est automatique. Touche un bouton ci-dessous pour te connecter ou débloquer 👇</i>`,
     frKb: [WALLET, BUY_FR, [{ text: '📊 Voir mon statut', callback_data: 'status' }], MENU_FR],
   },
-  '/setupgames': {
-    name: 'Games', thread: 1300,
+  games: {
+    emoji: '🎮', name: 'Games', thread: 1300,
     en: `🎉 <b>Welcome to Francis' Games Universe</b>\n\n` +
       `🐓 <b>Tamagotchi</b> — Keep Francis alive\n` +
       `🔫 <b>FrancRun</b> — Run. Dodge. Score.\n` +
@@ -124,8 +125,8 @@ export const SETUPS: Record<string, Setup> = {
       `💥 <b>Chicken Blast</b> — Glisse. Remplis. Explose.`,
     frKb: [MENU_FR, ...GAMES, [{ text: '📜 Règles des jeux', url: RULES_DEEPLINK }]],
   },
-  '/setuphotwings': {
-    name: 'Hot Wings', thread: 1488,
+  hotwings: {
+    emoji: '🔥', name: 'Hot Wings', thread: 1488,
     en: `🌶️ <b>Hot Wings</b>\n\n` +
       `The spiciest corner of the coop: two gorgeous pictures a day, playful and flirty, always tasteful. 🔥\n\n` +
       `🕒 <b>Posted every day (Paris time):</b>\n` +
@@ -141,8 +142,8 @@ export const SETUPS: Record<string, Setup> = {
       `🔞 <b>Envie de plus chaud ?</b> Rejoins <b>Golden Rooster</b>, notre groupe privé réservé aux adultes (18 ans et plus). C'est gratuit : de nouvelles photos et vidéos de 8h à 22h, et l'actu de l'industrie adulte à 10:10, 13:10 et 20:10.`,
     frKb: [[{ text: '🔞 Golden Rooster (18+)', url: SPICY_DEEPLINK }], [{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]],
   },
-  '/setupcryptocoop': {
-    name: 'Crypto Coop', thread: 1490,
+  crypto: {
+    emoji: '⚡', name: 'Crypto Coop', thread: 1490,
     en: `💰 <b>Crypto Coop</b>\n\n` +
       `Non-stop crypto news, decoded for everyone: the biggest market moves, regulation, ETFs, hacks and adoption — plus the biggest 24h drop and the biggest 24h gain of the Top 500, and an end-of-day wrap. 🐓\n\n` +
       `🕒 <b>Posted every day (Paris time):</b>\n` +
@@ -162,8 +163,8 @@ export const SETUPS: Record<string, Setup> = {
       `👉 19:50 — Récap du soir`,
     frKb: [MENU_FR, BUY_FR],
   },
-  '/setupworldroost': {
-    name: 'World Roost', thread: 1489,
+  world: {
+    emoji: '🌍', name: 'World Roost', thread: 1489,
     en: `📰 <b>World Roost</b>\n\n` +
       `The world's biggest stories, every day, clear and to the point: geopolitics, economy, tech and the evening brief — so you never miss what matters. 🌍\n\n` +
       `🕒 <b>Posted every day (Paris time):</b>\n` +
@@ -183,8 +184,8 @@ export const SETUPS: Record<string, Setup> = {
       `👉 18:00 — Le Monde ce Soir`,
     frKb: [MENU_FR, BUY_FR],
   },
-  '/setupfr': {
-    name: 'French Coop', thread: 2290, home: 'fr',
+  french: {
+    emoji: '🇫🇷', name: 'French Coop', thread: 2290, home: 'fr',
     en: `🇫🇷 <b>French Coop</b>\n\n` +
       `French and European news, every day, clear and to the point — the stories that matter to the French-speaking community. 🐓\n\n` +
       `🕒 <b>Posted every day (Paris time):</b>\n` +
@@ -201,7 +202,6 @@ export const SETUPS: Record<string, Setup> = {
     frKb: [MENU_FR, BUY_FR],
   },
 }
-export const setupOf = (text: string): Setup | undefined => text === '/setupfrenchcoop' ? SETUPS['/setupfr'] : Object.hasOwn(SETUPS, text) ? SETUPS[text] : undefined
 
 // Texte et boutons affiches par defaut, avec le bouton de traduction (lu par bot-handler).
 const view = (s: Setup) => s.home === 'fr'
@@ -224,7 +224,7 @@ export async function postSetup(token: string, s: Setup): Promise<string> {
     reply_markup: { inline_keyboard: rows }, ...(s.thread > 1 ? { message_thread_id: s.thread } : {}) })
   if (!sent?.message_id) return '❌ ' + s.name + ' : Telegram a refusé le message, l\'ancien reste en place.'
   await tg(token, 'pinChatMessage', { chat_id: CHICKEN_COOP, message_id: sent.message_id, disable_notification: true })
-  if (!await save(s, sent.message_id)) return '⚠️ ' + s.name + ' : publié et épinglé, mais sa traduction n\'a pas été enregistrée. Relance la commande.'
+  if (!await save(s, sent.message_id)) return '⚠️ ' + s.name + ' : publié et épinglé, mais sa traduction n\'a pas été enregistrée. Fais « Mettre à jour ».'
   if (old) {
     await tg(token, 'unpinChatMessage', { chat_id: CHICKEN_COOP, message_id: old.message_id })
     await tg(token, 'editMessageReplyMarkup', { chat_id: CHICKEN_COOP, message_id: old.message_id, reply_markup: { inline_keyboard: (s.home === 'fr' ? old.fr_kb : old.en_kb) || [] } })
@@ -234,11 +234,11 @@ export async function postSetup(token: string, s: Setup): Promise<string> {
 }
 
 // Corrige sur place les messages deja epingles. Une ligne de resultat par sujet.
-export async function refreshSetups(token: string): Promise<string[]> {
+export async function refreshSetups(token: string, list = Object.values(SETUPS)): Promise<string[]> {
   const lines: string[] = []
-  for (const [command, s] of Object.entries(SETUPS)) {
+  for (const s of list) {
     const row = await current(s), { text, rows } = view(s)
-    if (!row) { lines.push('➖ ' + s.name + ' : jamais publié, fais ' + command); continue }
+    if (!row) { lines.push('➖ ' + s.name + ' : jamais publié, fais « Republier »'); continue }
     let error = ''
     try {
       const res = await tfetch('https://api.telegram.org/bot' + token + '/editMessageText', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -246,8 +246,36 @@ export async function refreshSetups(token: string): Promise<string[]> {
       const j = await res.json()
       if (!j.ok && !/not modified/.test(j.description)) error = String(j.description).slice(0, 120)
     } catch (_) { error = 'Telegram ne répond pas' }
-    if (error) { console.error('setup: maj', s.name, error); lines.push('❌ ' + s.name + ' : ' + (/not found/.test(error) ? 'message introuvable' : error) + ', fais ' + command); continue }
+    if (error) { console.error('setup: maj', s.name, error); lines.push('❌ ' + s.name + ' : ' + (/not found/.test(error) ? 'message introuvable' : esc(error)) + ', fais « Republier »'); continue }
     lines.push(await save(s, row.message_id) ? '✅ ' + s.name : '⚠️ ' + s.name + ' : corrigé, mais traduction non enregistrée')
   }
   return lines
+}
+
+// -- Panneau /setup : le meme message change a chaque choix.
+const button = (text: string, data: string) => ({ text, callback_data: 'su:' + data })
+const back = [button('↩️ Retour', 'menu')]
+function menu(): { text: string; rows: Rows } {
+  const list = Object.entries(SETUPS).map(([key, s]) => button(s.emoji + ' ' + s.name, 'pick:' + key))
+  return { text: '📌 <b>Messages épinglés</b>\n\n<b>Quel sujet ?</b>', rows: [...list.flatMap((_, i) => i % 2 ? [] : [list.slice(i, i + 2)]), [button('🔄 Tout mettre à jour', 'all')]] }
+}
+export async function setupMenu(token: string): Promise<void> {
+  const { text, rows } = menu()
+  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } })
+}
+export const isSetup = (data: string) => /^su:(menu|all|(pick|up|new):\w+)$/.test(data)
+export async function setupButton(token: string, data: string, message: any): Promise<void> {
+  const [, action, key] = data.split(':'), s = key && Object.hasOwn(SETUPS, key) ? SETUPS[key] : undefined
+  const show = (text: string, rows: Rows = []) => tg(token, 'editMessageText', { chat_id: OWNER_ID, message_id: message.message_id, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } })
+  if (action === 'menu') { const m = menu(); await show(m.text, m.rows); return }
+  if (key && !s) return
+  const title = '📌 <b>' + (s ? s.emoji + ' ' + s.name : 'Tous les messages épinglés') + '</b>'
+  if (s && action === 'pick') {
+    await show(title + '\n\n🔄 <b>Mettre à jour</b> : corrige le message déjà épinglé, sans rien reposter.\n📌 <b>Republier</b> : envoie un nouveau message dans le groupe, l\'épingle et retire l\'ancien.',
+      [[button('🔄 Mettre à jour', 'up:' + key), button('📌 Republier', 'new:' + key)], back])
+    return
+  }
+  // Double appui : Telegram refuse un message inchange, rien ne part deux fois.
+  if (!await show(title + ' — ⏳ un instant…')) return
+  await show(title + '\n\n' + (s && action === 'new' ? await postSetup(token, s) : (await refreshSetups(token, s ? [s] : undefined)).join('\n')), [back])
 }

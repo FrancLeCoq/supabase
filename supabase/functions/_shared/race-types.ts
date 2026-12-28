@@ -11,7 +11,6 @@ export const RACE_TYPES: Record<string, { button: string; name: string }> = {
   sprint:        { button: '⚡ Course sprint',  name: 'Course sprint' },
   constructeurs: { button: '🏆 Constructeurs',  name: 'Classement constructeurs' },
   prog:          { button: '🗓️ Calendrier',     name: 'Week-ends restants' },
-  news:          { button: '📰 Potins paddock', name: 'Potins paddock' },
 }
 export type Series = 'f1' | 'gp'
 export const raceName = (series: string, type: string): string => (series === 'f1' ? '🏎️ F1' : '🏍️ MotoGP') + ' · ' + (RACE_TYPES[type]?.name || type)

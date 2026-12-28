@@ -30,7 +30,7 @@ import { askPeople, isPeople, peopleButton } from './people.ts'
 import { checkXp } from './xp.ts'
 import { askLater, isProg, postList, progButton, setLater, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
-import { postSetup, refreshSetups, setupOf } from './setups.ts'
+import { isSetup, refreshSetups, setupButton, setupMenu } from './setups.ts'
 import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
@@ -50,9 +50,10 @@ const BN: BnMeta[] = [
   { cat: 'x',          emoji: '📤', label: 'Post X' },
 ]
 const bnOf = (cat: string) => cat === 'people' ? PEOPLE : BN.find((m) => m.cat === cat)
+const bnSpan = (m: BnMeta) => m.race ? '3 derniers jours' : '12 dernières heures'
 const bnTitle = (m: BnMeta) => m.emoji + ' <b>' + (/^(x|people)$/.test(m.cat) ? '' : 'Breaking news ') + m.label + '</b>'
 const bnWait = (m: BnMeta) => m.cat === 'x' ? '⏳ je rédige ton post et je te montre l\'aperçu…' : '⏳ je rédige et je te montre l\'aperçu EN+FR…'
-const bnAuto = (m: BnMeta) => m.cat === 'x' ? '⏳ je pars de la plus grosse tendance du moment en France, aperçu dans une minute ou deux…' : '⏳ je cherche la plus grosse actu des 12 dernières heures, aperçu dans une minute ou deux…'
+const bnAuto = (m: BnMeta) => m.cat === 'x' ? '⏳ je pars de la plus grosse tendance du moment en France, aperçu dans une minute ou deux…' : '⏳ je cherche la plus grosse actu des ' + bnSpan(m) + ', aperçu dans une minute ou deux…'
 // « /postauto un sujet » : il ne manque que la rubrique ; le sujet est relu dans ce message au moment du choix.
 const bnMenu = (subject = '') => {
   const list = BN.map((m) => ({ text: m.emoji + ' ' + (m.cat === 'x' ? 'X' : m.label), callback_data: (subject ? 'bn:sub:' : 'bn:pick:') + m.cat }))
@@ -63,8 +64,8 @@ const pairs = <T>(list: T[]): T[][] => list.flatMap((_, i) => i % 2 ? [] : [list
 const bnModes = (m: BnMeta) => ({
   text: (m.race ? m.emoji + ' <b>' + m.label + '</b> — que veux-tu publier ?' : bnTitle(m) + ' — comment on fait ?') + '\n\n' + (m.cat === 'x'
     ? '📈 <b>Tendance</b> : je pars de ce qui fait le plus parler en France en ce moment.\n✍️ <b>Mon sujet</b> : tu l\'écris, je rédige.'
-    : '🤖 <b>Actu auto</b> : la plus grosse actu des 12 dernières heures, jamais déjà publiée.\n✍️ <b>Mon sujet</b> : tu me dis de quoi parler.')
-    + (m.race ? '\n\n📅 <b>Week-end</b> : le prochain GP, ses horaires et le classement.\n🗓️ <b>Calendrier</b> : tous les week-ends restants, en image.\n📰 <b>Potins paddock</b> : l\'actu marquante des 3 derniers jours.' : ''),
+    : '🤖 <b>Actu auto</b> : la plus grosse actu des ' + bnSpan(m) + ', jamais déjà publiée.\n✍️ <b>Mon sujet</b> : tu me dis de quoi parler.')
+    + (m.race ? '\n\n📅 <b>Week-end</b> : le prochain GP, ses horaires et le classement.\n🗓️ <b>Calendrier</b> : tous les week-ends restants, en image.' : ''),
   reply_markup: { inline_keyboard: [
     [{ text: m.cat === 'x' ? '📈 Tendance' : '🤖 Actu auto', callback_data: 'bn:auto:' + m.cat }, { text: '✍️ Mon sujet', callback_data: 'bn:man:' + m.cat }],
     ...(m.race ? pairs(Object.entries(RACE_TYPES).map(([type, t]) => ({ text: t.button, callback_data: 'rc:' + m.race + ':' + type }))) : []),
@@ -630,6 +631,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── /setup (OWNER) : messages épinglés ──
+      if (isSetup(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(setupButton(cbToken, cb.data, cb.message).catch((e) => console.error('setup:', String(e))))
+        return new Response('ok')
+      }
+
       // ── Posts programmés, /postlist (OWNER) ──
       if (isProg(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(progButton(cbToken, cb.data, cb.message).catch((e) => console.error('programme:', String(e))))
@@ -1068,10 +1075,10 @@ Deno.serve(async (req) => {
     // ══════════════════════════════════════════════════════════
     //  /postauto (OWNER) — post automatique, écrit par le bot (/post : écrit par le owner). Trois temps :
     //  la rubrique (F1, MotoGP, World Roost, French Coop, Crypto, X), puis « Automatique » (la plus grosse
-    //  actu des 12 dernières heures ; pour X, la plus grosse tendance en France) ou « Mon sujet » (le bot le demande).
+    //  actu des 12 dernières heures, 3 jours pour F1 et MotoGP ; pour X, la plus grosse tendance en France) ou « Mon sujet » (le bot le demande).
     //  Aperçu envoyé au owner par « breaking-news » : avec ou sans image, puis où publier (draft.ts).
     //  Le sujet peut aussi suivre la commande : « /postauto Toto Wolff en vacances… », il ne reste que la rubrique.
-    //  Sous F1 et MotoGP : aussi essais, qualifs, sprint, course, week-end, constructeurs, calendrier et potins,
+    //  Sous F1 et MotoGP : aussi essais, qualifs, sprint, course, week-end, constructeurs et calendrier,
     //  préparés par « racing » (aperçu à valider).
     //  /trend (OWNER) — tendances X en France, ou le post à ne pas louper ; /fun — un post drôle venu de X (« trends »).
     //  /people (OWNER) — les sujets people du moment, au choix (people.ts), ou « /people un nom ».
@@ -1108,21 +1115,18 @@ Deno.serve(async (req) => {
       if (userId !== OWNER_ID) return new Response('ok')
       await sendMessage(token, chatId,
         `🛠️ <b>Commandes disponibles</b>\n\n` +
-        `<b>1️⃣ Setup (messages épinglés)</b>\n` +
-        `/setupwallet — Topic Wallet\n/setupgames — Topic Games\n` +
-        `/setupchickencoop — The Chicken Coop (General)\n/setuphotwings — Topic Hot Wings\n` +
-        `/setupcryptocoop — Topic Crypto Coop\n/setupworldroost — Topic World Roost\n/setupfr — Topic French Coop\n/setupmaj — Corriger sur place tous les messages épinglés, sans rien reposter\n\n` +
-        `<b>2️⃣ Posts</b>\n` +
+        `<b>1️⃣ Posts</b>\n` +
         `/postauto — Post écrit par le bot : F1, MotoGP, World Roost, French Coop, Crypto ou X (280 caractères au plus, 480 avec X payant)\n` +
-        `<i>(l'actu ou la tendance du moment, ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix, tout de suite ou plus tard. F1 et MotoGP : aussi week-end, essais, qualifs, sprint, course, constructeurs, calendrier et potins)</i>\n/people — Les sujets people qui font parler, tu en choisis un (ou /people suivi d’un nom)\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt à publier\n` +
+        `<i>(l'actu ou la tendance du moment, ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix, tout de suite ou plus tard. F1 et MotoGP : aussi week-end, essais, qualifs, sprint, course, constructeurs et calendrier)</i>\n/people — Les sujets people qui font parler, tu en choisis un (ou /people suivi d’un nom)\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt à publier\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction. Tout de suite, ou à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler ce qui est programmé\n` +
         `/focus — Mettre un sujet en avant dans une rubrique, pour la durée de ton choix\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
-        `<b>3️⃣ Modération</b>\n` +
+        `<b>2️⃣ Réglages</b>\n` +
         `/stopbot — Arrêter ou relancer les réponses de Francis : dans The Chicken Coop, en privé, ou pour une personne\n` +
         `/stop — Arrêter ou relancer les publications automatiques, par rubrique et par plateforme\n/stophot — Pareil dans le Golden Rooster\n` +
+        `/setup — Messages épinglés de chaque sujet : mettre à jour sur place, ou republier\n` +
         `/enablesecretary — Mode secrétaire Business\n\n` +
-        `<b>4️⃣ Publiques (tous)</b>\n` +
+        `<b>3️⃣ Publiques (tous)</b>\n` +
         `/start · /help · /rules · /status · /ca · /nodm\n` +
         `/spicy (= /holders) — accès Golden Rooster\n` +
         `/connect · /connecton · /connectsolana · /disconnect — wallet\n` +
@@ -1213,14 +1217,16 @@ Deno.serve(async (req) => {
     //  /stopbot  : où Francis ne répond plus (groupe, privé, une personne), avec la liste
     //  /stop · /stophot : publications automatiques, par rubrique (et par plateforme pour /stop)
     //  /focus [sujet]   : sujet d'actualité mis en avant, avec la liste
+    //  /setup    : messages épinglés de chaque sujet du groupe (setups.ts)
     //  Les anciennes commandes (/playbot, /stopbotuser…) ouvrent le même panneau.
     // ══════════════════════════════════════════════════════════
     {
       const cmd = text.split(/\s+/)[0], bot = cmd.match(/^\/(stop|play)bot(chickencoop)?(user)?$/)
-      if (bot || ['/stop', '/stophot', '/focus'].includes(cmd)) {
+      if (bot || ['/stop', '/stophot', '/focus', '/setup'].includes(cmd)) {
         if (userId !== OWNER_ID) return new Response('ok')
         await supabase.from('admin_pending').delete().eq('owner_id', userId)
         if (bot) await stopBot(token, bot[1] === 'play')
+        else if (cmd === '/setup') { if (String(chatId) !== userId) await deleteMessage(token, chatId, messageId); await setupMenu(token) }
         else if (cmd === '/focus') await focus(token, rawText.replace(/^\S+\s*/, ''))
         else await stopFeeds(token, cmd === '/stophot' ? 'hot' : 'coop')
         return new Response('ok')
@@ -1481,7 +1487,6 @@ Deno.serve(async (req) => {
     // de ce bloc → ils filent vers leurs handlers plus bas (sinon ils étaient avalés
     // ici et « il ne se passait rien » quand on cliquait dans le groupe).
     if (chatId === CHICKEN_COOP
-        && !text.startsWith('/setup')
         && !isKeyboardButton(text)) {
 
       const grpLang: 'en' | 'fr' = 'en'
@@ -1610,18 +1615,6 @@ Deno.serve(async (req) => {
         }
         return new Response('ok')
       }
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  /setup… (OWNER) : messages de présentation épinglés (setups.ts).
-    //  /setupmaj : les remet à jour sur place, sans rien reposter.
-    // ══════════════════════════════════════════════════════════
-    const setup = setupOf(text)
-    if (setup || text === '/setupmaj') {
-      if (userId !== OWNER_ID) return new Response('ok')
-      await deleteMessage(token, chatId, messageId)
-      await sendMessage(token, chatId, setup ? await postSetup(token, setup) : '📌 <b>Messages épinglés remis à jour</b>\n\n' + (await refreshSetups(token)).join('\n'))
-      return new Response('ok')
     }
 
     // ══════════════════════════════════════════════════════════

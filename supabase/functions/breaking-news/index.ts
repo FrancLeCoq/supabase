@@ -2,7 +2,7 @@
 //  breaking-news — /postauto : actu a la demande (F1, MotoGP, World Roost, French Coop,
 //  Crypto) ou post pour X, et actu people (/people), en deux modes :
 //    subject    : le sujet donne par le owner ;
-//    auto: true : la plus grosse actu des 12 dernieres heures, ou pour X la plus
+//    auto: true : la plus grosse actu des 12 dernieres heures (3 jours pour F1 et MotoGP), ou pour X la plus
 //                 grosse tendance en France, du jour et jamais deja publiee (_shared/news.ts).
 //
 //  Recherche (Gemma, repli Gemini 2.5 Flash-Lite) -> redaction EN + FR ->
@@ -18,7 +18,7 @@ import { checkSources, type Picture } from '../_shared/article-image.ts'
 import { xAccount, xMax, xPost, xSize } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { db, dmOwner, type Draft, noCredit, OWNER_ID, sendDraft, sendPhoto, withCredit } from '../_shared/publish.ts'
-import { type Beat, pressPages, RACING_BRIEF, readPages } from '../_shared/press.ts'
+import { type Beat, pressPages, RACING_BRIEF, RACING_DAYS, readPages } from '../_shared/press.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
 import { franceTrends, short } from '../_shared/trends.ts'
 
@@ -43,9 +43,9 @@ function searchPrompt(label: string, subject: string): string {
     'If you genuinely find NOTHING credible online about it, reply with exactly: NONE',
   ].join(NL)
 }
-const autoPrompt = (best: string) => [
+const autoPrompt = (best: string, racing: boolean) => [
   'You are a news researcher. It is ' + paris() + '. Use Google Search.',
-  'Find the SINGLE BIGGEST ' + best + ' of the LAST 12 HOURS: the one the major outlets are leading with right now. Judge by importance and by how many outlets cover it.',
+  'Find the SINGLE BIGGEST ' + best + ' of the LAST ' + (racing ? RACING_DAYS + ' DAYS' : '12 HOURS') + ': the one the major outlets are leading with right now. Judge by importance and by how many outlets cover it' + (racing ? '; at equal importance, take the most recent.' : '.'),
   'Report the VERIFIED FACTS: who, what, when (date and time), where, key figures, why it matters, and the outlet names. 3 to 6 short factual lines, no styling.',
   'If nothing real happened in that period, reply with exactly: NONE',
 ].join(NL)
@@ -144,7 +144,7 @@ async function fromSubject({ category, subject }: Ask, carry: Carry, dry: boolea
 }
 async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<Made> {
   const cat = CAT[category]
-  const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), single: !cat, maxAge: !cat ? 0 : cat.family === 'racing' ? 3 : 1, prompt: cat ? autoPrompt(cat.best) : await trendPrompt(), press: cat && { beat: cat.beat, brief: cat.family === 'racing' ? RACING_BRIEF : 'the BIGGEST ' + cat.best + ' right now, the one the major outlets are leading with.' } })
+  const s = await findStory({ carry, job: dry ? undefined : { fn: 'breaking-news', body: { category, auto: true } }, mode: 'demand', photo: !!cat, topic: cat?.topic || 'trending', covered: await published(cat?.family || 'news'), single: !cat, maxAge: !cat ? 0 : cat.family === 'racing' ? RACING_DAYS : 1, prompt: cat ? autoPrompt(cat.best, cat.family === 'racing') : await trendPrompt(), press: cat && { beat: cat.beat, brief: cat.family === 'racing' ? RACING_BRIEF : 'the BIGGEST ' + cat.best + ' right now, the one the major outlets are leading with.' } })
   if (!s.ok) return { draft: null, trace: s.trace, next: s.next && s.next.carry.retry <= 6 ? s.next : undefined, error: 'Rien de neuf et d\'important à publier pour l\'instant : ce qui sort a déjà été traité. Réessaie plus tard, ou donne-moi un sujet.' }
   const note = [s.wide ? 'Les plus gros titres étaient déjà publiés ou trop anciens : voici une autre actu du moment.' : '', s.review ? '⚠️ Aucun article retrouvé pour confirmer, vérifie avant de publier.' : '', doubt(s.doubt)].filter(Boolean).join(NL)
   if (cat) return { error: '', trace: s.trace, job: s.job, draft: { en: s.en, fr: s.fr, threadId: cat.threadId, home: cat.home, photo: s.picture, logSlot: cat.logSlot, logText: s.logText, label: cat.label + ' · auto', note, sources: s.sources } }

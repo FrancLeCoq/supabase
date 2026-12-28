@@ -22,7 +22,8 @@ bn=await load('breaking-news');[r,s]=await quiet(()=>call(bn,{category:'worldroo
 ok('fourre-tout : refuse une fois puis accepte',!!w.saved&&w.prompts.filter(p=>/LAST 12/.test(p)).length===2,[w.prompts.length,w.relay,s]);
 // 5. NONE -> elargi, et dit
 reset({log:[],search:(p,n)=>n===1?'NONE':'F'});delete w.saved;bn=await load('breaking-news');[r,s]=await quiet(()=>call(bn,{category:'f1',auto:true}));
-ok('rien sur 12 h : elargi et annonce',/only brought back known stories/.test(w.prompts[1]||'')&&!/LAST 48/.test(w.prompts[1])&&/déjà publiés ou trop anciens : voici une autre actu/.test(w.tg.at(-1)[1].text),[w.tg,s]);
+ok('F1 : consigne sur 3 jours',/LAST 3 DAYS/.test(w.prompts[0])&&!/12 HOURS/.test(w.prompts[0]),w.prompts[0]);
+ok('rien sur 3 jours : elargi et annonce',/only brought back known stories/.test(w.prompts[1]||'')&&!/LAST 48/.test(w.prompts[1])&&/déjà publiés ou trop anciens : voici une autre actu/.test(w.tg.at(-1)[1].text),[w.tg,s]);
 // 6. abandon poli
 reset({search:()=>'NONE'});delete w.saved;bn=await load('breaking-news');[r,s]=await quiet(()=>call(bn,{category:'f1',auto:true,carry:{retry:6}}));
 ok('abandon : message clair',w.relay.length===0&&/Rien de neuf/.test(w.tg.at(-1)[1].text),[w.relay,w.tg]);

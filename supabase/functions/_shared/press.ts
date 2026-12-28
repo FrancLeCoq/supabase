@@ -51,6 +51,7 @@ export type Beat = keyof typeof FEEDS
 // focus : sujets du owner (/focus), cherches aussi dans les flux generaux de la rubrique (focusBeat).
 export interface Press { beat: Beat; brief: string; scale?: string; skip?: string; count?: number; focus?: string[]; focusBeat?: Beat }
 
+export const RACING_DAYS = 3   // F1 et MotoGP : moins d'actu qu'ailleurs, surtout hors saison
 export const RACING_BRIEF = 'Formula 1 and MotoGP news for fans. First the hard facts: transfer, contract, team or staff change, regulation, controversy, injury, result. When they are rare (winter break), a new and significant statement by a rider, a driver, a team boss or an organiser about the future also fits. Never a season recap, a ranking or an old memory.'
 
 // RANKED : evenements demandes. Les faits divers ecartes et les sujets deja publies en consomment plusieurs.
