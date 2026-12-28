@@ -2,8 +2,9 @@
 //  site-feed — fil d'actu public du site web. Lecture seule.
 //
 //  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media }] }
-//  GET ?hot=1 -> les textes de Hot Wings seulement, sans photo : le site les
-//  demande apres confirmation des 18 ans, et les range a part.
+//  GET ?hot=1 -> les textes de Hot Wings et les actus du General du Golden
+//  Rooster, sans photo : le site les demande apres confirmation des 18 ans, et
+//  les range a part. Un titre trop cru (CRU) reste sur Telegram.
 //  Les 48 dernieres heures, du plus recent au plus ancien ; avec after :
 //  seulement ce qui est plus recent. La suite se lit sur Telegram.
 //  media : 'photo', 'video' ou ''. Rien n'est stocke : le site affiche le
@@ -11,10 +12,10 @@
 //  Un message supprime sur Telegram disparait d'ici en dix minutes environ.
 //
 //  Les tables restent fermees au public. Ne sort d'ici que :
-//    * ce qui a ete poste dans The Chicken Coop (jamais le Golden Rooster) ;
-//    * les rubriques de RUBRIQUES. Les slots d'ADULTES servent a reconnaitre
-//      leurs messages pour les ecarter ; tout autre slot est ignore, y compris
-//      ceux ajoutes plus tard.
+//    * les rubriques de RUBRIQUES, chacune dans son groupe : un slot du Golden
+//      Rooster n'est lu que la-bas, et ne sort qu'avec ?hot=1 ;
+//    * rien d'autre. ECARTES sert a reconnaitre les posts adultes du owner pour
+//      ne pas les attribuer a une rubrique ; un slot inconnu est ignore.
 //  La rubrique vient de daily_news_log, le texte de news_i18n. Le journal
 //  est ecrit juste apres l'envoi Telegram : on les rapproche par l'heure.
 // ================================================================
@@ -22,7 +23,7 @@ import { COOP_CHAT_ID, db } from '../_shared/publish.ts'
 import { TOPICS } from '../_shared/topics.ts'
 
 const HOURS = 48
-const RUBRIQUES: Record<string, { slots: string[]; threadId: number }> = {
+const RUBRIQUES: Record<string, { slots: string[]; threadId: number; prive?: boolean }> = {
   world: { slots: ['wr_morning', 'wr_eco', 'wr_midday', 'wr_tech', 'wr_evening', 'wr_demand'], threadId: 1489 },
   french: { slots: ['fr_morning', 'fr_eu', 'fr_evening', 'fr_demand', 'people'], threadId: 2290 },
   f1: { slots: ['racing_f1_news'], threadId: 1631 },
@@ -30,10 +31,14 @@ const RUBRIQUES: Record<string, { slots: string[]; threadId: number }> = {
   crypto: { slots: ['morning', 'midday', 'evening'], threadId: 1490 },
   francis: { slots: ['post', 'x_post'], threadId: -1 },   // posts du owner : sujet inconnu du journal, lien sans sujet
   hot: { slots: ['hot_wings'], threadId: 1488 },
+  golden: { slots: ['hot'], threadId: 0, prive: true },
 }
-const ADULTES = ['hot', 'post_hot']
+const RESERVE = ['hot', 'golden']   // seulement avec ?hot=1
+const ECARTES = ['post_hot']
+const CRU = /\b(anale?s?|sodom\w*|fella\w*|blow ?jobs?|creampies?|gang ?bangs?|cum|cumshots?|cumming|squirt\w*|orgas?m\w*|spank\w*|fess\w*|step ?-?(mom|sis|son|dad|bro|daughter|mother|sister|brother)\w*|belle-(mère|sœur|fille)|famil\w*|teens?|ados?|adolescen\w*|school\w*|lycée\w*|étudiante?s?|viols?|viol(er|é|ée|és|ées)|rapes?|raped)(?![\wàâéèêëîïôûç])/i
 const SLOT = new Map(Object.entries(RUBRIQUES).flatMap(([name, r]) => r.slots.map((s) => [s, name] as const)))
 const GROUP = 'https://t.me/LeCoqFrancis/'
+const GOLDEN = TOPICS.find((t) => t.chatId)!
 const LINK = new Map(TOPICS.filter((t) => !t.chatId).map((t) => [t.threadId, t.link]))
 
 interface Item { id: number; rubrique: string; le: string; lien: string; fr: string; en: string; media: string }
@@ -63,23 +68,27 @@ async function load(): Promise<Item[] | null> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.items
   const since = encodeURIComponent(new Date(Date.now() - HOURS * 3600000).toISOString())
   const [logRes, textRes] = await Promise.all([
-    db('daily_news_log?created_at=gte.' + since + '&slot=in.(' + [...SLOT.keys(), ...ADULTES].join(',') + ')&select=slot,image_url,created_at&order=created_at.desc'),
-    db('news_i18n?chat_id=eq.' + COOP_CHAT_ID + '&html=is.true&created_at=gte.' + since + '&select=message_id,en,fr,created_at&order=created_at.desc'),
+    db('daily_news_log?created_at=gte.' + since + '&slot=in.(' + [...SLOT.keys(), ...ECARTES].join(',') + ')&select=slot,image_url,created_at&order=created_at.desc'),
+    db('news_i18n?chat_id=in.(' + COOP_CHAT_ID + ',' + GOLDEN.chatId + ')&created_at=gte.' + since + '&select=chat_id,html,message_id,en,fr,created_at&order=created_at.desc'),
   ])
   if (!logRes || !textRes) return cache?.items ?? null
   const log: { slot: string; image_url: string | null; created_at: string }[] = await logRes.json()
-  const texts: { message_id: number; en: string; fr: string; created_at: string }[] = await textRes.json()
+  const texts: { chat_id: number; html: boolean; message_id: number; en: string; fr: string; created_at: string }[] = await textRes.json()
   const items: Item[] = []
   for (const t of texts) {
     // Le premier journal ecrit apres ce message est le sien (log va du plus recent au plus ancien).
     const at = Date.parse(t.created_at), l = log.findLast((x) => Date.parse(x.created_at) >= at)
     const rubrique = l && Date.parse(l.created_at) - at <= GAP_MS ? SLOT.get(l.slot) : undefined
-    if (!l || !rubrique) continue
-    items.push({ id: t.message_id, rubrique, le: t.created_at, lien: (LINK.get(RUBRIQUES[rubrique].threadId) || GROUP) + t.message_id, fr: t.fr, en: t.en,
-      media: rubrique !== 'hot' && l.image_url ? 'photo' : '' })
+    const prive = Number(t.chat_id) === GOLDEN.chatId
+    if (!l || !rubrique || prive !== !!RUBRIQUES[rubrique].prive || (!prive && !t.html)) continue
+    if (prive && (CRU.test(t.fr) || CRU.test(t.en))) continue
+    const texte = (x: string) => t.html ? x : x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    items.push({ id: t.message_id, rubrique, le: t.created_at, fr: texte(t.fr), en: texte(t.en),
+      lien: (prive ? GOLDEN.link : LINK.get(RUBRIQUES[rubrique].threadId) || GROUP) + t.message_id,
+      media: !RESERVE.includes(rubrique) && l.image_url ? 'photo' : '' })
   }
-  const seenThere = await Promise.all(items.map((i) => onTelegram(i.id)))
-  const kept = items.map((i, n) => ({ ...i, media: i.rubrique === 'hot' ? '' : seenThere[n] ?? i.media }))
+  const seenThere = await Promise.all(items.map((i) => i.rubrique === 'golden' ? undefined : onTelegram(i.id)))   // un groupe prive n'a pas de page publique
+  const kept = items.map((i, n) => ({ ...i, media: RESERVE.includes(i.rubrique) ? '' : seenThere[n] ?? i.media }))
     .filter((_, n) => seenThere[n] !== null)
     .filter((i, n, all) => all.findIndex((x) => x.fr === i.fr) === n)   // un post envoye dans plusieurs sujets n'apparait qu'une fois
   for (const id of checked.keys()) if (!items.some((i) => i.id === id)) checked.delete(id)
@@ -94,7 +103,7 @@ Deno.serve(async (req: Request) => {
   const items = await load()
   if (!items) return Response.json({ error: 'unavailable' }, { status: 503, headers: CORS })
   const q = new URL(req.url).searchParams, hot = q.get('hot') === '1', after = Date.parse(q.get('after') || '')
-  const chosen = items.filter((i) => (i.rubrique === 'hot') === hot && !(Date.parse(i.le) <= after))
+  const chosen = items.filter((i) => RESERVE.includes(i.rubrique) === hot && !(Date.parse(i.le) <= after))
   return Response.json({ items: chosen },
     { headers: { ...CORS, 'Cache-Control': 'public, max-age=60' } })
 })
