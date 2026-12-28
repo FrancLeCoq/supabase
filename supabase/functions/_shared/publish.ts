@@ -145,7 +145,7 @@ export interface Draft {
   visual?: boolean                        // image generee (classement) : fait partie du message
   label: string
   note?: string                           // remarque pour le owner, dans l'apercu seulement
-  xPost?: boolean                         // post X (/x) : le francais d'abord dans l'apercu
+  xPost?: boolean                         // post X : le francais d'abord dans l'apercu
   sources?: Source[]                      // pages trouvees, pour chercher une image ensuite
 }
 // Boutons sous l'apercu d'une actu ; la suite est dans bot-handler/draft.ts.

@@ -1,6 +1,6 @@
 // ================================================================
 //  draft.ts — actu prete a publier : /postauto /people /fun, tendance de /trend,
-//  /f1news /gpnews, et actus automatiques a valider. Sous l'apercu (sendDraft) :
+//  et actus automatiques a valider. Sous l'apercu (sendDraft) :
 //    1. avec ou sans image. Avec : le owner envoie sa photo, sa video ou son GIF, garde la photo
 //       trouvee avec l'actu, ou en fait chercher une ;
 //    2. ou publier : les cases de /post (boutons pr:*, choiceKeyboard), tout de suite ou plus tard (prog.ts).

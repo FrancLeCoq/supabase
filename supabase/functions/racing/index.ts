@@ -1,7 +1,7 @@
 // ================================================================
 //  racing - F1 + MotoGP (The Chicken Coop, topics 1631 et 2259).
 //
-//  A LA DEMANDE (/F1xxx /GPxxx, owner) : rien n'est publie directement. Le
+//  A LA DEMANDE (/postauto, F1 ou MotoGP, owner) : rien n'est publie directement. Le
 //  owner recoit un apercu et valide (table publish_drafts, boutons pd:*
 //  geres par bot-handler).
 //    essais, qualifs, qualifssprint, sprint, course, we, constructeurs,
@@ -17,6 +17,7 @@
 import { formatCall, isNone, stripTags } from '../_shared/ai.ts'
 import { dmOwner, type Draft, sendDraft } from '../_shared/publish.ts'
 import { renderCalendar } from './calendar.ts'
+import { RACE_TYPES, raceName } from '../_shared/race-types.ts'
 import { type Carry, closeJob, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { makeRacingNews, newsSlot, publishDailyRacingNews, racingThread } from './news.ts'
 import { isStandingLine, renderStandingsPng, type StKind } from './standings-image.ts'
@@ -25,7 +26,6 @@ const NL = String.fromCharCode(10)
 
 // -- Rubriques avec recherche + mise en forme ------------------
 type RType = 'essais' | 'qualifs' | 'qualifssprint' | 'sprint' | 'course' | 'we' | 'constructeurs'
-const TYPES: string[] = ['essais', 'qualifs', 'qualifssprint', 'sprint', 'course', 'we', 'constructeurs']
 
 function searchPrompt(sportLong: string, type: RType): string {
   const base = 'Use Google Search to find accurate, up-to-date facts. Report ONLY verified facts, in English, as raw notes (no styling). If you genuinely cannot find the information, reply with exactly: NONE.' + NL + NL
@@ -134,7 +134,7 @@ async function prepare(command: string, carry: Carry, dry = false): Promise<Prep
   const sportEmoji = isF1 ? '🏎️' : '🏍️'
   const type = command.slice(2)
   const threadId = racingThread(isF1)
-  const label = sportEmoji + ' ' + sportShort + ' · ' + type
+  const label = raceName(command.slice(0, 2), type)
   const ko = (error: string, trace: string[] = [], next?: Next): Prepared => ({ draft: null, error, trace, next })
 
   if (type === 'news') {
@@ -174,14 +174,15 @@ async function prepare(command: string, carry: Carry, dry = false): Promise<Prep
   return { error: '', trace: found.trace, draft: { en: enMsg, fr: frMsg, html: false, threadId, photo: visual ? { bytes: png!, mime: 'image/png' } : null, visual, pin: t === 'we', label } }
 }
 async function runCommand(token: string, command: string, carry: Carry): Promise<void> {
+  const name = raceName(command.slice(0, 2), command.slice(2))
   const { draft, error, trace, next } = await prepare(command, carry)
   console.log('racing[' + command + ']', error || 'brouillon pret', trace.join(' / '))
   if (draft) { await sendDraft(token, draft); return }
   if (next && await relay('racing', { command }, next)) {
-    if (next.waitMs && next.carry.retry === 1 && !next.carry.wait) await dmOwner(token, '⏳ /' + command + ' : les modèles de recherche sont saturés, je continue d\'essayer.')
+    if (next.waitMs && next.carry.retry === 1 && !next.carry.wait) await dmOwner(token, '⏳ ' + name + ' : les modèles de recherche sont saturés, je continue d\'essayer.')
     return
   }
-  await dmOwner(token, '🏁 /' + command + ' : ' + error + '. Réessaie plus tard.')
+  await dmOwner(token, name + ' : ' + error + '. Réessaie plus tard avec /postauto.')
 }
 
 // -- Point d'entree --------------------------------------------
@@ -195,7 +196,7 @@ Deno.serve(async (req: Request) => {
   const command = String(body?.command || '').toLowerCase().replace(/[^a-z0-9]/g, '')
   const json = (o: unknown, status = 200) => new Response(JSON.stringify(o, null, 2), { status, headers: { 'Content-Type': 'application/json' } })
   const daily = body?.action === 'daily_news'
-  if (!daily && !(/^(f1|gp)/.test(command) && [...TYPES, 'news', 'prog'].includes(command.slice(2)))) return json({ error: 'unknown command', command }, 400)
+  if (!daily && !(/^(f1|gp)/.test(command) && Object.hasOwn(RACE_TYPES, command.slice(2)))) return json({ error: 'unknown command', command }, 400)
 
   // Essai a blanc : genere tout, ne publie ni n'enregistre rien.
   if (body?.dryRun === true) {
@@ -206,7 +207,7 @@ Deno.serve(async (req: Request) => {
   }
   const bg = (daily ? publishDailyRacingNews(token, readCarry(body?.carry)) : runCommand(token, command, readCarry(body?.carry))).catch(async (e) => {
     console.error('racing bg exception', String(e))
-    if (!daily) await dmOwner(token, '🏁 /' + command + ' : erreur inattendue, réessaie.')
+    if (!daily) await dmOwner(token, raceName(command.slice(0, 2), command.slice(2)) + ' : erreur inattendue, réessaie avec /postauto.')
   })
   ;(globalThis as any).EdgeRuntime?.waitUntil?.(bg)
   return new Response('accepted', { status: 202 })

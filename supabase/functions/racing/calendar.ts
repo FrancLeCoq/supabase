@@ -1,5 +1,5 @@
 // ================================================================
-//  calendar.ts — /F1prog et /GPprog : visuel des week-ends restants.
+//  calendar.ts — « Calendrier » de /postauto (F1, MotoGP) : visuel des week-ends restants.
 //
 //  Donnees : calendrier ouvert sportstimes (F1) et API publique MotoGP.
 //  Saison terminee -> saison suivante. Aucun appel IA : les dates et les

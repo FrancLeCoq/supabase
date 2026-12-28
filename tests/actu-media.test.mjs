@@ -1,4 +1,4 @@
-// Actu prete a publier (/f1, /crypto, /x...) : avec ou sans image, puis les reseaux et le sujet Telegram.
+// Actu prete a publier (/postauto, /people, /fun...) : avec ou sans image, puis les reseaux et le sujet Telegram.
 import { bg, btn, calls, cb, clear, db, etat, F, fin, last, msg, O, ok, pend, said, tg, U, vid } from './outils/complet.mjs'
 
 const FR = '🚨 Un titre fort\n\nLe reste du sujet.', EN = '🚨 A strong title\n\nThe rest.', CREDIT = '📷 <a href="https://c.example/p">Jeanne, CC BY 4.0</a>', D = () => db.publish_drafts[0]

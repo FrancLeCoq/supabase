@@ -1,6 +1,6 @@
 // ================================================================
 //  news.ts — actu F1 / MotoGP.
-//    * /F1news et /GPnews : brouillon envoye au owner pour validation
+//    * « Potins paddock » de /postauto : brouillon envoye au owner pour validation
 //    * 18h55 (cron)       : la plus forte des deux, publiee directement
 //  Les deux partagent la meme memoire (daily_news_log) : une actu
 //  publiee ces 7 derniers jours n'est jamais reprise.
