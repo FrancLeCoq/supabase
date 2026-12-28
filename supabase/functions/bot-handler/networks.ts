@@ -7,10 +7,11 @@
 // ================================================================
 import { esc } from '../_shared/ai.ts'
 import { connectBuffer, xAccount } from '../_shared/buffer.ts'
-import { accessUntil, connectPage, facebookPage } from '../_shared/facebook.ts'
+import { accessUntil, API as FACEBOOK, connectPage, facebookPage } from '../_shared/facebook.ts'
 import { instagram, linkInstagram } from '../_shared/instagram.ts'
 import { db, OWNER_ID, tg } from '../_shared/publish.ts'
-import { account, connect } from '../_shared/threads.ts'
+import { rights } from '../_shared/social.ts'
+import { account, API as THREADS, connect } from '../_shared/threads.ts'
 import { pend } from './heavy.ts'
 import { type Btn, btn, type Panel, show } from './panels.ts'
 import { checkXp } from './xp.ts'
@@ -73,6 +74,16 @@ const ASK: Record<Vault, string> = {
   facebook: '📘 <b>Relier la page Facebook</b>\n\nEnvoie-moi, dans <b>un seul message</b> et dans l\'ordre que tu veux :\n• le <b>jeton</b> (developers.facebook.com/tools/explorer : choisis ton application, puis génère-le)\n• l\'<b>identifiant de l\'application</b>\n• sa <b>clé secrète</b> (32 caractères)\n\nInstagram suit automatiquement.',
   buffer: '𝕏 <b>Relier X par Buffer</b>\n\nEnvoie-moi la <b>clé d\'API</b> de ton compte Buffer. Instagram, TikTok et YouTube suivent automatiquement s\'ils sont dans ce Buffer.',
 }
+// Autorisations a cocher en generant le jeton : celles d'aujourd'hui, plus celles qui manquent. Les dernieres servent a /delete.
+const RIGHTS: Partial<Record<Vault, string[]>> = { threads: ['threads_basic', 'threads_content_publish', 'threads_delete'], facebook: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'instagram_manage_contents'] }
+async function ticks(vault: Vault): Promise<string> {
+  const need = RIGHTS[vault]
+  if (!need) return ''
+  const token = (vault === 'threads' ? await account() : await facebookPage())?.token, have = token ? (await rights(vault === 'threads' ? THREADS + 'v1.0/' : FACEBOOK, token, '')).scopes.filter((s) => s !== 'public_profile') : []
+  const fresh = have.length ? need.filter((s) => !have.includes(s)) : []
+  return '\n\n☑️ Autorisations à cocher en générant le jeton :\n' + [...new Set([...have, ...need])].map((s) => '<code>' + esc(s) + '</code>' + (fresh.includes(s) ? ' 🆕' : '')).join('\n')
+    + (fresh.length ? '\n\n🆕 pas encore dans ton jeton actuel. Si elle n\'est pas proposée, ajoute-la d\'abord à ton application : developers.facebook.com, Cas d\'utilisation, Autorisations.' : '')
+}
 const CANCEL = btn('↩️ Annuler', 'ne:menu')
 export const holdsKey = (typed: string) => /\S{24,}/.test(typed) && !/^https?:\/\/\S+$/.test(typed.trim())
 export async function readKey(token: string, vault: string, typed: string, messageId: number): Promise<void> {
@@ -102,7 +113,7 @@ export const isNet = (data: string) => /^ne:(menu|see:(threads|facebook|x|instag
 export async function netButton(token: string, data: string, message: any): Promise<void> {
   const [, what, name] = data.split(':')
   if (what === 'key') {
-    if (await pend('net:' + name)) await show(token, { text: ASK[name as Vault] + LOCK, rows: [CANCEL] }, message)
+    if (await pend('net:' + name)) await show(token, { text: ASK[name as Vault] + await ticks(name as Vault) + LOCK, rows: [CANCEL] }, message)
     return
   }
   await db('admin_pending?action=like.net:*', { method: 'DELETE' })

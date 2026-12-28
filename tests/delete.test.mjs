@@ -2,11 +2,12 @@
 import { cb, db, msg, O, ok, tg, fin, send, F } from './outils/complet.mjs'
 
 const COOP = -1003842240104, GOLD = -1003962771717, now = Date.now(), at = (min) => new Date(now - min * 60000).toISOString()
-let threads, page, insta, posts, scopes, refuse, deleted, site, asked, tgError, editOk
+let threads, page, insta, posts, scopes, refuse, deleted, site, asked, tgError, editOk, perdus = []
 const f0 = globalThis.fetch, J = (o, s = 200) => Response.json(o, { status: s })
 globalThis.fetch = async (u, o = {}) => {
   u = String(u); const m = o.method || 'GET', path = u.split('?')[0], q = new URL(u).searchParams
   if (path.endsWith('/functions/v1/site-feed')) return site ? J({ items: (q.get('hot') ? site.hot : site.coop).map((id) => ({ id })) }) : J({}, 500)
+  if (u.startsWith('https://t.me/')) { asked.push(path.split('/').pop()); return new Response(perdus.includes(path.split('/').pop()) ? '<div class="tgme_widget_message_error">Post not found</div>' : 'message') }
   if (/graph\.(facebook|threads)/.test(u)) {
     if (m === 'DELETE') { deleted.push(path.split('/').pop()); if (o.body) deleted.push('CORPS'); return q.get('access_token') !== 't' ? J({ error: { message: 'jeton' } }, 400) : refuse[path.split('/').pop()] ? J({ error: { message: refuse[path.split('/').pop()] } }, 400) : J({ success: true }) }
     asked.push(path.split('/').pop())
@@ -39,7 +40,7 @@ const seed = () => {
   posts = [B('bx-cuba', '1', 45, '🚨 Cuba rompt ses liens avec les États-Unis\n\nLe gouvernement ferme son ambassade à Washington et rappelle 24 diplomates.'), B('bx-g1', '1', 311, GLACE1), B('bt-g1', 'TT', 311, GLACE1), B('bx-rate', '1', 311, GLACE2, { status: 'error' })]
   db.news_i18n = [T(COOP, 10, 60, CUBA), T(COOP, 11, 300, GLACE2), T(COOP, 12, 312, GLACE1), T(COOP, 13, 312, GLACE1), T(COOP, 14, 501, '', { en: '' }), T(GOLD, 15, 700, '🌶️ Une actu du Golden Rooster', { html: false }), T(COOP, 16, 5, 'Rihanna annonce une tournée mondiale en 2027')]
   db.social_queue = [{ id: 77, fn: 'threads', body: { text: 'Rihanna annonce une tournée mondiale en 2027', copy: 'fr-threads' } }, { id: 78, fn: 'buffer', body: { text: 'Rihanna annonce une tournée mondiale en 2027', to: 'instagram' } }, { id: 79, fn: 'buffer', body: { text: 'Rihanna annonce une tournée mondiale en 2027' } }]
-  db.delete_lists = []; db.admin_pending = []; scopes = ['threads_delete', 'pages_manage_posts', 'instagram_manage_contents']; refuse = {}; deleted = []; asked = []; site = { coop: [10, 11, 12, 16], hot: [15] }; tgError = ''; editOk = true
+  db.delete_lists = []; db.admin_pending = []; scopes = ['threads_delete', 'pages_manage_posts', 'instagram_manage_contents']; refuse = {}; deleted = []; asked = []; site = { coop: [10, 11, 12, 16], hot: [15] }; tgError = ''; editOk = true; perdus = []
 }
 const ALL = 255, open = async (mask = ALL) => { await cb('dl:l:' + mask); return db.delete_lists.at(-1)?.id }
 
@@ -92,6 +93,11 @@ seed(); scopes = ['pages_manage_posts']; id = await open(); await cb('dl:s:' + i
 await cb('dl:y:' + id + ':1'); ok('sans l\'autorisation : Threads n\'est pas appele', deleted.join() === 'fb_cuba', deleted)
 seed(); scopes = null; id = await open(); await cb('dl:s:' + id + ':1'); ok('autorisations inconnues : on essaie', /Threads et Facebook/.test(text()), text())
 seed(); threads = null; await open(); ok('un reseau muet : les autres quand meme, et c\'est dit', /⚠️ Threads : Meta &lt;dort&gt;/.test(text()) && nets(2) === 'Telegram · Site · X · Facebook', text())
+
+// -- Deja supprime a la main sur Telegram
+seed(); site.coop = [10, 11, 16]; perdus = ['12', '13']; await open(); ok('supprimee a la main sur Telegram : plus proposee la, mais ses copies restent a part', nets(5) === 'X · Threads · TikTok' && nets(4) === 'Telegram · Site · Threads' && /7 publications/.test(text()), nets(5), nets(4))
+ok('seuls les messages absents du site sont verifies', asked.filter((x) => /^1\d$/.test(x)).sort().join() === '12,13,14', asked)
+seed(); site.coop = [10, 11, 12]; perdus = ['16']; db.social_queue = []; await open(); ok('plus nulle part : absente', /6 publications/.test(text()) && !text().includes('Rihanna'), text())
 
 // -- Securites
 seed(); id = await open(); editOk = false; await cb('dl:y:' + id + ':1'); await cb('dl:l:255'); ok('double appui : rien de lance', !deleted.length && !killed() && db.delete_lists.length === 1, deleted)
