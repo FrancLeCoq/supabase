@@ -36,7 +36,8 @@ import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang
 // Suite de chaque commande, selon l'action gardee dans admin_pending.
 const POST_KINDS: Record<string, (token: string, text: string, media: string) => Promise<unknown>> = { post: askPlaces, nw: attach }
 
-// -- Actus et posts X a la demande (/f1 ... /x), deux modes : mon sujet ou automatique.
+// -- /postauto : actus et posts X a la demande. La rubrique, puis automatique ou mon sujet.
+// Les cles sont aussi des raccourcis : « /f1 » ouvre directement sa rubrique, « /f1 un sujet » redige.
 interface BnMeta { cat: string; emoji: string; label: string }
 const BN_META: Record<string, BnMeta> = {
   '/f1':         { cat: 'f1',         emoji: '🏎️', label: 'F1' },
@@ -50,6 +51,17 @@ const BN_META: Record<string, BnMeta> = {
 const bnTitle = (m: BnMeta) => m.emoji + ' <b>' + (/^(x|people)$/.test(m.cat) ? '' : 'Breaking news ') + m.label + '</b>'
 const bnWait = (m: BnMeta) => m.cat === 'x' ? '⏳ je rédige ton post et je te montre l\'aperçu…' : '⏳ je rédige et je te montre l\'aperçu EN+FR…'
 const bnAuto = (m: BnMeta) => m.cat === 'x' ? '⏳ je pars de la plus grosse tendance du moment en France, aperçu dans une minute ou deux…' : '⏳ je cherche la plus grosse actu des 12 dernières heures, aperçu dans une minute ou deux…'
+// « /postauto un sujet » : il ne manque que la rubrique ; le sujet est relu dans ce message au moment du choix.
+const bnMenu = (subject = '') => {
+  const list = Object.values(BN_META).filter((m) => m.cat !== 'people').map((m) => ({ text: m.emoji + ' ' + (m.cat === 'x' ? 'X' : m.label), callback_data: (subject ? 'bn:sub:' : 'bn:pick:') + m.cat }))
+  return { text: '🤖 <b>Post automatique</b>\n\n' + (subject ? '« ' + esc(subject.slice(0, 3500)) + ' »\n\n' : '') + '<b>Qu\'est-ce que ça concerne ?</b>', reply_markup: { inline_keyboard: [0, 2, 4].map((i) => list.slice(i, i + 2)) } }
+}
+const bnModes = (m: BnMeta) => ({
+  text: bnTitle(m) + ' — comment on fait ?\n\n' + (m.cat === 'x'
+    ? '📈 <b>Tendance du moment</b> : je pars de ce qui fait le plus parler en France.\n✍️ <b>Mon sujet</b> : tu l\'écris, je rédige.'
+    : '🤖 <b>Actu automatique</b> : la plus grosse actu des 12 dernières heures, jamais déjà publiée.\n✍️ <b>Mon sujet</b> : tu me dis de quoi parler.'),
+  reply_markup: { inline_keyboard: [[{ text: m.cat === 'x' ? '📈 Tendance du moment' : '🤖 Actu automatique', callback_data: 'bn:auto:' + m.cat }, { text: '✍️ Mon sujet', callback_data: 'bn:man:' + m.cat }], [{ text: '↩️ Retour', callback_data: 'bn:menu' }]] },
+})
 // Lance une fonction du projet sans attendre sa reponse.
 function runFn(fn: string, body: Record<string, unknown>): void {
   ;(globalThis as any).EdgeRuntime?.waitUntil?.(fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/' + fn, {
@@ -655,12 +667,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── /f1 /motogp /worldroost /frenchcoop /crypto /x : bn:man:<cat> (mon sujet) | bn:auto:<cat> (automatique) ; /trend : tr:rank | tr:post ; /fun : tr:fun (« Une autre idée ») (OWNER) ──
-      if (/^(bn:(man|auto)|tr):/.test(cb.data)) {
+      // ── /postauto : bn:menu (rubriques) | bn:pick:<cat> (rubrique choisie) | bn:auto:<cat> (automatique) | bn:man:<cat> (mon sujet) | bn:sub:<cat> (sujet déjà écrit) ; /trend : tr:rank | tr:post ; /fun : tr:fun (« Une autre idée ») (OWNER) ──
+      if (/^(bn:(menu$|(pick|auto|man|sub):)|tr:)/.test(cb.data)) {
         if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
         const [group, mode, name] = cb.data.split(':'), meta = Object.values(BN_META).find((m) => m.cat === name)
         // Les boutons laissent place au choix fait : un double-clic ne lance rien deux fois.
-        const said = (text: string) => tg(cbToken, 'editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, parse_mode: 'HTML', text })
+        const said = (text: string, reply_markup?: any) => tg(cbToken, 'editMessageText', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, parse_mode: 'HTML', text, ...(reply_markup ? { reply_markup } : {}) })
         if (group === 'tr') {
           // « Une autre idee » : la proposition precedente reste lisible, et peut encore etre publiee ; seul ce bouton disparait.
           if (mode === 'fun' && String(cb.message.text || '').startsWith('😂')) {
@@ -674,7 +686,19 @@ Deno.serve(async (req) => {
           if (await said(mode === 'fun' ? '😂 <b>Le post fun</b> — ⏳ je cherche ce qui fait rire sur X, une minute environ…' : mode === 'post' ? '🔥 <b>Le post à ne pas louper</b> — ⏳ je lis la presse française, une minute environ…' : '📈 <b>Classement France</b> — ⏳ un instant…')) runFn('trends', { kind: mode })
           return new Response('ok')
         }
+        if (mode === 'menu') { const m = bnMenu(); await said(m.text, m.reply_markup); return new Response('ok') }
         if (!meta) return new Response('ok')
+        if (mode === 'pick') {
+          // Retour depuis « Mon sujet » : plus aucun sujet n'est attendu.
+          await cbSupa.from('admin_pending').delete().eq('owner_id', OWNER_ID).eq('action', 'breaking:' + meta.cat)
+          const m = bnModes(meta); await said(m.text, m.reply_markup)
+          return new Response('ok')
+        }
+        if (mode === 'sub') {
+          const subject = String(cb.message.text || '').match(/« ([\s\S]+) »/)?.[1]
+          if (subject && await said(bnTitle(meta) + '\n\n« ' + esc(subject) + ' »\n\n' + bnWait(meta))) runFn('breaking-news', { category: meta.cat, subject })
+          return new Response('ok')
+        }
         if (mode === 'auto') {
           // Depuis /trend, le classement reste affiche : seul le bouton disparait.
           const rank = String(cb.message.text || '').startsWith('📈')
@@ -684,7 +708,7 @@ Deno.serve(async (req) => {
           return new Response('ok')
         }
         await cbSupa.from('admin_pending').upsert({ owner_id: OWNER_ID, action: 'breaking:' + meta.cat, created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-        await said(bnTitle(meta) + ' — quel sujet ?\n' + (meta.cat === 'x' ? 'Écris-le ici, je rédige le post : une accroche, puis le sujet développé.' : 'Réponds avec le sujet. Si c\'est un potin (X/Twitter…), ajoute la source, je le mettrai en forme comme rumeur.'))
+        await said(bnTitle(meta) + ' — quel sujet ?\n' + (meta.cat === 'x' ? 'Écris-le ici, je rédige le post : une accroche, puis le sujet développé.' : 'Réponds avec le sujet. Si c\'est un potin (X/Twitter…), ajoute la source, je le mettrai en forme comme rumeur.'), { inline_keyboard: [[{ text: '↩️ Retour', callback_data: 'bn:pick:' + meta.cat }]] })
         return new Response('ok')
       }
 
@@ -1053,17 +1077,18 @@ Deno.serve(async (req) => {
     }
 
     // ══════════════════════════════════════════════════════════
-    //  BREAKING NEWS perso (OWNER) — /f1 /motogp /worldroost /frenchcoop /crypto + /x
-    //  Deux boutons : « Mon sujet » (le bot le demande) ou « Automatique » (la plus
-    //  grosse actu des 12 dernières heures ; pour /x, la plus grosse tendance en France).
+    //  /postauto (OWNER) — post automatique, écrit par le bot (/post : écrit par le owner). Trois temps :
+    //  la rubrique (F1, MotoGP, World Roost, French Coop, Crypto, X), puis « Automatique » (la plus grosse
+    //  actu des 12 dernières heures ; pour X, la plus grosse tendance en France) ou « Mon sujet » (le bot le demande).
     //  Aperçu envoyé au owner par « breaking-news » : avec ou sans image, puis où publier (draft.ts).
-    //  Le sujet peut aussi suivre la commande : « /f1 Toto Wolff en vacances… ».
+    //  Le sujet peut aussi suivre la commande : « /postauto Toto Wolff en vacances… », il ne reste que la rubrique.
+    //  /f1, /motogp, /worldroost, /frenchcoop, /crypto et /x restent des raccourcis vers leur rubrique.
     //  /trend (OWNER) — tendances X en France, ou le post à ne pas louper ; /fun — un post drôle venu de X (« trends »).
     //  /people (OWNER) — les sujets people du moment, au choix (people.ts), ou « /people un nom ».
     // ══════════════════════════════════════════════════════════
     {
       const firstTok = text.split(/\s+/)[0], meta = BN_META[firstTok]
-      if (meta || firstTok === '/trend' || firstTok === '/trends' || firstTok === '/fun') {
+      if (meta || firstTok === '/postauto' || firstTok === '/trend' || firstTok === '/trends' || firstTok === '/fun') {
         if (userId !== OWNER_ID) return new Response('ok')   // owner uniquement
         try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
         if (firstTok === '/fun') {
@@ -1071,16 +1096,14 @@ Deno.serve(async (req) => {
           await sendMessage(token, chatId, '😂 <b>Le post fun</b> — ⏳ je cherche ce qui fait rire sur X, une minute environ…')
           return new Response('ok')
         }
-        const inline = rawText.slice(firstTok.length).trim()   // sujet éventuel collé après la commande
-        if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }]] } })
+        const inline = rawText.replace(/^\S+/, '').trim()   // sujet éventuel collé après la commande
+        if (firstTok === '/postauto') { const m = bnMenu(inline); await sendMessage(token, Number(OWNER_ID), m.text, { reply_markup: m.reply_markup }) }
+        else if (!meta) await sendMessage(token, chatId, '📊 <b>Tendances X</b> — que veux-tu voir ?', { reply_markup: { inline_keyboard: [[{ text: '📈 Classement du moment', callback_data: 'tr:rank' }], [{ text: '🔥 Le post à ne pas louper (12 h)', callback_data: 'tr:post' }]] } })
         else if (meta.cat === 'people' && !inline) await askPeople(token, runFn)
         else if (inline) {
           runFn('breaking-news', { category: meta.cat, subject: inline })
           await sendMessage(token, chatId, bnTitle(meta) + ' — ' + bnWait(meta))
-        } else await sendMessage(token, chatId, bnTitle(meta) + ' — comment on fait ?\n\n' + (meta.cat === 'x'
-          ? '📈 <b>Tendance du moment</b> : je pars de ce qui fait le plus parler en France.\n✍️ <b>Mon sujet</b> : tu l\'écris, je rédige.'
-          : '🤖 <b>Actu automatique</b> : la plus grosse actu des 12 dernières heures, jamais déjà publiée.\n✍️ <b>Mon sujet</b> : tu me dis de quoi parler.'),
-          { reply_markup: { inline_keyboard: [[{ text: meta.cat === 'x' ? '📈 Tendance du moment' : '🤖 Actu automatique', callback_data: 'bn:auto:' + meta.cat }, { text: '✍️ Mon sujet', callback_data: 'bn:man:' + meta.cat }]] } })
+        } else { const m = bnModes(meta); await sendMessage(token, chatId, m.text, { reply_markup: m.reply_markup }) }
         return new Response('ok')
       }
     }
@@ -1106,9 +1129,8 @@ Deno.serve(async (req) => {
         `/F1constructeurs · /GPconstructeurs — Classement constructeurs\n/F1prog · /GPprog — Week-ends restants (visuel, tampon SPRINT)\n` +
         `<i>(classements et calendriers en image)</i>\n\n` +
         `<b>3️⃣ Breaking news perso</b>\n` +
-        `/f1 — Breaking news F1\n/motogp — Breaking news MotoGP\n/worldroost — Breaking news World Roost\n` +
-        `/frenchcoop — Breaking news French Coop 🇫🇷\n/crypto — Breaking news Crypto\n/x — Post X : 280 caractères au plus, 480 avec X payant\n` +
-        `<i>(automatique ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix, tout de suite ou plus tard)</i>\n/people — Les sujets people qui font parler, tu en choisis un (ou /people suivi d’un nom)\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt à publier\n` +
+        `/postauto — Post écrit par le bot : F1, MotoGP, World Roost, French Coop, Crypto ou X (280 caractères au plus, 480 avec X payant)\n` +
+        `<i>(l'actu ou la tendance du moment, ou ton sujet, puis avec ou sans image : photo, vidéo ou GIF, puis les réseaux et le sujet Telegram de ton choix, tout de suite ou plus tard)</i>\n/people — Les sujets people qui font parler, tu en choisis un (ou /people suivi d’un nom)\n/trend — Tendances X en France, ou le post à ne pas louper\n/fun — Un post drôle venu de X, avec un texte prêt à publier\n` +
         `/post — Photo, vidéo ou rien, avec ou sans texte, sur les réseaux et le sujet Telegram que tu choisis. Ton texte part tel quel, seul Telegram ajoute la traduction. Tout de suite, ou à la date que tu choisis\n/postlist — Voir, reprogrammer ou annuler ce qui est programmé\n` +
         `/focus — Mettre un sujet en avant dans une rubrique, pour la durée de ton choix\n\n` +
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
@@ -1358,7 +1380,7 @@ Deno.serve(async (req) => {
         if (mine?.length) await publishFranc(Number(solValue), value)
         return new Response('ok')
       }
-      // Sujet d'une breaking news perso (/f1 /motogp /worldroost /crypto).
+      // Sujet demandé par /postauto (« Mon sujet ») ou /people.
       if (pend?.action && String(pend.action).startsWith('breaking:')) {
         const category = String(pend.action).split(':')[1], meta = Object.values(BN_META).find((m) => m.cat === category)
         try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }

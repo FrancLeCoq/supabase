@@ -1,8 +1,8 @@
 // ================================================================
-//  breaking-news — actu a la demande (/f1 /motogp /worldroost
-//  /frenchcoop /crypto), actu people (/people) et post pour X (/x), en deux modes :
+//  breaking-news — /postauto : actu a la demande (F1, MotoGP, World Roost, French Coop,
+//  Crypto) ou post pour X, et actu people (/people), en deux modes :
 //    subject    : le sujet donne par le owner ;
-//    auto: true : la plus grosse actu des 12 dernieres heures, ou pour /x la plus
+//    auto: true : la plus grosse actu des 12 dernieres heures, ou pour X la plus
 //                 grosse tendance en France, du jour et jamais deja publiee (_shared/news.ts).
 //
 //  Recherche (Gemma, repli Gemini 2.5 Flash-Lite) -> redaction EN + FR ->
