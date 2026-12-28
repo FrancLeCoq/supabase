@@ -2,8 +2,8 @@
 //  site-feed — fil d'actu public du site web. Lecture seule.
 //
 //  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media }] }
-//  GET ?hot=1 -> les textes de Hot Wings et les actus du General du Golden
-//  Rooster, sans photo : le site les demande apres confirmation des 18 ans, et
+//  GET ?hot=1 -> les messages de Hot Wings et les actus du General du Golden
+//  Rooster (texte seul) : le site les demande apres confirmation des 18 ans, et
 //  les range a part. Un titre trop cru (CRU) reste sur Telegram.
 //  Les 48 dernieres heures, du plus recent au plus ancien ; avec after :
 //  seulement ce qui est plus recent. La suite se lit sur Telegram.
@@ -58,7 +58,8 @@ async function onTelegram(id: number): Promise<string | null | undefined> {
     const media = page.includes('Post not found') && page.includes('tgme_widget_message_error') ? null
       : !page.includes('tgme_widget_message_bubble') ? undefined
       : page.includes('tgme_widget_message_video_player') ? 'video'
-      : page.includes('tgme_widget_message_photo_wrap') ? 'photo' : ''
+      : page.includes('tgme_widget_message_photo_wrap') ? 'photo'
+      : page.includes('message_media_not_supported') ? 'protege' : ''   // anti-copie : visible seulement dans Telegram
     if (media !== undefined) checked.set(id, { at: Date.now(), media })
     return media === undefined ? known?.media : media
   } catch { return known?.media }
@@ -85,10 +86,10 @@ async function load(): Promise<Item[] | null> {
     const texte = (x: string) => t.html ? x : x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     items.push({ id: t.message_id, rubrique, le: t.created_at, fr: texte(t.fr), en: texte(t.en),
       lien: (prive ? GOLDEN.link : LINK.get(RUBRIQUES[rubrique].threadId) || GROUP) + t.message_id,
-      media: !RESERVE.includes(rubrique) && l.image_url ? 'photo' : '' })
+      media: rubrique === 'hot' ? 'protege' : !prive && l.image_url ? 'photo' : '' })
   }
   const seenThere = await Promise.all(items.map((i) => i.rubrique === 'golden' ? undefined : onTelegram(i.id)))   // un groupe prive n'a pas de page publique
-  const kept = items.map((i, n) => ({ ...i, media: RESERVE.includes(i.rubrique) ? '' : seenThere[n] ?? i.media }))
+  const kept = items.map((i, n) => ({ ...i, media: seenThere[n] === 'protege' && i.rubrique !== 'hot' ? '' : seenThere[n] ?? i.media }))
     .filter((_, n) => seenThere[n] !== null)
     .filter((i, n, all) => all.findIndex((x) => x.fr === i.fr) === n)   // un post envoye dans plusieurs sujets n'apparait qu'une fois
   for (const id of checked.keys()) if (!items.some((i) => i.id === id)) checked.delete(id)
