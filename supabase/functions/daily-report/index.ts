@@ -18,68 +18,12 @@
 
 import { bufferReport } from '../_shared/buffer.ts'
 import { accessUntil } from '../_shared/facebook.ts'
+import { slotOff, SLOTS, stopped } from '../_shared/feeds.ts'
 import { instagramReport } from '../_shared/instagram.ts'
 import { db, markSent } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 const REPORT_CHAT_ID = 6593812300
-
-// Libelles = heure de PARIS (figee toute l'annee) ; le post part 1 a 15 min plus tard, au hasard. Le tri se fait sur ces 5
-// premiers caracteres "HH:MM". Les cles = job_key ecrits dans automation_sent.
-interface Group { title: string; items: [string, string][] }
-const GROUPS: Group[] = [
-  {
-    title: '🌍 World',
-    items: [
-      ['world-morning', '07:00 Réveil Info'],
-      ['world-eco', '10:40 Cocorico Éco'],
-      ['world-midday', '13:25 Actu Midi'],
-      ['world-tech', '16:10 Cocorico Tech'],
-      ['world-evening', '18:00 Le Monde ce Soir'],
-    ],
-  },
-  {
-    title: '🇫🇷 French Coop',
-    items: [
-      ['fr-morning', '11:35 Le Coq de Midi'],
-      ['fr-eu', '15:15 Le Cocorico Express'],
-      ['fr-evening', '20:45 Le Cocorico du Soir'],
-    ],
-  },
-  {
-    title: '🪙 Crypto',
-    items: [
-      ['franc-gm', '07:55 Morning'],
-      ['daily-fact-pump-morning', '09:45 Dump'],
-      ['franc-crypto-midi', '12:30 Midday'],
-      ['daily-fact-pump', '17:05 Pump'],
-      ['franc-news', '19:50 Evening'],
-    ],
-  },
-  {
-    title: '🌶️ Hot',
-    items: [
-      ['hot-morning', '10:10 Hot matin'],
-      ['hot-midday', '13:10 Hot midi'],
-      ['hot-evening', '20:10 Hot soir'],
-      ['hot-wings-noon', '14:20 Photo Hot Wings'],
-      ['hot-wings-evening', '21:40 Photo du soir'],
-    ],
-  },
-  {
-    title: '🏁 Racing',
-    items: [
-      ['racing-news', '18:55 Actu F1 / MotoGP'],
-    ],
-  },
-  {
-    title: '🐓 General',
-    items: [
-      ['franc-gm-joke', '08:50 Bonjour'],
-      ['franc-gn', '22:30 GN'],
-    ],
-  },
-]
 
 async function tfetch(input: string, init: RequestInit = {}, ms = 15000): Promise<Response> {
   return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
@@ -108,25 +52,24 @@ async function fetchStatus(): Promise<{ day: string; crons: string[] } | null> {
   } catch (e) { console.error('fetchStatus exception', String(e)); return null }
 }
 
-function buildReport(day: string, crons: string[]): string {
-  const has = (job: string) => crons.indexOf(job) >= 0
-  let total = 0
-  let okCount = 0
+// Creneaux : _shared/feeds.ts (heure de Paris ; le post part 1 a 15 min plus tard, au hasard).
+// off : rubriques arretees par /stop ou /stophot, affichees a part et jamais comptees comme manquantes.
+function buildReport(day: string, crons: string[], off: Set<string>): string {
   const lines: string[] = ['📊 Rapport Francis - ' + day, '']
-  for (const g of GROUPS) {
-    lines.push(g.title)
-    // Tri chronologique par l'heure en tête de label ("HH:MM ...") pour la lisibilité.
-    const items = g.items.slice().sort((a, b) => a[1].slice(0, 5).localeCompare(b[1].slice(0, 5)))
-    for (const [job, label] of items) {
-      total++
-      const ok = has(job)
-      if (ok) okCount++
-      lines.push((ok ? '✅ ' : '❌ ') + label)
+  let total = 0, okCount = 0, paused = 0
+  for (const group of new Set(SLOTS.map((s) => s.group))) {
+    lines.push(group)
+    for (const s of SLOTS.filter((x) => x.group === group).sort((a, b) => a.time.localeCompare(b.time))) {
+      const ok = crons.includes(s.job), pause = !ok && slotOff(s, off)
+      if (pause) paused++
+      else { total++; if (ok) okCount++ }
+      lines.push((ok ? '✅ ' : pause ? '⏸️ ' : '❌ ') + s.time + ' ' + s.label)
     }
     lines.push('')
   }
   lines.push(okCount + '/' + total + ' messages envoyes')
   if (okCount < total) lines.push('(❌ = message NON envoye aujourd hui - a verifier)')
+  if (paused) lines.push('(⏸️ = rubrique arretee par toi : /stop ou /stophot)')
   return lines.join(NL)
 }
 
@@ -150,10 +93,10 @@ async function watch(token: string): Promise<string[]> {
   const at = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date())
   const [h, m] = at.slice(-5).split(':').map(Number), now = h * 60 + m
   const alert = async (key: string, text: string) => { if (!status.crons.includes('alert-' + key) && await sendDM(token, text)) await markSent('alert-' + key) }
-  const late = GROUPS.flatMap((g) => g.items.map(([job, label]) => ({ job, label, title: g.title, since: now - Number(label.slice(0, 2)) * 60 - Number(label.slice(3, 5)) })))
-    .filter((s) => s.since >= 45 && s.since < 75 && !status.crons.includes(s.job))
+  const due = SLOTS.map((s) => ({ ...s, since: now - Number(s.time.slice(0, 2)) * 60 - Number(s.time.slice(3, 5)) })).filter((s) => s.since >= 45 && s.since < 75 && !status.crons.includes(s.job))
+  const off = due.length ? await stopped() : new Set<string>(), late = due.filter((s) => !slotOff(s, off))
   for (const s of late) {
-    await alert(s.job, '🚨 Pas encore partie' + NL + NL + s.title + ' - ' + s.label + NL + NL + (s.job.startsWith('hot-wings') ? 'Cette photo vient du NAS : vérifie que le conteneur reddit-feed tourne. Il réessaie pendant 1 heure.' : 'Elle peut attendre ta validation plus haut dans ce chat, ou le bot réessaie encore. Le rapport de 22h55 te dira si elle est passée.'))
+    await alert(s.job, '🚨 Pas encore partie' + NL + NL + s.group + ' - ' + s.time + ' ' + s.label + NL + NL + (s.job.startsWith('hot-wings') ? 'Cette photo vient du NAS : vérifie que le conteneur reddit-feed tourne. Il réessaie pendant 1 heure.' : 'Elle peut attendre ta validation plus haut dans ce chat, ou le bot réessaie encore. Le rapport de 22h55 te dira si elle est passée.'))
   }
   // Lundi matin : la copie du dimanche est-elle arrivee sur le NAS ?
   if (at.startsWith('Mon') && now >= 540 && now < 570) {
@@ -191,7 +134,7 @@ Deno.serve(async (req: Request) => {
   const status = await fetchStatus()
   if (!status) return new Response('status unavailable', { status: 500 })
   const social = (await Promise.all([bufferReport, instagramReport].map((f) => f().catch((e) => { console.error('bilan reseaux', String(e)); return [] as string[] })))).flat()
-  const text = buildReport(status.day, status.crons) + (social.length ? NL + NL + '🌐 Reseaux' + NL + social.join(NL) : '')
+  const text = buildReport(status.day, status.crons, await stopped()) + (social.length ? NL + NL + '🌐 Reseaux' + NL + social.join(NL) : '')
 
   if (dryRun) {
     return new Response(JSON.stringify({ parisHour: h, text }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } })

@@ -2,11 +2,12 @@
 //  _shared/news.ts — une actu fiable : recherche, redaction, controle.
 //  Le sujet vient d'abord de la presse (press.ts), sinon d'une recherche Google.
 //  Plusieurs evenements sont rapportes ; le premier qui est du jour et pas deja
-//  publie est retenu. Un sujet ecarte ne revient pas.
+//  publie est retenu. Un sujet ecarte ne revient pas. Une grosse actu qui evolue
+//  revient par sa suite (press.ts, FOLLOW) : seul le fait nouveau est compare.
 // ================================================================
 import { formatCall, isNone, type NewsItem, type SearchMode, type SearchResult, tfetch, quickSearch, readLongSearch, startLongSearch, writeNews } from './ai.ts'
 import { checkSources, keywords, overlap, type Picture } from './article-image.ts'
-import { type Press, pressEvents } from './press.ts'
+import { FOLLOW, type Press, pressEvents } from './press.ts'
 import { db, MEMORY_DAYS, ownerPosts, recentTopics, REFUSED, withCredit } from './publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -70,6 +71,7 @@ export async function judge(events: Event[], covered: string[], maxAge = 0): Pro
     'REPEAT = the same fact as a published item: same event, decision, death, attack, deal, launch, fine or report, told with other words, another angle, a comment, or a minor detail (a toll that barely moves).',
     'UPDATE = the same story as a published item, but something important has happened SINCE: a truce taking effect, a vote, a verdict, an appeal, an arrest, a claim of responsibility, a resignation, a much heavier toll, a new poll or new official figures, the author or the cause officially identified (a mystery drone turns out to be a Russian missile), an ambassador summoned, sanctions or military action in response. If any published item already reports that development, it is a REPEAT of that item, not an UPDATE.',
     'NEW = another event, even if it shares the theme, country, company or person of a published item. Two different polls or two different reports are always two different events, and so are two disasters, attacks or accidents in two different places (floods in Kinshasa, a storm in Texas).',
+    ...(ask.some(({ e }) => e.text.includes(FOLLOW)) ? ['A candidate marked FOLLOW-UP continues a story you already covered: compare ONLY the fact of its EVENT line. It is a REPEAT only if a published item already tells this very fact. A retaliation, a new strike, a toll, a decision, an emergency meeting or the official reaction of a government or an international body is an UPDATE.'] : []),
     'VAGUE = not one precise event but a round-up of several topics or a general mood ("tensions rise", "global crises").',
     'Answer with one line per candidate and nothing else: <letter> ' + (limit ? 'OLD, or <letter> ' : '') + 'REPEAT <number of the published item>, or <letter> UPDATE <number of the published item>, or <letter> NEW, or <letter> VAGUE.',
   ].join(NL), 0) : ''
@@ -221,7 +223,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       const { e, known } = good[n], rest = good.slice(n), one: SearchResult = { ...found, text: e.text, sources: found.sources.filter((s) => !s.head || s.head === e.head) }, last = n === good.length - 1
       // Plus le temps de rediger et de verifier : les evenements restants partent en relais, sans nouvelle recherche.
       if (n && left() < 75000) return fail('evenement suivant en relais', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: freshWait() })
-      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 400) + '". HEAD must give what has happened SINCE.'] : [])])
+      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(e.text.includes(FOLLOW) ? ['- This is a follow-up: HEAD gives the new fact of the EVENT line and nothing older. SUMMARY explains it, and recalls the background in a few words for readers who missed it.'] : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 400) + '". HEAD must give what has happened SINCE.'] : [])])
       if (!news || (news.unchecked && o.mode === 'scheduled')) return fail(news ? 'controle final indisponible' : 'redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
       const { theme, head } = news.item, before = found.trace.length
       if (news.fixed) trace.push('CORRIGE: ' + news.fixed)

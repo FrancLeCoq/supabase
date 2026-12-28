@@ -36,6 +36,6 @@ sent = []; posts = []; broken = 'stockage'; r = await nas('21:40'); T('stockage 
 sent = []; posts = []; broken = 'file'; r = await nas('21:40'); T('file en panne : publiee tout de suite', r.ok && !r.later && posts.length === 1, r, posts)
 broken = ''; posts = []; r = await nas('14:20', JPG, '1'); T('essai : immediat', r.ok && !r.later && posts.length === 1 && !queue.length, r, posts)
 // Chaque creneau du rapport est tire au sort : par la base, ou par hot-wings.
-const sql = readFileSync('../supabase/migrations/20261231_posts_random_minutes.sql', 'utf8'), jobs = [...readFileSync('../supabase/functions/daily-report/index.ts', 'utf8').matchAll(/\['([\w-]+)', '\d\d:\d\d/g)].map((m) => m[1])
+const sql = readFileSync('../supabase/migrations/20261231_posts_random_minutes.sql', 'utf8'), jobs = [...readFileSync('../supabase/functions/_shared/feeds.ts', 'utf8').matchAll(/\['([\w-]+)', '\d\d:\d\d/g)].map((m) => m[1])
 T('les ' + jobs.length + ' creneaux du rapport passent par la file', jobs.length === 21 && jobs.every((j) => j.startsWith('hot-wings') || sql.includes("'" + j + "'")), jobs.filter((j) => !sql.includes("'" + j + "'")))
 console.log = log; console.log(ko ? 'ECHECS ' + ko : 'TOUT OK'); process.exit(ko ? 1 : 0)

@@ -1,18 +1,19 @@
 // Surveillance (toutes les 10 min) : fin de l'acces accorde par Meta, creneau en retard, sauvegarde du dimanche.
 let ko = 0; const ok = (n, c, ...x) => { if (!c) ko++; console.log(c ? 'ok ' : 'KO ', n, ...(c ? [] : x.map((z) => JSON.stringify(z)?.slice(0, 700)))) }
 let H; globalThis.Deno = { env: { get: (k) => k === 'SUPABASE_URL' ? 'http://db' : 'cs' }, serve: (f) => { H = f } }; console.error = () => {}
-const clock = Date.now, RealDate = Date; let shift = 0, end = 0, dms = [], sent = [], asked = 0, down = false, backups = [{ day: 'x' }]
+const clock = Date.now, RealDate = Date; let shift = 0, end = 0, dms = [], sent = [], asked = 0, down = false, backups = [{ day: 'x' }], stops = []
 globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [clock() + shift])) } static now() { return clock() + shift } }
 globalThis.fetch = async (u, i = {}) => { u = String(u)
   if (u.includes('automation_report_today')) return Response.json({ day: '2027-01-01', crons: sent })
   if (u.includes('rpc/social_account')) return Response.json({ token: 'PAGE', id: '1', name: 'p' })
   if (u.includes('debug_token')) { asked++; return down ? Response.json({ error: { message: 'x' } }, { status: 500 }) : Response.json({ data: { is_valid: true, expires_at: 0, data_access_expires_at: end / 1000 | 0 } }) }
   if (u.includes('automation_sent')) { if (i.method === 'POST') { sent.push(JSON.parse(i.body).job_key); return new Response(null, { status: 201 }) } return Response.json(backups) }
+  if (u.includes('feed_switch')) return Response.json(stops.map((key) => ({ key, label: null, stopped: true })))
   if (u.includes('api.telegram')) { dms.push(JSON.parse(i.body).text); return Response.json({ ok: true, result: { message_id: 1 } }) }
   return Response.json([]) }
 await import('./.build/daily-report.mjs')
 // Tous les creneaux du jour sont notes partis, sauf ce que le test retire.
-const { readFileSync } = await import('node:fs'), jobs = [...readFileSync('../supabase/functions/daily-report/index.ts', 'utf8').matchAll(/\['([\w-]+)', '\d\d:\d\d/g)].map((m) => m[1])
+const { readFileSync } = await import('node:fs'), jobs = [...readFileSync('../supabase/functions/_shared/feeds.ts', 'utf8').matchAll(/\['([\w-]+)', '\d\d:\d\d/g)].map((m) => m[1])
 // iso : heure d'hiver a Paris.
 const at = async (iso, without = []) => { shift = RealDate.parse(iso + '+01:00') - clock(); dms = []; asked = 0; sent = sent.filter((k) => k === 'alert-meta').concat(jobs.filter((j) => !without.includes(j))); await H(new Request('http://x', { method: 'POST', headers: { 'x-cron-secret': 'cs' }, body: '{"watch":true}' })); return dms }
 end = RealDate.parse('2027-03-24T14:39:19Z')
@@ -31,4 +32,11 @@ sent = []; ok('creneau en retard : alerte', (await at('2027-01-05T12:20:00', ['f
 sent = []; ok('bonne nuit en retard : alerte avant minuit', (await at('2027-01-05T23:20:00', ['franc-gn'])).some((t) => /22:30 GN/.test(t)), dms)
 sent = []; ok('tout est parti : silence', !(await at('2027-01-05T12:20:00')).length, dms)
 sent = []; backups = []; ok('lundi sans sauvegarde : alerte', (await at('2027-01-04T09:10:00')).some((t) => /Aucune sauvegarde/.test(t)), dms)
+backups = [{ day: 'x' }]; stops = ['fr']
+sent = []; ok('rubrique arretee par /stop : aucune alerte', !(await at('2027-01-05T12:20:00', ['fr-morning'])).length, dms)
+sent = []; stops = ['f1']; ok('un seul des deux sports arrete : le creneau compte toujours', (await at('2027-01-05T19:45:00', ['racing-news'])).some((t) => /18:55/.test(t)), dms)
+const report = async (without) => { sent = jobs.filter((j) => !without.includes(j)); return (await (await H(new Request('http://x', { method: 'POST', body: JSON.stringify({ dryRun: true }), headers: { 'x-cron-secret': 'cs' } }))).json()).text }
+stops = ['world', 'f1', 'motogp']; const rp = await report(['world-morning', 'world-eco', 'racing-news', 'franc-gn'])
+ok('rapport : arretees a part, le reste compte', jobs.length === 21 && /⏸️ 07:00 Réveil Info/.test(rp) && /✅ 13:25 Actu Midi/.test(rp) && /⏸️ 18:55/.test(rp) && /❌ 22:30 GN/.test(rp) && /17\/18 messages/.test(rp) && /\/stop ou \/stophot/.test(rp), jobs.length, rp)
+stops = []; ok('rapport complet : rien de special', /21\/21 messages/.test(await report([])) && !/⏸️/.test(await report([])))
 console.log(ko ? 'ECHECS ' + ko : 'TOUT OK'); process.exit(ko ? 1 : 0)

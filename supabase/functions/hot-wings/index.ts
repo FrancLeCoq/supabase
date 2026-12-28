@@ -10,9 +10,10 @@
 //  Securite : x-nas-time + x-nas-sign (HMAC du token du bot, que le NAS a
 //  deja), ou x-cron-secret. Avec x-cron-secret, corps JSON { photo: <url> },
 //  ou { held: true, time } pour la photo gardee.
-//  Reponse : { ok, later?, error? }.
+//  Reponse : { ok, later?, stopped?, error? }. stopped : rubrique arretee par /stop, rien n'est publie.
 // ================================================================
 import { esc, formatCall, proofread } from '../_shared/ai.ts'
+import { off } from '../_shared/feeds.ts'
 import { fromNas } from '../_shared/nas.ts'
 import { db, logTopic, markSent, OWNER_ID, type Photo, postI18n, recentTopics } from '../_shared/publish.ts'
 import { dropPhoto, heldPhoto, holdPhoto } from '../_shared/uploads.ts'
@@ -84,6 +85,7 @@ Deno.serve(async (req: Request) => {
   if (req.method !== 'POST' || !/^\d\d:\d\d$/.test(time)) return reply({ ok: false, error: 'bad request' }, 400)
 
   const slot = Number(time.slice(0, 2)) < 18 ? NOON : EVENING
+  if (!test && await off('hotwings')) { if (held) await dropPhoto(slot.job); return reply({ ok: true, stopped: true }) }
   let photo: Photo = null
   try {
     if (held) {

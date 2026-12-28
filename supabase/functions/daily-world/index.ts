@@ -15,6 +15,7 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { buildNews } from '../_shared/ai.ts'
+import { focusOn, off } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Next, published, readCarry, relay } from '../_shared/news.ts'
 import type { Beat } from '../_shared/press.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
@@ -72,11 +73,12 @@ function searchPromptWorld(directive: string): string {
   ].join(NL)
 }
 
+const areaOf = (slot: string) => slot.startsWith('fr_') ? 'fr' : 'world'   // rubrique de /stop et /focus
 interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: string; logText: string; reason: string; trace: string[]; next?: Next; job?: number; review?: boolean; credit?: string }
 const fail = (reason: string, trace: string[] = []): Post => ({ ok: false, en: '', fr: '', photo: null, imageUrl: '', logText: '', reason, trace })
 
 async function generateNews(slot: string, carry: Carry, dry: boolean): Promise<Post> {
-  const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: await published('news'), prompt: searchPromptWorld(SLOTS[slot].directive), press: { beat: SLOTS[slot].beat, brief: SLOTS[slot].directive } })
+  const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: await published('news'), prompt: searchPromptWorld(SLOTS[slot].directive), press: { beat: SLOTS[slot].beat, brief: SLOTS[slot].directive, focus: await focusOn(areaOf(slot)), focusBeat: areaOf(slot) === 'fr' ? 'france' : 'world' } })
   if (!s.ok) return { ...fail(s.reason, s.trace), next: s.next }
   return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review, credit: s.picture?.credit || '' }
 }
@@ -106,6 +108,8 @@ Deno.serve(async (req: Request) => {
     return new Response(JSON.stringify({ kind, ...r }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
+  // /stop : une recherche deja commencee s'arrete aussi.
+  if (await off(areaOf(kind))) { await closeJob(carry.job); return new Response('stopped') }
   const bg = (async () => {
     try {
       const r = await generate()
