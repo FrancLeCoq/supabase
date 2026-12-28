@@ -104,15 +104,18 @@ export const GAMES: Array<{
     rules:
       `⛵ <b>ORMUZ</b>\n\n` +
       `Will you make it through the <b>Strait of Hormuz</b>? 🌊\n` +
-      `Tons of enemies and obstacles all along the journey!\n\n` +
+      `Rescue the chicks, survive the river, sink the bosses — in 3D!\n\n` +
       `📋 <b>Rules:</b>\n` +
-      `🐥 Collect chicks — 1 to 4 points each depending on size\n` +
-      `🆙 30 points = +1 level\n` +
-      `🔫 From level 4 your boat shoots on its own — faster and faster as you climb\n` +
-      `🎯 11 levels — Level 11 is <b>Sudden Death</b> — fight to the end!\n\n` +
+      `🐥 Collect chicks — 1 to 4 points each, they follow your boat in a convoy\n` +
+      `🔫 Your boat shoots on its own — steer, dodge, and use the turbo\n` +
+      `🐓 Fill the Cocorico gauge to clear the river with a shock wave\n` +
+      `📦 Crates hold a shield, a multi-shot, a magnet or slow motion\n` +
+      `🗺️ <b>20 levels in 10 worlds</b> — a boss every other level from level 4\n` +
+      `🦊 Baron Fox steals chicks from your convoy: sink him to get them back\n` +
+      `💀 After level 20: <b>Sudden Death</b> — fight to the end!\n\n` +
       `💎 <b>$FRANC Holder bonuses:</b>\n` +
       `❤️ 10 lives to start (instead of 1)\n` +
-      `💖 +1 life every 100 points (10 lives at most)\n\n` +
+      `💖 +1 life every 250 points (10 lives at most)\n\n` +
       `<i>Don't hold $FRANC yet? Connect your wallet and get yours!</i>`
   },
   {

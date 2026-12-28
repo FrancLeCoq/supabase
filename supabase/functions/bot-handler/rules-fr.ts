@@ -43,15 +43,18 @@ export const RULES_FR: Record<string, { play: string; rules: string }> = {
     rules:
       `⛵ <b>ORMUZ</b>\n\n` +
       `Réussiras-tu à traverser le <b>détroit d'Ormuz</b> ? 🌊\n` +
-      `Des ennemis et des obstacles t'attendent tout au long du voyage !\n\n` +
+      `Sauve les poussins, survis au fleuve et coule les boss, le tout en 3D !\n\n` +
       `📋 <b>Règles :</b>\n` +
-      `🐥 Ramasse les poussins — 1 à 4 points chacun selon leur taille\n` +
-      `🆙 30 points = +1 niveau\n` +
-      `🔫 Dès le niveau 4, ton bateau tire tout seul — de plus en plus vite\n` +
-      `🎯 11 niveaux — le niveau 11, c'est la <b>Mort subite</b> — bats-toi jusqu'au bout !\n\n` +
+      `🐥 Ramasse les poussins — 1 à 4 points chacun, ils suivent ton bateau en convoi\n` +
+      `🔫 Ton bateau tire tout seul — pilote, esquive et sers-toi du turbo\n` +
+      `🐓 Remplis la jauge Cocorico pour nettoyer le fleuve d'une onde de choc\n` +
+      `📦 Les caisses cachent un bouclier, un multi-tir, un aimant ou un ralenti\n` +
+      `🗺️ <b>20 niveaux dans 10 mondes</b> — un boss tous les deux niveaux dès le niveau 4\n` +
+      `🦊 Baron Goupil vole des poussins à ton convoi : coule-le pour les récupérer\n` +
+      `💀 Après le niveau 20 : <b>Mort subite</b> — bats-toi jusqu'au bout !\n\n` +
       `💎 <b>Bonus des détenteurs de $FRANC :</b>\n` +
       `❤️ 10 vies au départ (au lieu d'1)\n` +
-      `💖 +1 vie tous les 100 points (10 vies au maximum)\n\n` +
+      `💖 +1 vie tous les 250 points (10 vies au maximum)\n\n` +
       WALLET_LINE,
   },
   eggclicker: {
