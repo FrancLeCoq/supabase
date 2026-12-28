@@ -7,7 +7,8 @@
 //    des marches tant qu'il manque.
 //
 //  Les visiteurs ne contactent que cette adresse : aucune source n'apprend qui regarde.
-//  Sources, dans l'ordre : pump.fun (Solana), DexScreener, GeckoTerminal, TonAPI (TON), puis /franc.
+//  Sources, dans l'ordre : la blockchain Solana, pump.fun, DexScreener, GeckoTerminal, TonAPI (TON), puis /franc.
+//  Sur pump.fun, le prix sort d'un compte de la blockchain (la courbe) : il reste lisible meme sans aucun echange.
 // ================================================================
 import { tfetch } from '../_shared/ai.ts'
 import { db } from '../_shared/publish.ts'
@@ -19,16 +20,35 @@ const CHAINS = Object.keys(COINS) as Chain[]
 const SUPPLY = 1e9   // jetons emis par pump.fun
 const GECKO = 'https://api.geckoterminal.com/api/v2/networks/'
 
-const get = async (url: string): Promise<any> => {
+// La courbe du $FRANC : compte derive de « bonding-curve » et de l'adresse du jeton, chez le programme pump.fun.
+const PUMP = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P', CURVE = '6PkrmYLTQmCTqqwTz6x5vGSkHKPXhFZ9Pv3BxRrVFPcE'
+
+const get = async (url: string, body?: unknown): Promise<any> => {
   try {
-    const res = await tfetch(url, { headers: { Accept: 'application/json' } }, 9000)
+    const res = await tfetch(url, { headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }, 9000)
     if (!res.ok) { await res.body?.cancel(); return { error: 'HTTP ' + res.status } }
     return await res.json()
   } catch (e) { return { error: String(e).slice(0, 80) } }
 }
 const good = (n: unknown): number => { const v = Number(n); return isFinite(v) && v > 0 ? v : 0 }
+// Un SOL en dollars.
+async function solUsd(): Promise<number> {
+  return good((await get('https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd'))?.solana?.usd)
+    || good((await get('https://api.coinbase.com/v2/prices/SOL-USD/spot'))?.data?.amount)
+}
 // Chaque source rend le prix d'un jeton en dollars, 0 si elle ne le connait pas.
 const SOURCES: Record<string, (chain: Chain) => Promise<{ price: number; note: string }>> = {
+  blockchain: async (chain) => {
+    if (chain !== 'solana') return { price: 0, note: 'sans objet' }
+    const d = await get('https://api.mainnet-beta.solana.com', { jsonrpc: '2.0', id: 1, method: 'getAccountInfo', params: [CURVE, { encoding: 'base64' }] })
+    const account = d?.result?.value
+    if (!account || account.owner !== PUMP) return { price: 0, note: d?.error?.message || d?.error || 'courbe introuvable' }
+    // Octets 8 et 16 : reserves de jetons (6 decimales) et de SOL (9). Octet 48 : courbe finie, le jeton est passe sur un marche.
+    const bytes = Uint8Array.from(atob(account.data?.[0] || ''), (c) => c.charCodeAt(0)), view = new DataView(bytes.buffer)
+    if (bytes.length < 49 || bytes[48]) return { price: 0, note: bytes.length < 49 ? 'courbe illisible' : 'courbe finie' }
+    const inSol = good(Number(view.getBigUint64(16, true)) / 1e9 / (Number(view.getBigUint64(8, true)) / 1e6)), sol = inSol && await solUsd()
+    return { price: inSol * sol, note: sol ? 'SOL ' + sol : 'cours du SOL introuvable' }
+  },
   'pump.fun': async (chain) => {
     if (chain !== 'solana') return { price: 0, note: 'sans objet' }
     const d = await get('https://frontend-api-v3.pump.fun/coins/' + COINS.solana)
@@ -49,9 +69,14 @@ const SOURCES: Record<string, (chain: Chain) => Promise<{ price: number; note: s
     return { price: good((Object.values(d?.rates || {})[0] as any)?.prices?.USD), note: d?.error || 'lu' }
   },
 }
-async function live(chain: Chain): Promise<number> {
-  for (const name of Object.keys(SOURCES)) { const { price } = await SOURCES[name](chain); if (price) return price }
-  return 0
+async function live(chain: Chain): Promise<{ price: number; note: string }> {
+  const notes: string[] = []
+  for (const name of Object.keys(SOURCES)) {
+    const { price, note } = await SOURCES[name](chain)
+    if (price) return { price, note: name }
+    if (note !== 'sans objet') notes.push(name + ' ' + String(note).slice(0, 60))
+  }
+  return { price: 0, note: notes.join(', ') }
 }
 // Bougies passees : [secondes, prix de cloture].
 async function past(chain: Chain, notes: string[] = []): Promise<[number, number][]> {
@@ -81,10 +106,10 @@ async function typed(chain: Chain): Promise<{ at: string; price: number } | null
 async function collect(): Promise<Record<string, string>> {
   const out: Record<string, string> = {}, hour = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString()
   for (const chain of CHAINS) {
-    const price = await live(chain), hand = price ? null : await typed(chain)
+    const { price, note } = await live(chain), hand = price ? null : await typed(chain)
     if (price) await save([{ chain, at: hour, price_usd: price }])
     else if (hand) await save([{ chain, at: hand.at, price_usd: hand.price }])
-    out[chain] = price ? 'cours ' + price : hand ? 'saisi le ' + hand.at.slice(0, 10) : 'aucun cours'
+    out[chain] = price ? 'cours ' + price + ' (' + note + ')' : (hand ? 'saisi le ' + hand.at.slice(0, 10) : 'aucun cours') + ' (' + note + ')'
     // Historique : une seule fois, tant que rien n'est plus vieux que deux jours.
     const old = await db('franc_price?chain=eq.' + chain + '&at=lt.' + new Date(Date.now() - 2 * 86400000).toISOString() + '&select=at&limit=1' + (hand ? '&at=neq.' + encodeURIComponent(hand.at) : ''))
     if (old && !(await old.json()).length) {
