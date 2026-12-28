@@ -1,5 +1,5 @@
 // ================================================================
-//  draft.ts — actu prete a publier : /f1 /motogp /worldroost /frenchcoop /crypto /people /x /fun, tendance de /trend,
+//  draft.ts — actu prete a publier : /postauto /people /fun, tendance de /trend,
 //  /f1news /gpnews, et actus automatiques a valider. Sous l'apercu (sendDraft) :
 //    1. avec ou sans image. Avec : le owner envoie sa photo, sa video ou son GIF, garde la photo
 //       trouvee avec l'actu, ou en fait chercher une ;
@@ -24,7 +24,7 @@ export const titleOf = (d: Row) => ({ x_post: 'Post X', people: 'Actu people', p
 export const homeOf = (d: Row) => d.log_slot === 'post' ? 'fr' as const : 'en' as const   // langue affichee d'abord sur Telegram
 // Un /post n'a que son texte, dans en ; une actu a toujours ses deux langues.
 export const plain = (d: Row) => stripTags(d.fr)
-// Case cochee d'office : le sujet de la commande, ou X pour /x. Tout reste modifiable.
+// Case cochee d'office : le sujet de la commande, ou X pour un post X. Tout reste modifiable.
 const start = (d: Row) => d.log_slot === 'x_post' ? 4 : 1 | Math.max(0, TOPICS.findIndex((t) => t.threadId === Number(d.thread_id) && !t.chatId)) << 8
 
 export const placesKeyboard = (d: Row, mask: number) => d.fr ? choiceKeyboard(d.id, mask, d.photo_file_id || '', plain(d), 'news') : choiceKeyboard(d.id, mask, d.photo_file_id || '', d.en || '')
