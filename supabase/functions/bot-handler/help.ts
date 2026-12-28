@@ -10,6 +10,7 @@ import { btn, show } from './panels.ts'
 const COMMANDS: [string, string, string][] = [
   ['postauto', 'Post écrit par le bot', 'Post écrit par le bot : F1, MotoGP, World Roost, French Coop, Crypto, X, people, tendances, post fun et $FRANC'],
   ['post', 'Ton post, tout de suite ou plus tard', 'Ta photo, ta vidéo ou ton texte, sur les réseaux de ton choix, tout de suite ou plus tard. Le bouton « 🗓 Programmés » montre ce qui attend'],
+  ['delete', 'Supprimer une actu publiée', 'Supprimer une actu des dernières 48 h, partout ou sur les réseaux de ton choix'],
   ['focus', 'Mettre un sujet en avant', 'Mettre un sujet en avant dans une rubrique, pour la durée de ton choix'],
   ['stop', 'Arrêter ou relancer', 'Arrêter ou relancer : publications du Chicken Coop et du Golden Rooster, réponses de Francis, mode secrétaire'],
   ['reseaux', 'Tes réseaux reliés', 'Threads, Facebook, X, Instagram, TikTok et YouTube : voir ce qui est relié, relier ou changer de compte'],

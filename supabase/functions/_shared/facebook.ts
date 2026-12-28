@@ -2,7 +2,7 @@
 //  _shared/facebook.ts — publication sur la page Facebook (en francais).
 // ================================================================
 import { stripTags } from './ai.ts'
-import { accessError, isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
+import { accessError, erase, isClip, lacks, loadAccount, meta, NOTHING, photoLink, type Recent, saveAccount } from './social.ts'
 
 export const API = 'https://graph.facebook.com/v26.0/'
 export interface Page { token: string; id: string; name: string }
@@ -60,3 +60,12 @@ export async function publishPage(html: string, fileId = ''): Promise<{ link: st
   if (!id) return { link: '', error: r.expired ? accessError(r.error, 'facebook.com') : r.error, connected: true }
   return { link: 'https://www.facebook.com/' + id, error: '', connected: true }
 }
+
+// -- /delete ----------------------------------------------------
+export async function recentPage(since: number): Promise<Recent> {
+  const page = await facebookPage()
+  if (!page) return NOTHING
+  const [r, hand] = await Promise.all([meta(API + page.id + '/published_posts', { fields: 'id,message,created_time,permalink_url', since: String(Math.floor(since / 1000)), limit: '100', access_token: page.token }), lacks(API, page.token, 'pages_manage_posts')])
+  return { posts: (r.data?.data || []).map((p: any) => ({ id: String(p.id), text: String(p.message || ''), at: p.created_time, link: String(p.permalink_url || 'https://www.facebook.com/' + p.id) })), error: r.error, hand }
+}
+export const removePage = async (id: string): Promise<string> => { const page = await facebookPage(); return page ? erase(API + id, page.token) : 'page non reliée' }

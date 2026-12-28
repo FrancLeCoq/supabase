@@ -3,7 +3,7 @@
 //  traitement de la photo avant de publier.
 // ================================================================
 import { stripTags } from './ai.ts'
-import { accessError, isClip, loadAccount, meta, photoLink, saveAccount } from './social.ts'
+import { accessError, erase, isClip, lacks, loadAccount, meta, NOTHING, photoLink, type Recent, saveAccount } from './social.ts'
 
 const API = 'https://graph.threads.net/'
 export const MAX = 500
@@ -101,3 +101,12 @@ export async function publish(html: string, fileId = ''): Promise<{ link: string
   const m = await call('v1.0/' + p.data.id, { fields: 'permalink', access_token: a.token })
   return { link: String(m.data?.permalink || 'https://www.threads.net/@' + a.username), error: '', connected: true }
 }
+
+// -- /delete ----------------------------------------------------
+export async function recentThreads(since: number): Promise<Recent> {
+  const a = await account()
+  if (!a) return NOTHING
+  const [r, hand] = await Promise.all([call('v1.0/' + a.id + '/threads', { fields: 'id,text,timestamp,permalink', since: String(Math.floor(since / 1000)), limit: '100', access_token: a.token }), lacks(API + 'v1.0/', a.token, 'threads_delete')])
+  return { posts: (r.data?.data || []).map((p: any) => ({ id: String(p.id), text: String(p.text || ''), at: p.timestamp, link: String(p.permalink || '') })), error: r.error, hand }
+}
+export const removeThread = async (id: string): Promise<string> => { const a = await account(); return a ? erase(API + 'v1.0/' + id, a.token) : 'compte non relié' }

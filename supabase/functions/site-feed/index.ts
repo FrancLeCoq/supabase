@@ -10,7 +10,8 @@
 //  seulement ce qui est plus recent. La suite se lit sur Telegram.
 //  media : 'photo', 'video' ou ''. Rien n'est stocke : le site affiche le
 //  message de Telegram lui-meme.
-//  Un message supprime sur Telegram disparait d'ici en dix minutes environ.
+//  Un message supprime sur Telegram disparait d'ici en dix minutes environ, ou
+//  en une minute par /delete, qui peut aussi le retirer du site seul (off_site).
 //
 //  Les tables restent fermees au public. Ne sort d'ici que :
 //    * les rubriques de RUBRIQUES, chacune dans son groupe : un slot du Golden
@@ -68,7 +69,7 @@ async function load(): Promise<Item[] | null> {
   const since = encodeURIComponent(new Date(Date.now() - HOURS * 3600000).toISOString())
   const [logRes, textRes] = await Promise.all([
     db('daily_news_log?created_at=gte.' + since + '&slot=in.(' + [...SLOT.keys(), ...ECARTES].join(',') + ')&select=slot,image_url,created_at&order=created_at.desc'),
-    db('news_i18n?chat_id=in.(' + COOP_CHAT_ID + ',' + GOLDEN.chatId + ')&created_at=gte.' + since + '&select=chat_id,html,message_id,en,fr,created_at&order=created_at.desc'),
+    db('news_i18n?chat_id=in.(' + COOP_CHAT_ID + ',' + GOLDEN.chatId + ')&created_at=gte.' + since + '&off_site=is.false&select=chat_id,html,message_id,en,fr,created_at&order=created_at.desc'),
   ])
   if (!logRes || !textRes) return cache?.items ?? null
   const log: { slot: string; image_url: string | null; created_at: string }[] = await logRes.json()
@@ -79,7 +80,7 @@ async function load(): Promise<Item[] | null> {
     const at = Date.parse(t.created_at), l = log.findLast((x) => Date.parse(x.created_at) >= at)
     const rubrique = l && Date.parse(l.created_at) - at <= GAP_MS ? SLOT.get(l.slot) : undefined
     const prive = Number(t.chat_id) === GOLDEN.chatId
-    if (!l || !rubrique || prive !== !!RUBRIQUES[rubrique].prive || (!prive && !t.html)) continue
+    if (!t.en || !t.fr || !l || !rubrique || prive !== !!RUBRIQUES[rubrique].prive || (!prive && !t.html)) continue
     if (prive && (CRU.test(t.fr) || CRU.test(t.en))) continue
     const texte = (x: string) => t.html ? x : x.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     items.push({ id: t.message_id, rubrique, le: t.created_at, fr: texte(t.fr), en: texte(t.en),

@@ -21,6 +21,7 @@ import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, maxText, placesText, readMedia } from './post.ts'
 import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
 import { attach, draftButton, forget, isDraft, places, placesKeyboard, publishDraft } from './draft.ts'
+import { deleteButton, deleteStatus, isDelete, remover } from './delete.ts'
 import { help, helpButton, isHelp, setCommands } from './help.ts'
 import { holdsKey, isNet, netButton, networks, readKey } from './networks.ts'
 import { focus, focusSubject, isPanel, panelButton, pauseUser, stop } from './panels.ts'
@@ -267,7 +268,7 @@ Deno.serve(async (req) => {
   try {
     const update = await req.json()
     const cron = Deno.env.get('CRON_SECRET')
-    if (cron && req.headers.get('x-cron-secret') === cron) return update?.commands === 'refresh' ? Response.json({ ok: await setCommands(Deno.env.get('BOT_TOKEN') || '') }) : update?.setups === 'refresh' ? Response.json(await refreshSetups(Deno.env.get('BOT_TOKEN') || '')) : await webhookAdmin(String(update?.webhook || ''))
+    if (cron && req.headers.get('x-cron-secret') === cron) return update?.commands === 'refresh' ? Response.json({ ok: await setCommands(Deno.env.get('BOT_TOKEN') || '') }) : update?.delete === 'status' ? Response.json(await deleteStatus()) : update?.setups === 'refresh' ? Response.json(await refreshSetups(Deno.env.get('BOT_TOKEN') || '')) : await webhookAdmin(String(update?.webhook || ''))
     // Verrou : seuls les messages venus de Telegram sont lus.
     if (!await fromTelegram(req)) { console.warn('verrou: refuse'); return new Response('forbidden', { status: 403 }) }
 
@@ -628,6 +629,12 @@ Deno.serve(async (req) => {
       // ── People : un numero de la liste, d'autres sujets, ou mon sujet (OWNER) ──
       if (isPeople(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(peopleButton(cbToken, cb.data, cb.message, runFn).catch((e) => console.error('people:', String(e))))
+        return new Response('ok')
+      }
+
+      // ── /delete (OWNER) ──
+      if (isDelete(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(deleteButton(cbToken, cb.data, cb.message).catch((e) => console.error('delete:', String(e))))
         return new Response('ok')
       }
 
@@ -1106,6 +1113,7 @@ Deno.serve(async (req) => {
     // ══════════════════════════════════════════════════════════
     //  Panneaux à boutons (OWNER), toujours dans son chat privé :
     //  /stop      : publications automatiques, réponses de Francis, mode secrétaire (panels.ts)
+    //  /delete    : supprimer une actu des dernières 48 h, réseau par réseau (delete.ts)
     //  /focus [sujet] : sujet d'actualité mis en avant, avec la liste (panels.ts)
     //  /setup     : messages épinglés de chaque sujet du groupe (setups.ts)
     //  /reseaux   : comptes reliés, ou à relier (networks.ts)
@@ -1113,7 +1121,7 @@ Deno.serve(async (req) => {
     // ══════════════════════════════════════════════════════════
     {
       const cmd = text.split(/\s+/)[0]
-      const open = ({ '/stop': stop, '/setup': setupMenu, '/reseaux': networks, '/commandes': help, '/commande': help } as Record<string, (token: string) => Promise<void>>)[cmd]
+      const open = ({ '/delete': remover, '/stop': stop, '/setup': setupMenu, '/reseaux': networks, '/commandes': help, '/commande': help } as Record<string, (token: string) => Promise<void>>)[cmd]
       if (open || cmd === '/focus') {
         if (userId !== OWNER_ID) return new Response('ok')
         await supabase.from('admin_pending').delete().eq('owner_id', userId)
