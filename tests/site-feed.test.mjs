@@ -1,13 +1,16 @@
 // Fil d'actu du site web : bonnes rubriques, bon texte, et jamais rien du groupe 18+ ni des sujets adultes.
 let ko=0;const ok=(n,c,x)=>{if(!c)ko++;console.log(c?'ok ':'KO ',n,c?'':JSON.stringify(x)?.slice(0,900))}
-let H,calls=[],down=false,clock=Date.parse('2026-12-28T12:00:00Z');Date.now=()=>clock
+let H,calls=[],lus=[],down=false,clock=Date.parse('2026-12-28T12:00:00Z');Date.now=()=>clock
 globalThis.Deno={env:{get:k=>({SUPABASE_URL:'http://db',SUPABASE_SERVICE_ROLE_KEY:'cs'})[k]},serve:f=>{H=f}};console.error=()=>{}
 const at=(m,ms=0)=>new Date(Date.parse('2026-12-28T12:00:00Z')-m*60000+ms).toISOString(),COOP=-1003842240104,ADULTE=-1003962771717
 const T=(chat_id,message_id,m,nom,html=true)=>({chat_id,message_id,created_at:at(m),fr:nom+' FR',en:nom+' EN',html})
 const base={
  daily_news_log:[['wr_eco',10],['people',20],['racing_f1_news',30],['racing_gp_news',40],['evening',50],['hot_wings',60],['hot',70],['post_hot',80],['refused',90],['slot_inconnu',95],['fr_eu',200],['post',100],['x_post',110],['post',3000]].map(([slot,m])=>({slot,image_url:slot==='wr_eco'?'https://presse/x.jpg':null,created_at:at(m,300)})),
- news_i18n:[T(COOP,1,10,'monde'),T(COOP,2,20,'people'),T(COOP,3,30,'f1'),T(COOP,4,40,'gp'),T(COOP,5,50,'crypto'),T(COOP,6,60,'photo'),T(ADULTE,7,70,'adulte',false),T(COOP,8,80,'chaud'),T(ADULTE,9,10,'adulte2'),T(COOP,10,210,'trop ancien pour fr_eu'),T(COOP,11,100,'video'),{...T(COOP,12,100,'video'),created_at:at(100,-900)},T(COOP,13,110,'post X')]}
-globalThis.fetch=async u=>{u=decodeURIComponent(String(u));calls.push(u);if(down)return new Response('',{status:500})
+ news_i18n:[T(COOP,1,10,'monde'),T(COOP,2,20,'people'),T(COOP,3,30,'f1'),T(COOP,4,40,'gp'),T(COOP,5,50,'crypto'),T(COOP,6,60,'ailes'),T(ADULTE,7,70,'adulte',false),T(COOP,8,80,'chaud'),T(ADULTE,9,10,'adulte2'),T(COOP,10,210,'trop ancien pour fr_eu'),T(COOP,11,100,'video'),{...T(COOP,12,100,'video'),created_at:at(100,-900)},T(COOP,13,110,'post X'),T(COOP,14,20,'retire')]}
+// Telegram : 11 est une video, 13 un texte seul, 14 a ete supprime, 1 ne repond pas.
+const page=x=>'<div class="tgme_widget_message_bubble">'+x+'</div>',tg={11:page('<i class="tgme_widget_message_video_player">'),13:page(''),14:page('<div class="tgme_widget_message_error">Post not found</div>'),6:page('<a class="tgme_widget_message_photo_wrap">')}
+globalThis.fetch=async u=>{u=decodeURIComponent(String(u));if(u.startsWith('https://t.me/')){lus.push(u);const id=u.match(/LeCoqFrancis\/(\d+)\?embed=1$/)[1];return new Response(tg[id]||'',{status:tg[id]?200:500})}
+ calls.push(u);if(down)return new Response('',{status:500})
  const q=new URL(u).searchParams;let rows=base[u.match(/rest\/v1\/(\w+)/)[1]]
  if(q.get('slot'))rows=rows.filter(r=>q.get('slot').slice(4,-1).split(',').includes(r.slot))
  if(q.get('chat_id'))rows=rows.filter(r=>'eq.'+r.chat_id===q.get('chat_id'))
@@ -16,15 +19,18 @@ globalThis.fetch=async u=>{u=decodeURIComponent(String(u));calls.push(u);if(down
 await import('./.build/site-feed.mjs')
 const go=async(q='',method='GET')=>{const r=await H(new Request('http://x/'+q,{method}));return{s:r.status,cors:r.headers.get('access-control-allow-origin'),...(await r.json())}}
 let r=await go();ok('six rubriques, du plus recent au plus ancien, un post en double une seule fois',r.s===200&&r.cors==='*'&&r.items.map(i=>i.id+i.rubrique).join()==='1world,2french,3f1,4motogp,5crypto,11francis,13francis',r)
-ok('photo ou video annoncee seulement quand il peut y en avoir',r.items.filter(i=>i.media).map(i=>i.id).join()==='1,11,13'&&r.items[5].lien==='https://t.me/LeCoqFrancis/11'&&!JSON.stringify(r).includes('presse'),r.items)
+ok('photo ou video selon Telegram, sinon selon le journal',r.items.filter(i=>i.media).map(i=>i.id+i.media).join()==='1photo,11video'&&r.items[5].lien==='https://t.me/LeCoqFrancis/11'&&!JSON.stringify(r).includes('presse'),r.items)
+ok('message supprime sur Telegram : absent',!JSON.stringify(r).includes('retire'),r)
 ok('48 h : la base n\'est lue que sur cette duree',calls.every(c=>c.includes('created_at=gte.'+at(48*60))),calls)
 ok('texte et lien du bon message',r.items[0].fr==='monde FR'&&r.items[0].en==='monde EN'&&r.items[0].lien==='https://t.me/LeCoqFrancis/1489/1'&&r.items[2].lien==='https://t.me/LeCoqFrancis/1631/3',r.items)
-ok('rien d\'adulte',!/adulte|photo|chaud/.test(JSON.stringify(r)),r)
+ok('rien d\'adulte',!/adulte|ailes|chaud/.test(JSON.stringify(r)),r)
 ok('la base n\'est interrogee que sur The Chicken Coop',calls.filter(c=>c.includes('news_i18n')).every(c=>c.includes('chat_id=eq.'+COOP)),calls)
 ok('journal sans message proche : ignore',!r.items.some(i=>i.id===10),r)
-r=await go('?hot=1');ok('Hot Wings : a part, texte seul, jamais les posts adultes',r.items.map(i=>i.id+i.rubrique+i.media).join()==='6hotfalse'&&r.items[0].lien==='https://t.me/LeCoqFrancis/1488/6',r)
+r=await go('?hot=1');ok('Hot Wings : a part, texte seul, jamais les posts adultes',r.items.map(i=>i.id+i.rubrique+i.media).join()==='6hot'&&r.items[0].lien==='https://t.me/LeCoqFrancis/1488/6',r)
 calls=[];r=await go('?after='+at(25));ok('after : seulement les nouvelles, sans relire la base',r.items.map(i=>i.id).join()==='1,2'&&!calls.length,[r,calls])
 r=await go('?after=nimporte');ok('after illisible : tout le fil',r.items.length===7,r)
 r=await go('','POST');ok('POST refuse',r.s===405,r)
+lus=[];clock+=120000;r=await go();ok('Telegram relu seulement pour les messages restes sans reponse',!lus.some(u=>/\/(11|13|14)\?/.test(u))&&lus.length>0,lus)
+tg[11]=tg[14];clock+=600000;r=await go();ok('supprime apres coup : disparait du fil, le double prend sa place',r.items.map(i=>i.id).includes(12)&&!r.items.some(i=>i.id===11),r)
 clock+=120000;down=true;r=await go();ok('base en panne : dernier fil connu',r.items?.length===7,r)
 process.stdout.write((ko?'ECHECS '+ko:'TOUT OK')+'\n');process.exit(ko?1:0)
