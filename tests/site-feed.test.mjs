@@ -25,7 +25,7 @@ ok('texte et lien du bon message',r.items[0].fr==='monde FR'&&r.items[0].en==='m
 ok('rien d\'adulte',!/adulte|ailes|chaud|sans html/.test(JSON.stringify(r)),r)
 ok('Telegram jamais interroge pour le groupe prive',!lus.some(u=>/\/(7|17|18)\?/.test(u)),lus)
 ok('journal sans message proche : ignore',!r.items.some(i=>i.id===10),r)
-r=await go('?hot=1');ok('Hot Wings et Golden Rooster : a part, photo protegee signalee, ni posts adultes ni titres crus',r.items.map(i=>i.id+i.rubrique+i.media).join()==='6hotprotege,7golden'&&r.items[0].lien==='https://t.me/LeCoqFrancis/1488/6'&&r.items[1].lien==='https://t.me/c/3962771717/7'&&r.items[1].fr==='adulte &lt;3 FR',r)
+r=await go('?hot=1');ok('Golden Rooster a part : ni Hot Wings, ni posts adultes, ni titres crus',r.items.map(i=>i.id+i.rubrique+i.media).join()==='7golden'&&r.items[0].lien==='https://t.me/c/3962771717/7'&&r.items[0].fr==='adulte &lt;3 FR',r)
 calls=[];r=await go('?after='+at(25));ok('after : seulement les nouvelles, sans relire la base',r.items.map(i=>i.id).join()==='1,2'&&!calls.length,[r,calls])
 r=await go('?after=nimporte');ok('after illisible : tout le fil',r.items.length===7,r)
 r=await go('','POST');ok('POST refuse',r.s===405,r)
