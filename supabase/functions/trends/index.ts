@@ -1,5 +1,5 @@
 // ================================================================
-//  trends — /trend, /fun et /people du owner, reponse en message prive.
+//  trends — /postauto du owner : tendances X, post fun et People, reponse en message prive.
 //  POST (x-cron-secret) { kind: 'rank' | 'post' | 'fun' | 'people' } ; dryRun: true -> texte seul (google: false = sans recherche).
 //    rank : classement des tendances X en France, a l'instant.
 //    post : le post X a ne pas louper des 12 dernieres heures.

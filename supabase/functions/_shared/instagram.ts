@@ -1,7 +1,7 @@
 // ================================================================
 //  _shared/instagram.ts — publication directe sur Instagram (sans Buffer) :
 //  photo, ou video en Reel. Le compte est celui associe a la page Facebook :
-//  meme jeton de page, qui n'expire pas (relie par /facebook).
+//  meme jeton de page, qui n'expire pas (relie par /reseaux).
 // ================================================================
 import { stripTags } from './ai.ts'
 import { API, type Page } from './facebook.ts'
@@ -28,7 +28,7 @@ export async function linkInstagram(page: Page): Promise<{ username: string; err
 // sure : rien n'a pu partir, un autre chemin peut prendre le relais sans doublon.
 export async function publishDirect(a: Account, html: string, fileId: string): Promise<{ link: string; error: string; sure: boolean }> {
   const clip = isClip(fileId), auth = { access_token: a.token }
-  const no = (r: { error: string; expired?: boolean }, sure: boolean) => ({ link: '', error: r.expired ? accessError(r.error, '/facebook', 'instagram.com') : r.error, sure })
+  const no = (r: { error: string; expired?: boolean }, sure: boolean) => ({ link: '', error: r.expired ? accessError(r.error, 'instagram.com') : r.error, sure })
   const c = await meta(API + a.id + '/media', { caption: stripTags(html).trim().slice(0, 2200), ...(clip ? { media_type: 'REELS', share_to_feed: 'true', video_url: await photoLink(fileId) } : { image_url: await photoLink(fileId, true) }), ...auth }, 'POST', 60000)
   if (!c.data?.id) return no(c, true)
   let ready = false
@@ -51,7 +51,7 @@ export async function instagramReport(): Promise<string[]> {
   const a = await instagram()
   if (!a) return []
   const r = await meta(API + a.id + '/media', { fields: 'timestamp,like_count,comments_count', limit: '50', access_token: a.token })
-  if (!r.data) return ['⚠️ Instagram : ' + (r.expired ? 'jeton expire, refais /facebook' : r.error)]
+  if (!r.data) return ['⚠️ Instagram : ' + (r.expired ? 'jeton expiré, donne-m\'en un nouveau avec /reseaux, Facebook' : r.error)]
   const day = (r.data.data || []).filter((m: any) => Date.now() - Date.parse(m.timestamp) < 86400000)
   const sum = (k: string) => day.reduce((n: number, m: any) => n + (Number(m[k]) || 0), 0)
   return ['✅ Instagram : ' + day.length + ' publies sur 24h (❤️ ' + sum('like_count') + ' - 💬 ' + sum('comments_count') + ')']

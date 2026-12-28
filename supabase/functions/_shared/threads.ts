@@ -39,7 +39,7 @@ export async function connect(token: string, secret = ''): Promise<{ username: s
   if (!me.data?.id) return no(me.error)
   const info = await call('v1.0/debug_token', { input_token: token, access_token: token })
   const ends = Number(info.data?.data?.expires_at) || 0
-  if (ends && ends * 1000 - Date.now() < 2 * 86400000) return no('ce jeton expire dans moins de 2 jours. Renvoie <code>/threads JETON CLE_SECRETE</code>, avec la clé secrète de l\'application Threads : je l\'échangerai contre un jeton de 60 jours')
+  if (ends && ends * 1000 - Date.now() < 2 * 86400000) return no('ce jeton expire dans moins de 2 jours. Renvoie-le suivi de la clé secrète de l\'application Threads, dans le même message : je l\'échangerai contre un jeton de 60 jours')
   const scopes = info.data?.data?.scopes
   if (Array.isArray(scopes) && !scopes.includes('threads_content_publish')) return no('il manque l\'autorisation threads_content_publish')
   const ok = await save({ token, id: String(me.data.id), username: String(me.data.username || ''), renewed_at: new Date().toISOString() })
@@ -83,7 +83,7 @@ async function container(a: Account, text: string, media: string, video = false)
 }
 export async function publish(html: string, fileId = ''): Promise<{ link: string; error: string; connected: boolean }> {
   const saved = await account()
-  if (!saved) return { link: '', error: 'compte non relié, envoie /threads', connected: false }
+  if (!saved) return { link: '', error: 'compte non relié, tape /reseaux', connected: false }
   const a = await renew(saved)
   const clip = isClip(fileId)
   let c = await container(a, threadsText(html, !!fileId), fileId ? await photoLink(fileId) : '', clip)
@@ -93,7 +93,7 @@ export async function publish(html: string, fileId = ''): Promise<{ link: string
   }
   // Acces refuse : une seule alerte pour les actus automatiques, jusqu'au retour a la normale.
   if (!c.id && c.expired && !a.blocked) await save({ ...a, blocked: true })
-  if (!c.id) return { link: '', error: c.expired ? accessError(c.error, '/threads avec un nouveau jeton', 'threads.com') : c.error, connected: !(c.expired && a.blocked) }
+  if (!c.id) return { link: '', error: c.expired ? accessError(c.error, 'threads.com') : c.error, connected: !(c.expired && a.blocked) }
   if (a.blocked) await save({ ...a, blocked: false })
   // Une seule tentative : la relancer pourrait publier deux fois.
   const p = await call('v1.0/' + a.id + '/threads_publish', { creation_id: c.id, access_token: a.token }, 'POST')

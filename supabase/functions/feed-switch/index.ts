@@ -1,7 +1,7 @@
 // ================================================================
 //  feed-switch — demande du NAS avant chaque image du Golden Rooster : que faut-il ne pas publier ?
 //  POST signe par le NAS (nas.ts), corps { feeds: [{ thread, name }] } : sujets Telegram alimentes
-//  et ce qu'ils recoivent, pour que /stophot les liste par leur nom. Reponse : { stopped: ["nas:12", ...] }.
+//  et ce qu'ils recoivent, pour que /stop les liste par leur nom. Reponse : { stopped: ["nas:12", ...] }.
 //  « nas » : toutes les images. Sans reponse, le NAS publie comme d'habitude.
 // ================================================================
 import { NAS, switches } from '../_shared/feeds.ts'

@@ -1,4 +1,4 @@
-// /stopbot, /stop, /stophot, /focus : panneaux du owner, dans son chat prive.
+// /stop (publications, reponses de Francis, mode secretaire) et /focus : panneaux du owner, dans son chat prive.
 import { cb, db, msg, O, ok, pend, send, tg, fin } from './outils/complet.mjs'
 
 const COOP = -1003842240104, TABLES = ['admin_pending', 'bot_pause', 'user_pause', 'feed_switch', 'news_focus']
@@ -8,9 +8,30 @@ const panel = () => tg.filter((t) => /^(sendMessage|editMessageText)$/.test(t[0]
 const keys = () => (panel().reply_markup?.inline_keyboard || []).flat(), has = (data) => keys().some((b) => b.callback_data === data), text = () => panel().text || ''
 const long = () => keys().every((b) => Buffer.byteLength(b.callback_data) <= 64)
 
-// -- /stopbot
-reset(); await msg({ text: '/stopbot' })
-ok('/stopbot : les quatre choix et la liste', ['pb:coop:1', 'pb:ask:coop', 'pb:dm:1', 'pb:ask:dm', 'pb:list'].every(has) && /Où veux-tu l'arrêter/.test(text()), keys(), text())
+// -- /stop : le choix, l'etat de chacun
+reset(); await msg({ text: '/stop' })
+ok('/stop : quatre reglages, rien n\'est arrete', keys().map((b) => b.callback_data).join() === 'st:coop,st:hot,st:bot,st:sec' && (text().match(/tout est en marche/g) || []).length === 2 && /il répond partout/.test(text()) && panel().chat_id == O, keys(), text())
+db.bot_pause = [{ chat_id: COOP, paused: true }]; db.feed_switch = [{ key: 'world', stopped: true }, { key: 'hotnews', stopped: true }, { key: 'nas', stopped: true }]; await cb('st:menu')
+ok('/stop : l\'etat suit', /Chicken Coop : 🟠 1 rubrique en pause/.test(text()) && /Golden Rooster : 🔴 tout est arrêté/.test(text()) && /Francis : 🟠 1 pause/.test(text()), text())
+for (const d of ['st:coop', 'st:hot', 'st:bot', 'st:sec']) { await cb(d); ok(d + ' : sur place, avec un retour', tg.some((t) => t[0] === 'editMessageText') && keys().at(-1).callback_data === 'st:menu' && long(), keys()) }
+
+// -- Mode secretaire
+const hook = {}, f1 = globalThis.fetch
+globalThis.fetch = async (u, o = {}) => { u = String(u)
+  if (u.endsWith('/getWebhookInfo')) return Response.json({ ok: true, result: { url: 'https://bot', max_connections: 9, allowed_updates: hook.types } })
+  if (u.endsWith('/setWebhook')) { hook.set = JSON.parse(o.body); hook.types = hook.set.allowed_updates; return Response.json(hook.refus ? { ok: false, description: 'Bad Request' } : { ok: true }) }
+  return f1(u, o) }
+hook.types = ['message', 'callback_query', 'chat_join_request']; db.business_connections = []
+await cb('st:sec'); ok('mode secretaire : pas relie', /🔴 pas relié/.test(text()) && has('st:sec:on') && !hook.set, text())
+await cb('st:sec:on', 42); ok('active par un autre : rien', !hook.set, hook)
+await cb('st:sec:on'); ok('active : le bot garde son code secret et ses reglages', /^[\w-]{16,}$/.test(hook.set?.secret_token || '') && hook.set.url === 'https://bot' && hook.set.max_connections === 9 && ['message', 'callback_query', 'chat_join_request', 'business_message', 'business_connection'].every((t) => hook.set.allowed_updates.includes(t)) && /C'est activé/.test(text()) && /Chatbots/.test(text()), hook.set, text())
+db.business_connections = [{ is_enabled: true, can_reply: true }]; await cb('st:sec'); ok('relie : actif', /🟢 actif/.test(text()), text())
+db.bot_pause = [{ chat_id: 0, paused: true }]; await cb('st:sec'); ok('conversations privees coupees : en pause', /⏸️ en pause/.test(text()), text())
+hook.refus = true; await cb('st:sec:on'); ok('refus de Telegram : dit pourquoi', /Telegram refuse : Bad Request/.test(text()), text())
+
+// -- Reponses de Francis
+reset(); await cb('st:bot')
+ok('reponses de Francis : les quatre choix et la liste', ['pb:coop:1', 'pb:ask:coop', 'pb:dm:1', 'pb:ask:dm', 'pb:list'].every(has) && /Où veux-tu l'arrêter/.test(text()), keys(), text())
 ok('rien n\'est arrete tant que le owner n\'a pas choisi', !db.bot_pause.length && !db.user_pause.length, db.bot_pause)
 await cb('pb:coop:1'); ok('tout le Chicken Coop : arrete, sur place', db.bot_pause.length === 1 && db.bot_pause[0].chat_id === COOP && db.bot_pause[0].paused === true && tg.some((t) => t[0] === 'editMessageText') && has('pb:coop:0') && /Chicken Coop : ⏸️/.test(text()), db.bot_pause, text())
 await cb('pb:dm:1'); ok('toutes les conversations privees : arretees', db.bot_pause.some((r) => r.chat_id === 0 && r.paused) && /secrétaire se tait aussi/.test(text()) && has('pb:dm:0'), db.bot_pause, text())
@@ -22,32 +43,30 @@ await cb('pb:list'); ok('liste : les quatre arrets, un bouton pour chacun', ['pb
 await cb('pb:go:coop:jean_test'); ok('relancer une personne : elle seule', !db.user_pause.some((u) => u.username === 'jean_test') && db.user_pause.length === 1 && db.bot_pause.every((r) => r.paused) && !has('pb:go:coop:jean_test') && has('pb:go:dm:marie_t'), db.user_pause, keys())
 await cb('pb:go:coop'); await cb('pb:go:dm'); await cb('pb:go:dm:marie_t'); ok('tout relance : liste vide', db.bot_pause.every((r) => !r.paused) && !db.user_pause.length && /Nulle part/.test(text()), db.bot_pause, text())
 await cb('pb:ask:dm'); await cb('pb:menu'); ok('annuler : plus aucun pseudo attendu', !pend(), pend())
-for (const c of ['/stopbotuser', '/stopbotchickencoopuser', '/stopbotchickencoop']) { await msg({ text: c }); ok(c + ' : meme panneau', has('pb:coop:1') && !db.bot_pause.some((r) => r.paused), text()) }
-for (const c of ['/playbot', '/playbotuser', '/playbotchickencoop', '/playbotchickencoopuser']) { await msg({ text: c }); ok(c + ' : la liste', has('pb:menu') && /Où Francis est arrêté/.test(text()), text()) }
 db.user_pause = [{ scope: 'dm', username: 'vieux', paused: true }]; await cb('unpause:dm:vieux'); ok('bouton d\'une ancienne liste : marche encore', !db.user_pause.length, db.user_pause)
-reset(); await msg({ text: '/stopbot' }, 42); await cb('pb:coop:1', 42); ok('un autre que le owner : rien', !db.bot_pause.length && !/réponses de Francis/.test(text()), db.bot_pause, text())
-await send({ message: { message_id: 1, date: 1, chat: { id: COOP, type: 'supergroup' }, from: { id: O, first_name: 'F' }, text: '/stopbot@FrancisLeCoqBot' } }); ok('tape dans le groupe : le panneau arrive en prive', panel().chat_id === O && has('pb:list'), panel())
+reset(); await msg({ text: '/stop' }, 42); await cb('st:bot', 42); await cb('pb:coop:1', 42); ok('un autre que le owner : rien', !db.bot_pause.length && !/réponses de Francis/i.test(text()), db.bot_pause, text())
+await send({ message: { message_id: 1, date: 1, chat: { id: COOP, type: 'supergroup' }, from: { id: O, first_name: 'F' }, text: '/stop@FrancisLeCoqBot' } }); ok('tape dans le groupe : le panneau arrive en prive, la commande disparait', panel().chat_id == O && has('st:bot') && tg.some((t) => t[0] === 'deleteMessage' && t[1].chat_id === COOP), panel())
 
-// -- /stop et /stophot
-reset(); await msg({ text: '/stop' })
-ok('/stop : les sept rubriques', ['general', 'fr', 'hotwings', 'world', 'crypto', 'f1', 'motogp'].every((k) => has('sw:coop:' + k + '=1')) && has('sw:coop:*=1') && !has('sw:coop:*=0'), keys())
+// -- Publications automatiques
+reset(); await cb('st:coop')
+ok('Chicken Coop : les sept rubriques', ['general', 'fr', 'hotwings', 'world', 'crypto', 'f1', 'motogp'].every((k) => has('sw:coop:' + k + '=1')) && has('sw:coop:*=1') && !has('sw:coop:*=0'), keys())
 await cb('sw:coop:world=1'); ok('World Roost arrete', db.feed_switch.length === 1 && db.feed_switch[0].key === 'world' && db.feed_switch[0].stopped === true && has('sw:coop:world=0') && has('sw:coop:*=0') && /World Roost<\/b> : plus rien ne part/.test(text()), db.feed_switch, text())
 await cb('sw:coop:world=1'); ok('double appui : toujours arrete', db.feed_switch[0].stopped === true && db.feed_switch.length === 1, db.feed_switch)
 await cb('sw:coop:world=0'); ok('relance', db.feed_switch[0].stopped === false && has('sw:coop:world=1'), db.feed_switch)
 await cb('sw:coop:*=1'); ok('tout arreter', db.feed_switch.filter((s) => s.stopped).length === 7 && !has('sw:coop:*=1'), db.feed_switch)
 await cb('sw:coop:*=0'); ok('tout relancer', !db.feed_switch.some((s) => s.stopped), db.feed_switch)
 db.feed_switch = [{ key: 'nas:12', label: 'SujetB', stopped: false }, { key: 'nas:7', label: 'SujetA', stopped: true }]
-await msg({ text: '/stophot' }); ok('/stophot : Hot News, images, et chaque sujet du NAS par son nom', ['hotnews=1', 'nas=1', 'nas:12=1', 'nas:7=0'].every((k) => has('sw:hot:' + k)) && !has('sw:hot:world=1') && /Golden Rooster/.test(text()), keys())
+await cb('st:hot'); ok('Golden Rooster : Hot News, images, et chaque sujet du NAS par son nom', ['hotnews=1', 'nas=1', 'nas:12=1', 'nas:7=0'].every((k) => has('sw:hot:' + k)) && !has('sw:hot:world=1') && /Golden Rooster/.test(text()), keys())
 await cb('sw:hot:nas:12=1'); ok('un sujet du NAS arrete, son nom reste', db.feed_switch.find((s) => s.key === 'nas:12').stopped && db.feed_switch.find((s) => s.key === 'nas:12').label === 'SujetB', db.feed_switch)
 await cb('sw:hot:nas=1'); ok('toutes les images arretees : le detail se cache', has('sw:hot:nas=0') && !has('sw:hot:nas:12=0'), keys())
 await cb('sw:hot:*=0'); ok('tout relancer : le detail cache aussi', !db.feed_switch.some((s) => s.stopped), db.feed_switch)
 await cb('sw:hot:*=1'); ok('tout arreter : les deux grandes rubriques', db.feed_switch.filter((s) => s.stopped).map((s) => s.key).sort().join() === 'hotnews,nas', db.feed_switch)
-ok('/stophot : aucune case de plateforme, rouge si arrete', !keys().some((b) => /cases/.test(b.callback_data)) && keys().some((b) => b.text === '🔴 🌶️ Hot News') && !/partiel/.test(text()), keys(), text())
+ok('Golden Rooster : aucune case de plateforme, rouge si arrete', !keys().some((b) => /cases/.test(b.callback_data)) && keys().some((b) => b.text === '🔴 🌶️ Hot News') && !/partiel/.test(text()), keys(), text())
 
 // -- /stop, plateforme par plateforme. Cases : Telegram 1, X 2, Threads 4, Facebook 8, Instagram 16.
 const row = (key) => db.feed_switch.find((s) => s.key === key), lamp = (name) => keys().find((b) => b.text.includes(name))?.text.split(' ')[0]
 const copies = (...tags) => { db.social_queue = tags.map((copy, id) => ({ id, fn: 'threads', body: { text: 'T', copy } })) }, waiting = () => db.social_queue.map((q) => q.body.copy).join()
-reset(); copies(); await msg({ text: '/stop' })
+reset(); copies(); await cb('st:coop')
 ok('cases : toutes cochees au depart, sous « Tout arrêter »', ['Toutes les plateformes', 'Telegram', 'X', 'Threads', 'Facebook', 'Instagram'].every((n) => keys().some((b) => b.text === '✅ ' + n)) && keys().findIndex((b) => /Tout arrêter/.test(b.text)) < keys().findIndex((b) => /Toutes les/.test(b.text)) && has('sw:coop:cases=0') && has('sw:coop:cases=29'), keys())
 await cb('sw:coop:cases=29'); ok('X decoche : lui seul, rien n\'est encore arrete', keys().some((b) => b.text === '⬜ X') && keys().some((b) => b.text === '⬜ Toutes les plateformes') && keys().filter((b) => /^✅/.test(b.text)).length === 4 && has('sw:coop:cases=31') && has('sw:coop:world=1:29') && !db.feed_switch.length, keys())
 await cb('sw:coop:cases=0'); ok('tout decoche : demande d\'en cocher une', /Coche au moins une plateforme/.test(text()) && !keys().some((b) => /Tout arrêter|Tout relancer/.test(b.text)) && has('sw:coop:cases=2'), text(), keys())
@@ -91,8 +110,4 @@ ok('rubrique arretee : le dit', /rubrique est arrêtée/.test(text()), text())
 await msg({ text: '/focus Grille de départ' }); const id4 = db.news_focus.at(-1).id; await cb('fo:no:' + id4); ok('annuler : ligne en attente effacee', !db.news_focus.some((f) => f.id === id4), db.news_focus)
 await msg({ text: '/focus Test' }, 42); ok('un autre que le owner : rien', !db.news_focus.some((f) => f.subject === 'Test'), db.news_focus)
 
-// -- Annuaire
-reset(); await msg({ text: '/commandes' }); const all = tg.filter((t) => t[0] === 'sendMessage').map((t) => t[1].text)
-ok('/commandes : les quatre commandes, plus les anciennes, sous la limite de Telegram', all.every((t) => t.length <= 4096) && ['/stopbot —', '/stop —', '/stophot —', '/focus —'].every((c) => all.join('').includes(c)) && !/playbot|stopbotuser|stopbotchicken/.test(all.join('')), all.map((t) => t.length))
-await msg({ text: '/horaires' }); ok('/horaires : sous la limite', text().length <= 4096 && /\/focus/.test(text()), text().length)
 fin()

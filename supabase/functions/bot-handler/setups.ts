@@ -269,7 +269,7 @@ export async function setupButton(token: string, data: string, message: any): Pr
   const show = (text: string, rows: Rows = []) => tg(token, 'editMessageText', { chat_id: OWNER_ID, message_id: message.message_id, text, parse_mode: 'HTML', reply_markup: { inline_keyboard: rows } })
   if (action === 'menu') { const m = menu(); await show(m.text, m.rows); return }
   if (key && !s) return
-  const title = '📌 <b>' + (s ? s.emoji + ' ' + s.name : 'Tous les messages épinglés') + '</b>'
+  const title = s ? s.emoji + ' <b>' + s.name + '</b>' : '📌 <b>Tous les messages épinglés</b>'
   if (s && action === 'pick') {
     await show(title + '\n\n🔄 <b>Mettre à jour</b> : corrige le message déjà épinglé, sans rien reposter.\n📌 <b>Republier</b> : envoie un nouveau message dans le groupe, l\'épingle et retire l\'ancien.',
       [[button('🔄 Mettre à jour', 'up:' + key), button('📌 Republier', 'new:' + key)], back])

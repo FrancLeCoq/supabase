@@ -382,7 +382,7 @@ Deno.serve(async (req: Request) => {
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
-  if (await off('hotnews')) return new Response('stopped')   // /stophot
+  if (await off('hotnews')) return new Response('stopped')   // /stop
   const bg = (async () => {
     try {
       const result = await generateHot(src)

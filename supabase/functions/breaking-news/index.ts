@@ -1,6 +1,6 @@
 // ================================================================
 //  breaking-news — /postauto : actu a la demande (F1, MotoGP, World Roost, French Coop,
-//  Crypto) ou post pour X, et actu people (/people), en deux modes :
+//  Crypto) ou post pour X, et actu people, en deux modes :
 //    subject    : le sujet donne par le owner ;
 //    auto: true : la plus grosse actu des 12 dernieres heures (3 jours pour F1 et MotoGP), ou pour X la plus
 //                 grosse tendance en France, du jour et jamais deja publiee (_shared/news.ts).
@@ -8,7 +8,7 @@
 //  Recherche (Gemma, repli Gemini 2.5 Flash-Lite) -> redaction EN + FR ->
 //  photo de l'article -> apercu envoye au owner, qui choisit l'image puis ou publier (bot-handler/draft.ts).
 //  Rien trouve en ligne -> le sujet est presente comme une rumeur.
-//  /people : { category: 'people', subject, urls } ; urls = articles deja choisis, sinon une recherche.
+//  People : { category: 'people', subject, urls } ; urls = articles deja choisis, sinon une recherche.
 //  { image: <brouillon> } : cherche une image pour une actu deja redigee, et la propose au owner.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
@@ -152,7 +152,7 @@ async function fromNews({ category }: Ask, carry: Carry, dry: boolean): Promise<
   const draft = await xDraft(s.item.head, s.facts + NL + stripTags(s.en), s.en, s.sources, [trend ? '📈 Tendance en France : ' + trend : '', note].filter(Boolean).join(NL))
   return { draft, error: 'Impossible de rédiger ce post cette fois. Réessaie.', trace: s.trace, job: s.job }
 }
-// -- Actu people (/people) --------------------------------------
+// -- Actu people --------------------------------------
 const PEOPLE_MAX = 480
 const peoplePrompt = (subject: string) => [
   'You are a celebrity news researcher for a French audience. It is ' + paris() + '. Use Google Search, in French first.',

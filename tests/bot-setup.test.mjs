@@ -10,5 +10,4 @@ for(const c of ['/setupwallet','/setupgames','/setupchickencoop','/setuphotwings
 let r=await H(new Request('http://x',{method:'POST',headers:{'x-cron-secret':'cs'},body:JSON.stringify({setups:'refresh'})}));let j=await r.json();ok('maj par le cron',Array.isArray(j)&&j.length===7,j);
 r=await H(new Request('http://x',{method:'POST',headers:{'x-cron-secret':'faux'},body:JSON.stringify({setups:'refresh'})}));ok('mauvais code : refus',r.status===403,r.status);
 await send(msg('/start',42));ok('/start sans mention du groupe',!JSON.stringify(tg).includes('Write in')&&JSON.stringify(tg).includes('Unlock every level'),tg);
-await send(msg('/commandes'));ok('/commandes',/\/setup — /.test(last('sendMessage').text)&&!/\/setup\w/.test(last('sendMessage').text)&&last('sendMessage').text.length<4096,last('sendMessage')?.text.length);await send(msg('/horaires'));ok('/horaires',/60 jours/.test(last('sendMessage').text),0);
 fin()

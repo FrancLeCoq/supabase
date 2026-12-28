@@ -50,12 +50,12 @@ export async function connectBuffer(token: string): Promise<{ name: string; ig: 
 // Abonnement X tel que Buffer le connait : "None" s'il n'y en a pas (il refuse alors les longs posts).
 const PLAN = 'metadata { ... on TwitterMetadata { subscriptionType } }'
 const subscribed = (channel: any) => !/^(none|free)?$/i.test(String(channel?.metadata?.subscriptionType ?? ''))
-// X payant ou gratuit : relu chaque soir (bufferReport), par /xp et a la liaison du compte.
-export async function syncX(): Promise<{ paid: boolean; error: string; none?: boolean }> {
+// X payant ou gratuit : relu chaque soir (bufferReport), dans /reseaux et a la liaison du compte.
+export async function syncX(): Promise<{ paid: boolean; error: string; none?: boolean; name?: string }> {
   const acc = await xAccount()
   if (!acc) return { paid: false, error: '', none: true }
   const r = await gql(acc.token, 'query($i: ChannelInput!) { channel(input: $i) { ' + PLAN + ' } }', { i: { id: acc.id } })
-  return r.data?.channel ? await keepPlan(acc, r.data.channel) : { paid: !!acc.paid, error: r.error || 'Buffer ne répond pas' }
+  return { name: acc.name, ...(r.data?.channel ? await keepPlan(acc, r.data.channel) : { paid: !!acc.paid, error: r.error || 'Buffer ne répond pas' }) }
 }
 async function keepPlan(acc: XAccount, channel: any): Promise<{ paid: boolean; error: string; changed?: boolean }> {
   const paid = subscribed(channel)
@@ -226,7 +226,7 @@ export async function bufferReport(): Promise<string[]> {
   if (!r.data) return ['⚠️ Buffer : ' + r.error]
   const posts = r.data.posts.edges.map((e: any) => e.node)
   const x = r.data.channels.find((c: any) => c.id === acc.id), plan = x ? await keepPlan(acc, x) : null
-  return [...(plan?.changed ? [plan.paid ? '💎 X payant détecté : les textes partent en entier' : '⚠️ X : plus d\'abonnement vu par Buffer, retour à 280 caractères (/xp pour revérifier)'] : []), ...[['X', acc.id], ...(acc.ig && !direct ? [['Instagram', acc.ig.id]] : []), ...(acc.tt ? [['TikTok', acc.tt.id]] : []), ...(acc.yt ? [['YouTube', acc.yt.id]] : [])].flatMap(([name, id]) => {
+  return [...(plan?.changed ? [plan.paid ? '💎 X payant détecté : les textes partent en entier' : '⚠️ X : plus d\'abonnement vu par Buffer, retour à 280 caractères (/reseaux pour revérifier)'] : []), ...[['X', acc.id], ...(acc.ig && !direct ? [['Instagram', acc.ig.id]] : []), ...(acc.tt ? [['TikTok', acc.tt.id]] : []), ...(acc.yt ? [['YouTube', acc.yt.id]] : [])].flatMap(([name, id]) => {
     const mine = posts.filter((p: any) => p.channelId === id), bad = mine.filter((p: any) => p.status === 'error')
     const off = r.data.channels.find((c: any) => c.id === id)?.isDisconnected !== false
     return [(bad.length || off ? '⚠️ ' : '✅ ') + name + ' : ' + mine.filter((p: any) => p.status === 'sent').length + ' publies sur 24h' + (off ? ' - compte deconnecte dans Buffer' : ''),

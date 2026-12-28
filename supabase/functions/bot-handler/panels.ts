@@ -1,29 +1,33 @@
 // ================================================================
 //  panels.ts — panneaux de reglage du owner, toujours dans son chat prive :
-//    /stopbot         : ou Francis se tait. Chicken Coop, prive, ou une personne precise (bot_pause, user_pause)
-//    /stop, /stophot  : publications automatiques, par rubrique et, pour /stop, par plateforme (feed_switch)
+//    /stop            : quatre reglages au choix (st:*)
+//      publications automatiques du Chicken Coop ou du Golden Rooster, par rubrique et par plateforme (feed_switch)
+//      reponses de Francis : Chicken Coop, prive, ou une personne precise (bot_pause, user_pause)
+//      mode secretaire de Telegram Business (business_connections, webhook.ts)
 //    /focus           : sujet d'actualite mis en avant dans une rubrique, pour une duree (news_focus)
 //  Chaque panneau se met a jour sur place et dit l'etat actuel ; « Liste » relance ou supprime d'un appui.
-//    pb:* | sw:* | fo:* : boutons. admin_pending : "stopuser:<ou>" (pseudo attendu), "focus:<id>" (sujet attendu).
+//    st:* | pb:* | sw:* | fo:* : boutons. admin_pending : "stopuser:<ou>" (pseudo attendu), "focus:<id>" (sujet attendu).
 // ================================================================
 import { esc } from '../_shared/ai.ts'
 import { COOP_FEEDS, copyTag, cutOn, dropCopies, type Feed, FOCUS_AREAS, focusList, FOREVER, HOT_FEEDS, NAS, nasFeed, PLATFORMS, setSwitches, SLOTS, stopped, switches } from '../_shared/feeds.ts'
 import { COOP_CHAT_ID, db, OWNER_ID, tg } from '../_shared/publish.ts'
 import { pend } from './heavy.ts'
+import { hearBusiness, hearsBusiness } from './webhook.ts'
 import { showDate } from './when.ts'
 
-type Btn = { text: string; callback_data: string }
-interface Panel { text: string; rows: Btn[][] }
-const btn = (text: string, callback_data: string): Btn[] => [{ text, callback_data }]
+export type Btn = { text: string; callback_data?: string; url?: string }
+export interface Panel { text: string; rows: Btn[][] }
+export const btn = (text: string, callback_data: string): Btn[] => [{ text, callback_data }]
 const DOWN = '❌ Souci technique, réessaie dans un instant.'
 // message : le panneau a modifier ; sinon un nouveau message.
-async function show(token: string, p: Panel, message?: any): Promise<void> {
+export async function show(token: string, p: Panel, message?: any): Promise<void> {
   const body = { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true, text: p.text, reply_markup: { inline_keyboard: p.rows } }
   await tg(token, message ? 'editMessageText' : 'sendMessage', message ? { ...body, message_id: message.message_id } : body)
 }
+const HOME = btn('↩️ Retour', 'st:menu')
 const forget = (like: string) => db('admin_pending?action=like.' + like, { method: 'DELETE' })
 
-// -- /stopbot : les reponses de Francis --------------------------
+// -- /stop, reponses de Francis ----------------------------------
 // dm : cle 0 dans bot_pause (aucun chat reel), et portee « dm » dans user_pause.
 const PLACES = { coop: { scope: 'chickencoop', chat: COOP_CHAT_ID, name: 'The Chicken Coop' }, dm: { scope: 'dm', chat: 0, name: 'conversations privées' } }
 type Where = keyof typeof PLACES
@@ -46,7 +50,7 @@ async function botMenu(note = ''): Promise<Panel> {
       btn('👤 Pour une personne du Chicken Coop', 'pb:ask:coop'),
       p.dm ? btn('▶️ Relancer toutes les conversations privées', 'pb:dm:0') : btn('💬 Dans toutes les conversations privées', 'pb:dm:1'),
       btn('👤 Pour une personne, en privé', 'pb:ask:dm'),
-      btn('📋 Liste de ce qui est arrêté (' + count + ')', 'pb:list')],
+      btn('📋 Liste de ce qui est arrêté (' + count + ')', 'pb:list'), HOME],
   }
 }
 async function botList(note = ''): Promise<Panel> {
@@ -56,7 +60,6 @@ async function botList(note = ''): Promise<Panel> {
     ...p.users.slice(0, 80).map((u) => btn('▶️ @' + u.username + ' · ' + (u.scope === 'chickencoop' ? 'Chicken Coop' : 'en privé'), 'pb:go:' + whereOf(u.scope) + ':' + u.username))]
   return { text: (note ? note + '\n\n' : '') + '📋 <b>Où Francis est arrêté</b>\n\n' + (rows.length ? 'Touche une ligne pour qu\'il réponde de nouveau.' : '✅ Nulle part : il répond à tout le monde.'), rows: [...rows, btn('↩️ Retour', 'pb:menu')] }
 }
-export const stopBot = async (token: string, list = false) => show(token, list ? await botList() : await botMenu())
 // Pseudo tape par le owner. false : illisible, on attend toujours.
 export async function pauseUser(token: string, scope: string, typed: string): Promise<boolean> {
   const name = typed.trim().replace(/^(https?:\/\/)?t\.me\//i, '').replace(/^@/, '').toLowerCase(), w = whereOf(scope)
@@ -86,7 +89,7 @@ async function botButton(token: string, data: string, message: any): Promise<voi
   await show(token, await botMenu(!ok ? DOWN : (stop ? '⏸️ Francis ne répond plus ' : '▶️ Francis répond de nouveau ') + inside(w) + '.' + (stop && w === 'dm' ? ' Le mode secrétaire se tait aussi.' : '')), message)
 }
 
-// -- /stop et /stophot : les publications automatiques ------------
+// -- /stop, publications automatiques ----------------------------
 // Boutons : sw:<groupe>:<rubrique ou *>=<1 arreter, 0 relancer>[:<cases>] ; sw:coop:cases=<cases> coche ou decoche.
 // cases : une par plateforme de PLATFORMS, en binaire. Absentes : toutes cochees.
 type Group = 'coop' | 'hot'
@@ -119,10 +122,9 @@ async function feedPanel(group: Group, note = '', mask = ALL): Promise<Panel> {
       + '\nTes propres commandes (/post, actus à la demande) marchent toujours.',
     rows: [...feeds.map((f) => btn(lamp(f) + ' ' + f.name, 'sw:' + group + ':' + f.key + '=' + (cut(f) && !runs(f) ? 0 : 1) + kept)),
       ...(feeds.some(runs) ? [btn('⏸️ Tout arrêter' + where, 'sw:' + group + ':*=1' + kept)] : []), ...(feeds.some(cut) ? [btn('▶️ Tout relancer' + where, 'sw:' + group + ':*=0' + kept)] : []),
-      ...(group === 'coop' ? [[box('Toutes les plateformes', mask === ALL, mask === ALL ? 0 : ALL)], boxes.slice(0, 3), boxes.slice(3)] : [])],
+      ...(group === 'coop' ? [[box('Toutes les plateformes', mask === ALL, mask === ALL ? 0 : ALL)], boxes.slice(0, 3), boxes.slice(3)] : []), HOME],
   }
 }
-export const stopFeeds = async (token: string, group: Group) => show(token, await feedPanel(group))
 async function feedButton(token: string, data: string, message: any): Promise<void> {
   const [, group, key, value, kept] = data.match(/^sw:(coop|hot):([\w:*]+)=(\d+)(?::(\d+))?$/) as unknown as [string, Group, string, string, string | undefined]
   if (key === 'cases') return show(token, await feedPanel(group, '', Number(value) & ALL), message)
@@ -139,6 +141,33 @@ async function feedButton(token: string, data: string, message: any): Promise<vo
   const now = one && rows.find((r) => r.feed.key === one.key)?.cut.length === one.on.length
   await show(token, await feedPanel(group, !ok ? DOWN : (one ? (stop ? '⏸️ <b>' + one.name + '</b> : ' + (now ? 'plus rien ne part.' : 'arrêté' + where(one) + '.') : '▶️ <b>' + one.name + '</b> : c\'est reparti' + where(one) + ', au prochain créneau.')
     : stop ? '⏸️ Tout est arrêté' + where() + '.' : '▶️ Tout est relancé' + where() + '.') + (lost ? ' Ce qui attendait de partir est annulé (' + lost + ').' : ''), mask), message)
+}
+
+// -- /stop : le premier message, puis le mode secretaire ---------
+async function stopMenu(): Promise<Panel> {
+  const [coop, hot, p] = await Promise.all([feedsOf('coop'), feedsOf('hot'), pauses()])
+  if (!coop || !hot || !p) return { text: DOWN, rows: [] }
+  const feeds = (list: Line[]) => { const main = list.filter((f) => f.what), off = main.filter((f) => f.cut.length); return !off.length ? '🟢 tout est en marche' : main.every((f) => lamp(f) === '🔴') ? '🔴 tout est arrêté' : '🟠 ' + off.length + ' rubrique' + (off.length > 1 ? 's' : '') + ' en pause' }
+  const quiet = Number(p.coop) + Number(p.dm) + p.users.length
+  return { text: '🛑 <b>Arrêter ou relancer</b>\n\n🐓 The Chicken Coop : ' + feeds(coop) + '\n🔞 Golden Rooster : ' + feeds(hot) + '\n💬 Réponses de Francis : ' + (p.coop && p.dm ? '🔴 il se tait partout' : quiet ? '🟠 ' + quiet + ' pause' + (quiet > 1 ? 's' : '') : '🟢 il répond partout') + '\n\n<b>Que veux-tu régler ?</b>',
+    rows: [btn('🐓 Publications · Chicken Coop', 'st:coop'), btn('🔞 Publications · Golden Rooster', 'st:hot'), btn('💬 Réponses de Francis', 'st:bot'), btn('🕴️ Mode secrétaire', 'st:sec')] }
+}
+export const stop = async (token: string) => show(token, await stopMenu())
+async function secretary(note = ''): Promise<Panel> {
+  const [res, p, heard] = await Promise.all([db('business_connections?select=is_enabled,can_reply'), pauses(), hearsBusiness()])
+  const linked = res ? (await res.json()).some((c: any) => c.is_enabled !== false && c.can_reply !== false) : false
+  return { text: (note ? note + '\n\n' : '') + '🕴️ <b>Mode secrétaire</b>\n\nFrancis répond à ta place aux messages privés reçus par ton compte Telegram Business.\n\nEn ce moment : ' + (!heard || !linked ? '🔴 pas relié' : p?.dm ? '⏸️ en pause' : '🟢 actif') + '\n\nPour le mettre en pause ou le relancer : « Réponses de Francis », conversations privées.',
+    rows: [btn(heard && linked ? '🔧 Refaire la liaison' : '🔌 Activer', 'st:sec:on'), btn('💬 Réponses de Francis', 'st:bot'), HOME] }
+}
+async function stopButton(token: string, data: string, message: any): Promise<void> {
+  const [, what, on] = data.split(':')
+  await forget('stopuser:*')
+  if (what === 'sec') {
+    const error = on ? await hearBusiness() : ''
+    return show(token, await secretary(!on ? '' : error ? '❌ Telegram refuse : ' + esc(error) + '.'
+      : '✅ <b>C\'est activé.</b> Dernière étape, dans Telegram : Réglages → Entreprise → Chatbots, déconnecte puis reconnecte @FrancisLeCoqBot, en lui laissant le droit de répondre.'), message)
+  }
+  await show(token, what === 'bot' ? await botMenu() : what === 'menu' ? await stopMenu() : await feedPanel(what as Group), message)
 }
 
 // -- /focus : sujet d'actualite mis en avant ----------------------
@@ -208,9 +237,9 @@ async function focusButton(token: string, data: string, message: any): Promise<v
   await show(token, { text: '✅ 🎯 <b>' + esc(row.subject) + '</b>\n' + areaName(row.area) + ' · ' + until(end) + '\n\n' + nextSlots(row.area, Date.parse(end!), await stopped()) + '\n\nChaque post devra apporter un fait nouveau. Sans nouveauté, l\'actu habituelle part à la place.', rows: [btn(LIST, 'fo:list'), btn('➕ Un autre sujet', 'fo:menu')] }, message)
 }
 
-// Boutons des trois panneaux ; « unpause:* » : ancienne liste de /playbotuser.
-export const isPanel = (data: string) => /^(pb:(menu|list|(coop|dm):[01]|ask:(coop|dm)|go:(coop|dm)(:\w+)?)|sw:(coop|hot):[\w:*]+=\d+(:\d+)?|fo:(menu|list|(in|for|no|del):[\w:]+)|unpause:\w+:\w+)$/.test(data)
+// Boutons de ces panneaux ; « unpause:* » : ancienne liste de /playbotuser.
+export const isPanel = (data: string) => /^(st:(menu|coop|hot|bot|sec(:on)?)|pb:(menu|list|(coop|dm):[01]|ask:(coop|dm)|go:(coop|dm)(:\w+)?)|sw:(coop|hot):[\w:*]+=\d+(:\d+)?|fo:(menu|list|(in|for|no|del):[\w:]+)|unpause:\w+:\w+)$/.test(data)
 export async function panelButton(token: string, data: string, message: any): Promise<void> {
   const old = data.match(/^unpause:(\w+):(\w+)$/)
-  await (old ? botButton(token, 'pb:go:' + whereOf(old[1]) + ':' + old[2], message) : ({ pb: botButton, sw: feedButton, fo: focusButton } as Record<string, typeof botButton>)[data.slice(0, 2)](token, data, message))
+  await (old ? botButton(token, 'pb:go:' + whereOf(old[1]) + ':' + old[2], message) : ({ st: stopButton, pb: botButton, sw: feedButton, fo: focusButton } as Record<string, typeof botButton>)[data.slice(0, 2)](token, data, message))
 }

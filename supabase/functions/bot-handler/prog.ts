@@ -1,5 +1,5 @@
 // ================================================================
-//  « Publier plus tard » (/post et actus) et /postlist (owner).
+//  « Publier plus tard » (/post et actus) et la liste des posts programmes, bouton de /post (owner).
 //  Le brouillon (publish_drafts) reste tel quel jusqu'a la date ; il passe alors dans
 //  scheduled_posts, jamais nettoyee le soir. Le texte est traduit et verifie des la
 //  programmation : a l'heure dite, il n'y a plus qu'a envoyer.
@@ -20,7 +20,13 @@ const rows = async (res: Response | null): Promise<Post[]> => res ? await res.js
 const get = async (id: number) => (await rows(await db('scheduled_posts?id=eq.' + id)))[0]
 const patch = (filter: string, body: unknown) => db('scheduled_posts?' + filter, { method: 'PATCH', body: JSON.stringify(body) }, 'return=representation').then(rows)
 const say = (token: string, text: string, inline_keyboard?: any[][]) => tg(token, 'sendMessage', { chat_id: OWNER_ID, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(inline_keyboard ? { reply_markup: { inline_keyboard } } : {}) })
-const gone = (token: string) => say(token, '⚠️ Ce post est déjà publié, en cours d\'envoi ou annulé. /postlist montre ce qui reste.')
+// Dans /post, avec leur nombre, et sous chaque post programme.
+const ALL = [{ text: '🗓 Tous les posts programmés', callback_data: 'pl:list' }]
+export async function listButton(): Promise<{ text: string; callback_data: string }[]> {
+  const n = (await rows(await db('scheduled_posts?select=id&limit=100'))).length
+  return [{ text: '🗓 Programmés' + (n ? ' (' + n + ')' : ''), callback_data: 'pl:list' }]
+}
+const gone = (token: string) => say(token, '⚠️ Ce post est déjà publié, en cours d\'envoi ou annulé.', [ALL])
 // Un envoi commence sans resultat depuis 5 min a ete interrompu.
 const sending = (p: Post) => !!p.claimed_at && !p.error && Date.now() - Date.parse(p.claimed_at) < 300000
 const actions = (id: number) => [[{ text: '🗓 Reprogrammer', callback_data: 'pl:when:' + id }], [{ text: '🎯 Changer où publier', callback_data: 'pl:where:' + id }], [{ text: '❌ Annuler ce post', callback_data: 'pl:del:' + id }]]
@@ -37,7 +43,7 @@ async function pickPlaces(token: string, p: Post): Promise<void> {
 }
 async function askWhen(token: string, id: number): Promise<void> {
   const ok = await pend('when:' + id)
-  await say(token, ok ? '🗓 <b>Quand faut-il publier ?</b>\n\n' + HOW : '❌ Souci technique, réessaie avec /postlist.')
+  await say(token, ok ? '🗓 <b>Quand faut-il publier ?</b>\n\n' + HOW : '❌ Souci technique, réessaie dans un instant.')
 }
 
 // « Publier plus tard » : la question remplace les cases, sur place. Le brouillon peut encore partir tout de suite.
@@ -69,7 +75,7 @@ export async function setLater(token: string, action: string, input: string): Pr
   }
   await db(draft, { method: 'DELETE' })
   if (messageId) await tg(token, 'editMessageReplyMarkup', { chat_id: OWNER_ID, message_id: messageId, reply_markup: { inline_keyboard: [] } })
-  await say(token, '✅ <b>Programmé : ' + showDate(at) + '</b>\n' + placesText(mask) + (news && news.slot !== 'post' ? '\n\n💡 Si l\'info change d\'ici là, annule-la ici.' : '') + '\n\nTout est dans /postlist.', actions(saved.id))
+  await say(token, '✅ <b>Programmé : ' + showDate(at) + '</b>\n' + placesText(mask) + (news && news.slot !== 'post' ? '\n\n💡 Si l\'info change d\'ici là, annule-la ici.' : ''), [...actions(saved.id), ALL])
 }
 
 // Nouvelle date d'un post programme. Rend false si elle est a redonner.
@@ -80,11 +86,11 @@ export async function setWhen(token: string, id: number, input: string): Promise
   if (!p || sending(p) || !p.places || p.fr === null) { await gone(token); return true }
   const [done] = await patch(claim(p), { publish_at: new Date(at).toISOString(), claimed_at: null, error: null })
   if (!done) { await gone(token); return true }
-  await say(token, '✅ <b>Programmé : ' + showDate(at) + '</b>\n' + placesText(p.places) + '\n\nTout est dans /postlist.', actions(id))
+  await say(token, '✅ <b>Programmé : ' + showDate(at) + '</b>\n' + placesText(p.places), [...actions(id), ALL])
   return true
 }
 
-export async function postList(token: string): Promise<void> {
+async function postList(token: string): Promise<void> {
   const res = await db('scheduled_posts?order=publish_at.asc.nullslast,id&limit=26')
   if (!res) { await say(token, '❌ Liste indisponible, réessaie dans un instant.'); return }
   const all = await rows(res), list = all.slice(0, 25)
@@ -97,9 +103,10 @@ export async function postList(token: string): Promise<void> {
     list.map((p, i) => [['👁', 'see'], ['🗓', 'when'], ['❌', 'del']].map(([t, a]) => ({ text: t + ' ' + (i + 1), callback_data: 'pl:' + a + ':' + p.id }))))
 }
 
-// Boutons : pp:<id>:<cases> (cocher) | ppgo:<id>:<cases> (enregistrer) | pl:see|when|where|del|yes|no:<id>
-export const isProg = (data: string) => /^(pp(go)?|pl:(see|when|where|del|yes|no)):\d+/.test(data)
+// Boutons : pp:<id>:<cases> (cocher) | ppgo:<id>:<cases> (enregistrer) | pl:list | pl:see|when|where|del|yes|no:<id>
+export const isProg = (data: string) => /^((pp(go)?|pl:(see|when|where|del|yes|no)):\d+|pl:list$)/.test(data)
 export async function progButton(token: string, data: string, message: any): Promise<void> {
+  if (data === 'pl:list') return postList(token)
   const keyboard = (reply_markup: any) => tg(token, 'editMessageReplyMarkup', { chat_id: OWNER_ID, message_id: message.message_id, reply_markup })
   const parts = data.replace(/^pl:/, '').split(':'), action = parts[0], id = Number(parts[1]), mask = Number(parts[2]) || 0
   const p = await get(id)

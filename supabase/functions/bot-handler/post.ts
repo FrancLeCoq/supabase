@@ -1,7 +1,7 @@
 // ================================================================
 //  /post (owner) — photo, video (ou GIF) ou rien, avec ou sans texte. Publie
 //  la ou le owner le choisit. Son texte part tel quel, jamais traduit, sur Threads, X (raccourci si
-//  besoin, sauf X payant : /xp), Facebook, Instagram (photo ou video), TikTok et YouTube (video). Sur Telegram seulement,
+//  besoin, sauf X payant : /reseaux), Facebook, Instagram (photo ou video), TikTok et YouTube (video). Sur Telegram seulement,
 //  un bouton le traduit vers l'autre langue (French Coop s'affiche toujours d'abord en francais).
 //  « Publier plus tard » (prog.ts) : a l'heure choisie, aussi pour les actus (draft.ts).
 // ================================================================
@@ -21,7 +21,7 @@ export const maxText = async () => (await xAccount())?.paid ? 4096 : 480
 export async function tooLong(t: string): Promise<string> {
   if (size(t) <= 480) return ''
   const max = await maxText(), n = max > 480 ? t.length : size(t)
-  return n > max ? 'Texte trop long : ' + n + ' caractères pour ' + max + ' au maximum. Retires-en environ ' + (n - max) + ' et renvoie-le.' + (max > 480 ? '' : ' (X payant lève cette limite. Tu viens de t\'abonner ? Tape /xp.)') : ''
+  return n > max ? 'Texte trop long : ' + n + ' caractères pour ' + max + ' au maximum. Retires-en environ ' + (n - max) + ' et renvoie-le.' + (max > 480 ? '' : ' (X payant lève cette limite. Tu viens de t\'abonner ? Tape /reseaux et touche X.)') : ''
 }
 // Longueur maximale de chaque endroit ; ceux ou le texte ne tient pas ne sont pas proposes.
 const ROOM: Record<string, (text: string, media: string) => number> = {

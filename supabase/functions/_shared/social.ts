@@ -27,9 +27,9 @@ export async function meta(url: string, params: Record<string, string>, method =
 }
 
 // Code 190 : jeton perime, ou compte bloque par Meta tant que son proprietaire n'a pas suivi ses instructions.
-export const accessError = (error: string, command: string, site: string) => /log in to|instructions given/i.test(error)
+export const accessError = (error: string, site: string) => /log in to|instructions given/i.test(error)
   ? 'Meta attend une action sur ton compte. Ouvre ' + site + ' dans un navigateur, connecte-toi et suis ses instructions. Ensuite tout repart seul, sauf si je te redemande un jeton'
-  : 'jeton expiré, refais ' + command
+  : 'jeton expiré, donne-m\'en un nouveau avec /reseaux'
 export async function loadAccount(name: Vault): Promise<any> {
   const res = await db('rpc/social_account', { method: 'POST', body: JSON.stringify({ p_name: name }) })
   const a = res ? await res.json() : null
@@ -67,7 +67,7 @@ export async function deliver(token: string, name: string, body: any, run: () =>
 }
 // Actu automatique : Telegram d'abord, puis les reseaux, TOUJOURS EN FRANCAIS (la langue de Telegram ne
 // change rien), partout ou /stop laisse la rubrique ouverte. false : rien n'est parti.
-// nets : textes propres aux reseaux, si leur mise en page differe. Avec X payant (/xp), X recoit full, le texte entier.
+// nets : textes propres aux reseaux, si leur mise en page differe. Avec X payant (/reseaux), X recoit full, le texte entier.
 // Instagram ne recoit que les actus avec photo.
 export async function publishNews(token: string, feed: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string }, nets: { fr?: string; x?: string; threads?: string; full?: string } = {}): Promise<boolean> {
   const on = await openOn(feed), fr = nets.fr || o.fr

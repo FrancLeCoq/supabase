@@ -1,8 +1,7 @@
 // ================================================================
-//  /franc (owner) — publie le market cap $FRANC saisi a la main.
+//  /postauto, $FRANC (owner) — publie le market cap $FRANC saisi a la main.
 //  Le bot demande SOL puis TON, compare a la derniere saisie (table
 //  franc_market) et publie dans le General de The Chicken Coop.
-//  Raccourci : /franc <SOL> <TON>, ex. /franc 1.3K 1.4K
 // ================================================================
 import { db } from '../_shared/publish.ts'
 

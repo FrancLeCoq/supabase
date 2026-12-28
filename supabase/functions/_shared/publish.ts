@@ -40,7 +40,7 @@ export async function logTopic(slot: string, summary: string, imageUrl = '', cre
 }
 // Memoire anti-repetition des actus, de Hot Wings et des posts du owner. Le nettoyage de nuit efface au-dela.
 export const MEMORY_DAYS = 7
-// Posts du owner (/post, /fun) : meme memoire que les actus, pour que l'automatique ne les
+// Posts du owner (/post, post fun) : meme memoire que les actus, pour que l'automatique ne les
 // repete pas. Ceux des sujets adultes sont a part : leur texte ferait refuser une recherche d'actualite.
 export const logPost = (text: string, places: number) => logTopic(isAdult(places) ? 'post_hot' : 'post', stripTags(text))
 // soon : aussi ceux qui sont programmes, pour que l'automatique ne passe pas devant.

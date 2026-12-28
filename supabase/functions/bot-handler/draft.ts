@@ -1,5 +1,5 @@
 // ================================================================
-//  draft.ts — actu prete a publier : /postauto /people /fun, tendance de /trend,
+//  draft.ts — actu prete a publier : /postauto (rubriques, people, post fun, tendance),
 //  et actus automatiques a valider. Sous l'apercu (sendDraft) :
 //    1. avec ou sans image. Avec : le owner envoie sa photo, sa video ou son GIF, garde la photo
 //       trouvee avec l'actu, ou en fait chercher une ;
@@ -19,7 +19,7 @@ import { choiceKeyboard, publishPost, send, WHERE } from './post.ts'
 export interface Row { id: number; en: string; fr: string; html: boolean; thread_id: number; photo_file_id: string | null; log_slot: string | null; log_text: string | null; sources: any[] | null }
 export const GONE = '⚠️ Cette actu est déjà publiée ou annulée. Relance la commande.'
 const open = (id: number) => 'publish_drafts?id=eq.' + id + '&claimed_at=is.null'
-// Titre du bilan. Slot "post" : le texte de /fun, compte comme un post du owner.
+// Titre du bilan. Slot "post" : le texte du post fun, compte comme un post du owner.
 export const titleOf = (d: Row) => ({ x_post: 'Post X', people: 'Actu people', post: 'Post fun' } as Record<string, string>)[d.log_slot || ''] || 'Breaking news'
 export const homeOf = (d: Row) => d.log_slot === 'post' ? 'fr' as const : 'en' as const   // langue affichee d'abord sur Telegram
 // Un /post n'a que son texte, dans en ; une actu a toujours ses deux langues.
@@ -44,7 +44,7 @@ export const forget = (id: number) => Promise.all(['eq.nw:' + id, 'like.later:' 
 async function show(token: string, message: any, text: string, inline_keyboard: any[][]): Promise<void> {
   const at = { chat_id: OWNER_ID, message_id: message?.message_id }
   if (message?.text && !/^(Aperçu|😂)/u.test(message.text) && await tg(token, 'editMessageText', { ...at, text, reply_markup: { inline_keyboard } })) return
-  // /fun : le lien du post reste, il sert a recuperer la video.
+  // Post fun : le lien du post reste, il sert a recuperer la video.
   const kept = (message?.reply_markup?.inline_keyboard || []).map((r: any[]) => r.filter((b) => !/^(nw|pd|xm):/.test(b.callback_data || ''))).filter((r: any[]) => r.length)
   if (message) await tg(token, 'editMessageReplyMarkup', { ...at, reply_markup: { inline_keyboard: kept } })
   await tg(token, 'sendMessage', { chat_id: OWNER_ID, text, reply_markup: { inline_keyboard } })

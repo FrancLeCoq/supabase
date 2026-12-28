@@ -19,7 +19,7 @@ const at = async (iso, without = []) => { shift = RealDate.parse(iso + '+01:00')
 end = RealDate.parse('2027-03-24T14:39:19Z')
 const day = async (iso) => { sent = []; return (await at(iso)).filter((t) => /Facebook et Instagram/.test(t)) }
 ok('8 mars : pas encore', !(await day('2027-03-08T10:02:00')).length, dms)
-const m = await day('2027-03-10T10:02:00'); ok('14 jours avant : rappel, avec la date et la marche a suivre', m.length === 1 && /24 mars 2027, dans 14 jours/.test(m[0]) && /\/facebook JETON/.test(m[0]), m)
+const m = await day('2027-03-10T10:02:00'); ok('14 jours avant : rappel, avec la date et la marche a suivre', m.length === 1 && /24 mars 2027, dans 14 jours/.test(m[0]) && /Tape ici \/reseaux, touche « Facebook »/.test(m[0]), m)
 ok('meme jour, passage suivant : une seule fois', !(await at('2027-03-10T10:08:00')).length, dms)
 ok('hors de 10 h : Meta n\'est pas interroge', !(await day('2027-03-22T11:02:00')).length && !asked, dms)
 let n = 0; for (let d = 9; d <= 26; d++) n += (await day('2027-03-' + String(d).padStart(2, '0') + 'T10:02:00')).length
@@ -37,6 +37,6 @@ sent = []; ok('rubrique arretee par /stop : aucune alerte', !(await at('2027-01-
 sent = []; stops = ['f1']; ok('un seul des deux sports arrete : le creneau compte toujours', (await at('2027-01-05T19:45:00', ['racing-news'])).some((t) => /18:55/.test(t)), dms)
 const report = async (without) => { sent = jobs.filter((j) => !without.includes(j)); return (await (await H(new Request('http://x', { method: 'POST', body: JSON.stringify({ dryRun: true }), headers: { 'x-cron-secret': 'cs' } }))).json()).text }
 stops = ['world', 'f1', 'motogp']; const rp = await report(['world-morning', 'world-eco', 'racing-news', 'franc-gn'])
-ok('rapport : arretees a part, le reste compte', jobs.length === 21 && /⏸️ 07:00 Réveil Info/.test(rp) && /✅ 13:25 Actu Midi/.test(rp) && /⏸️ 18:55/.test(rp) && /❌ 22:30 GN/.test(rp) && /17\/18 messages/.test(rp) && /\/stop ou \/stophot/.test(rp), jobs.length, rp)
+ok('rapport : arretees a part, le reste compte', jobs.length === 21 && /⏸️ 07:00 Réveil Info/.test(rp) && /✅ 13:25 Actu Midi/.test(rp) && /⏸️ 18:55/.test(rp) && /❌ 22:30 GN/.test(rp) && /17\/18 messages/.test(rp) && /arretee par toi, avec \/stop\)/.test(rp), jobs.length, rp)
 stops = []; ok('rapport complet : rien de special', /21\/21 messages/.test(await report([])) && !/⏸️/.test(await report([])))
 console.log(ko ? 'ECHECS ' + ko : 'TOUT OK'); process.exit(ko ? 1 : 0)
