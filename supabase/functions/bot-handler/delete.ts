@@ -39,7 +39,9 @@ function alike(a: Set<string>, b: Set<string>, apart: number): number {
   if (!few) return !many && apart < 240000 ? 1 : 0   // sans texte : seulement parties ensemble
   return [...a].filter((w) => b.has(w)).length / (few < 4 ? many : few)
 }
-async function collect(): Promise<Omit<List, 'mask'>> {
+// Supprime a la main sur Telegram : sa page publique le dit.
+const missing = (id: number) => tfetch('https://t.me/LeCoqFrancis/' + id + '?embed=1', {}, 3000).then((r) => r.text()).then((p) => p.includes('Post not found') && p.includes('tgme_widget_message_error')).catch(() => false)
+async function collect(): Promise<Omit<List, 'mask'> & { scopes: Record<string, string[]> }> {
   const since = Date.now() - HOURS * 3600000, functions = Deno.env.get('SUPABASE_URL') + '/functions/v1/'
   const site = (q: string): Promise<Set<number> | null> => tfetch(functions + 'site-feed' + q, {}, 12000).then(async (r) => r.ok ? new Set<number>((await r.json()).items.map((i: any) => Number(i.id))) : null).catch(() => null)
   const [texts, queue, coop, golden, threads, facebook, direct, buffer] = await Promise.all([
@@ -59,10 +61,15 @@ async function collect(): Promise<Omit<List, 'mask'>> {
     if (best) best.on.push(on)
     else items.push({ at: new Date(time).toISOString(), text, on: [on], set })
   }
+  // Un message present sur le site vient d'y etre verifie ; les autres le sont ici.
+  const checked = (texts || []).filter((t) => coop && Number(t.chat_id) === COOP_CHAT_ID && !coop.has(Number(t.message_id)))
+  const lost = new Set((await Promise.all(checked.map(async (t) => await missing(t.message_id) ? Number(t.message_id) : 0))).filter(Boolean))
   for (const t of texts || []) {
     const chat = Number(t.chat_id), prive = chat === GOLDEN.chatId, shown = prive ? golden : coop, id = String(t.message_id), text = t.fr || t.en || ''
     const link = (prive ? GOLDEN.link : 'https://t.me/LeCoqFrancis/') + id
     place({ net: 'tg', id, link, chat }, text, t.created_at)
+    // Son texte reste : il reunit les copies encore en ligne ailleurs.
+    if (chat === COOP_CHAT_ID && lost.has(Number(id))) { const i = items.find((i) => i.on.some((o) => o.chat === chat && o.id === id))!; i.on = i.on.filter((o) => o.id !== id); continue }
     if (!t.off_site && (shown ? shown.has(Number(id)) : !prive)) items.find((i) => i.on.some((o) => o.chat === chat && o.id === id))!.on.push({ net: 'site', id, link: 'https://franclecoq.github.io/', chat })
   }
   const from = (net: Net, posts: Found[]) => { for (const p of posts) place({ net, id: p.id, link: p.link, ...(p.sending ? { sending: true } : {}) }, p.text, p.at) }
@@ -72,12 +79,12 @@ async function collect(): Promise<Omit<List, 'mask'>> {
   const hand: List['hand'] = { x: 'buffer', tiktok: 'buffer', youtube: 'buffer', ...(threads.hand ? { threads: threads.hand } : {}), ...(facebook.hand ? { facebook: facebook.hand } : {}), ...(direct ? direct.hand ? { instagram: direct.hand } : {} : { instagram: 'buffer' }) }
   const errors = [['Telegram', texts ? '' : 'base injoignable'], ['Threads', threads.error], ['Facebook', facebook.error], ['Instagram', direct?.error || ''], ['Buffer (X, TikTok, YouTube)', buffer.error]].filter(([, e]) => e).map(([n, e]) => n + ' : ' + e)
   for (const i of items) i.on.sort((a, b) => KEYS.indexOf(a.net) - KEYS.indexOf(b.net))
-  return { items: items.sort((a, b) => b.at.localeCompare(a.at)).map(({ at, text, on }) => ({ at, text: stripTags(text).trim().slice(0, 600), on })), hand, errors }
+  return { scopes: { threads: threads.scopes, facebook: facebook.scopes }, items: items.filter((i) => i.on.length).sort((a, b) => b.at.localeCompare(a.at)).map(({ at, text, on }) => ({ at, text: stripTags(text).trim().slice(0, 600), on })), hand, errors }
 }
 // Controle (x-cron-secret) : ce que /delete verrait, sans rien changer.
 export async function deleteStatus(): Promise<unknown> {
-  const { items, hand, errors } = await collect()
-  return { total: items.length, hand, errors, items: items.map((i) => [i.at.slice(5, 16), title(i, 45), i.on.map((o) => o.net + (o.queued ? '*' : '')).join(' ')]) }
+  const { items, hand, errors, scopes } = await collect()
+  return { total: items.length, hand, errors, scopes, items: items.map((i) => [i.at.slice(5, 16), title(i, 45), i.on.map((o) => o.net + (o.queued ? '*' : '')).join(' ')]) }
 }
 
 // -- Affichage ---------------------------------------------------
@@ -115,8 +122,8 @@ const opens = (list: On[]) => pairs(list.filter((o) => o.link).map((o) => ({ tex
 const HOW: Partial<Record<Net, string>> = { threads: 'Threads', facebook: 'Facebook', instagram: 'Facebook' }   // liaison a refaire dans /reseaux
 function hands(l: List, list: On[]): string {
   if (!list.length) return ''
-  const missing = list.filter((o) => l.hand[o.net] && l.hand[o.net] !== 'buffer')
-  return '\n\n👉 À la main, avec le bouton : <b>' + names(list.map((o) => NETS[o.net])) + '</b>.' + (list.some((o) => l.hand[o.net] === 'buffer') ? '\n<i>Ouvre le post, puis touche ⋯ et Supprimer. Buffer publie sur ces réseaux, mais ne sait pas y effacer.</i>' : '')
+  const missing = list.filter((o) => l.hand[o.net] && l.hand[o.net] !== 'buffer'), buffer = [...new Set(list.filter((o) => l.hand[o.net] === 'buffer').map((o) => NETS[o.net]))]
+  return '\n\n👉 À la main, avec le bouton : <b>' + names(list.map((o) => NETS[o.net])) + '</b>.\n<i>Ouvre le post, puis touche ⋯ et Supprimer.' + (buffer.length ? ' ' + names(buffer) + ' : je publie par Buffer, qui ne sait ni effacer, ni voir ce que tu as déjà supprimé.' : '') + '</i>'
     + missing.map((o) => '\n🔑 <i>' + NETS[o.net] + ' : il me manque l\'autorisation ' + l.hand[o.net] + '. Ajoute-la avec un nouveau jeton : /reseaux, puis ' + HOW[o.net] + '.</i>').join('')
 }
 function confirm(id: number, l: List, n: number): Panel {
@@ -155,7 +162,7 @@ export async function deleteButton(token: string, data: string, message: any): P
   if (what === 't') return show(token, picker(id & ALL), message)
   if (what === 'l') {
     if (!await busy('🗑️ <b>Supprimer une actu</b>\n\n⏳ Je relis tes réseaux, quelques secondes…')) return
-    const mask = id & ALL, list: List = { mask, ...await collect() }
+    const mask = id & ALL, { items, hand, errors } = await collect(), list: List = { mask, items, hand, errors }
     list.items = list.items.filter((i) => aimed(list, i).length)
     await db('delete_lists?created_at=lte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()), { method: 'DELETE' })
     const res = await db('delete_lists', { method: 'POST', body: JSON.stringify({ data: list }) }, 'return=representation'), saved = Number(res ? (await res.json())[0]?.id : 0)

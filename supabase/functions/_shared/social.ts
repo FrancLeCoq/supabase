@@ -40,12 +40,14 @@ export const saveAccount = async (name: Vault, a: unknown) => !!await db('rpc/sa
 // -- /delete : publications recentes, relues chez le reseau lui-meme --
 // sending : pas encore en ligne. hand : pourquoi le bot ne peut pas supprimer lui-meme, '' s'il le peut.
 export interface Found { id: string; text: string; at: string; link: string; sending?: boolean }
-export interface Recent { posts: Found[]; error: string; hand: string }
-export const NOTHING: Recent = { posts: [], error: '', hand: '' }
-// Autorisation qui manque au jeton, '' s'il l'a ou si Meta ne le dit pas.
-export async function lacks(base: string, token: string, need: string): Promise<string> {
-  const list = (await meta(base + 'debug_token', { input_token: token, access_token: token })).data?.data?.scopes
-  return Array.isArray(list) && !list.includes(need) ? need : ''
+// scopes : autorisations du jeton, vide si Meta ne les dit pas.
+export interface Rights { hand: string; scopes: string[] }
+export interface Recent extends Rights { posts: Found[]; error: string }
+export const NOTHING: Recent = { posts: [], error: '', hand: '', scopes: [] }
+// hand : l'autorisation need, si elle manque au jeton.
+export async function rights(base: string, token: string, need: string): Promise<Rights> {
+  const list = (await meta(base + 'debug_token', { input_token: token, access_token: token })).data?.data?.scopes, scopes: string[] = Array.isArray(list) ? list : []
+  return { hand: scopes.length && !scopes.includes(need) ? need : '', scopes }
 }
 // '' si c'est supprime, sinon la raison.
 export async function erase(url: string, token: string): Promise<string> {

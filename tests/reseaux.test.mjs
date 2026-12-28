@@ -42,6 +42,10 @@ await msg({ text: HEX + ' 1234567890123 ' + JETON }); ok('Facebook, dans le deso
 await cb('ne:see:facebook'); ok('Facebook : jusqu\'a quand', /24 mars 2027/.test(text()) && datas() === 'ne:key:facebook,ne:menu', text())
 await cb('ne:see:instagram'); ok('Instagram en direct : suit Facebook', /Relié en direct : <b>@coqig/.test(text()) && datas() === 'ne:key:facebook,ne:menu', text())
 
+// -- Autorisations a cocher
+meta = { 'debug_token': { data: { scopes: ['public_profile', 'pages_manage_posts', 'business_management'] } } }; await cb('ne:key:facebook'); ok('jeton deja la : ce qu\'il a, et ce qui manque', /<code>business_management<\/code>\n/.test(text()) && /<code>instagram_manage_contents<\/code> 🆕/.test(text()) && !/pages_manage_posts<\/code> 🆕|public_profile/.test(text()) && /Cas d'utilisation/.test(text()), text())
+reset(); await cb('ne:key:threads'); ok('premiere liaison : la liste, sans nouveaute', /<code>threads_delete<\/code>/.test(text()) && !/🆕/.test(text()) && !asked.length, text())
+
 // -- Buffer : X, Instagram, TikTok, YouTube
 reset(); await cb('ne:see:tiktok'); ok('TikTok sans Buffer : le relier d\'abord', /relie-le d'abord/.test(text()) && datas() === 'ne:key:buffer,ne:menu', text())
 await cb('ne:key:buffer'); await msg({ text: 'faux' + CLE }); ok('cle Buffer refusee', /refuse : Unauthorized/.test(text()) && gone() && pend() === 'net:buffer' && !saved.length, text())

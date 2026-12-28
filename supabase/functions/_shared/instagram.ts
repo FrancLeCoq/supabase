@@ -5,7 +5,7 @@
 // ================================================================
 import { stripTags } from './ai.ts'
 import { API, type Page } from './facebook.ts'
-import { accessError, erase, isClip, lacks, loadAccount, meta, photoLink, type Recent, saveAccount } from './social.ts'
+import { accessError, erase, isClip, loadAccount, meta, photoLink, type Recent, rights, saveAccount } from './social.ts'
 
 interface Account { token: string; id: string; username: string }
 export const instagram = (): Promise<Account | null> => loadAccount('instagram')
@@ -61,7 +61,7 @@ export async function instagramReport(): Promise<string[]> {
 export async function recentInstagram(since: number): Promise<Recent | null> {
   const a = await instagram()
   if (!a) return null
-  const [r, hand] = await Promise.all([meta(API + a.id + '/media', { fields: 'id,caption,timestamp,permalink', limit: '60', access_token: a.token }), lacks(API, a.token, 'instagram_manage_contents')])
-  return { posts: (r.data?.data || []).filter((m: any) => Date.parse(m.timestamp) >= since).map((m: any) => ({ id: String(m.id), text: String(m.caption || ''), at: m.timestamp, link: String(m.permalink || '') })), error: r.error, hand }
+  const [r, can] = await Promise.all([meta(API + a.id + '/media', { fields: 'id,caption,timestamp,permalink', limit: '60', access_token: a.token }), rights(API, a.token, 'instagram_manage_contents')])
+  return { posts: (r.data?.data || []).filter((m: any) => Date.parse(m.timestamp) >= since).map((m: any) => ({ id: String(m.id), text: String(m.caption || ''), at: m.timestamp, link: String(m.permalink || '') })), error: r.error, ...can }
 }
 export const removeInstagram = async (id: string): Promise<string> => { const a = await instagram(); return a ? erase(API + id, a.token) : 'compte non relié' }
