@@ -1114,7 +1114,7 @@ Deno.serve(async (req) => {
         `<b>💰 $FRANC</b>\n/franc — Publier le market cap (SOL puis TON)\n\n` +
         `<b>4️⃣ Modération</b>\n` +
         `/stopbot — Arrêter ou relancer les réponses de Francis : dans The Chicken Coop, en privé, ou pour une personne\n` +
-        `/stop — Arrêter ou relancer les publications automatiques, par rubrique\n/stophot — Pareil dans le Golden Rooster\n` +
+        `/stop — Arrêter ou relancer les publications automatiques, par rubrique et par plateforme\n/stophot — Pareil dans le Golden Rooster\n` +
         `/enablesecretary — Mode secrétaire Business\n\n` +
         `<b>5️⃣ Publiques (tous)</b>\n` +
         `/start · /help · /rules · /status · /ca · /nodm\n` +
@@ -1205,7 +1205,7 @@ Deno.serve(async (req) => {
     // ══════════════════════════════════════════════════════════
     //  RÉGLAGES (OWNER) — panneaux à boutons, envoyés en privé (panels.ts) :
     //  /stopbot  : où Francis ne répond plus (groupe, privé, une personne), avec la liste
-    //  /stop · /stophot : publications automatiques, rubrique par rubrique
+    //  /stop · /stophot : publications automatiques, par rubrique (et par plateforme pour /stop)
     //  /focus [sujet]   : sujet d'actualité mis en avant, avec la liste
     //  Les anciennes commandes (/playbot, /stopbotuser…) ouvrent le même panneau.
     // ══════════════════════════════════════════════════════════

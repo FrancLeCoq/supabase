@@ -7,7 +7,8 @@
 //  Seules les videos de plus de 20 Mo passent par Supabase (uploads.ts).
 // ================================================================
 import { tfetch } from './ai.ts'
-import { db, dmOwner } from './publish.ts'
+import { copyTag, openOn } from './feeds.ts'
+import { db, dmOwner, type Lang, type Photo, postI18n, quietPhoto } from './publish.ts'
 import { getUpload, readLink, uploadOf } from './uploads.ts'
 
 export type Network = 'threads' | 'facebook' | 'buffer'
@@ -46,8 +47,9 @@ export const isGif = (fileId: string) => fileId.startsWith('animation:')
 export const gifOf = (fileId: string) => fileId.match(/^animation:[^|]+\|(?!up:|cp:)([^|]+)/)?.[1] || ''
 // asked : demande du owner -> immediat, resultat note dans son bilan (report.ts).
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
-export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number }, to = asked?.to): Promise<boolean> {
-  const body = { text, fileId, ...(to ? { to } : {}), ...(asked ? { asked: true, report: asked.report } : {}) }
+// copy : « rubrique-plateforme » d'une actu automatique, pour que /stop retrouve ce qui attend encore.
+export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number }, to = asked?.to, copy = ''): Promise<boolean> {
+  const body = { text, fileId, ...(to ? { to } : {}), ...(copy ? { copy } : {}), ...(asked ? { asked: true, report: asked.report } : {}) }
   return !!await (asked
     ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: fn, p_body: body }) })
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
@@ -63,14 +65,25 @@ export async function deliver(token: string, name: string, body: any, run: () =>
   if (body?.report) await saveResult(Number(body.report), name, r.link ? { link: r.link } : { error: r.error })
   else if (!r.link && (body?.asked || r.connected)) await dmOwner(token, '⚠️ ' + name + ' : ' + r.error + '.\n\n' + text)
 }
-// Actu automatique, TOUJOURS EN FRANCAIS sur les reseaux (la langue de Telegram ne
-// change rien). Instagram ne recoit que les actus avec photo.
-// x, threads : textes propres a ces reseaux, si leur mise en page differe. Avec X payant (/xp), X recoit full, le texte entier.
-export async function queueNews(fr: string, fileId = '', x = fr, threads = fr, full = fr): Promise<void> {
-  await queuePost('threads', threads, fileId)
-  await queuePost('buffer', (await loadAccount('buffer'))?.paid ? full : x, fileId)
-  await queuePost('facebook', fr, fileId)
-  if (fileId && await hasInstagram()) await queuePost('buffer', fr, fileId, undefined, 'instagram')
+// Actu automatique : Telegram d'abord, puis les reseaux, TOUJOURS EN FRANCAIS (la langue de Telegram ne
+// change rien), partout ou /stop laisse la rubrique ouverte. false : rien n'est parti.
+// nets : textes propres aux reseaux, si leur mise en page differe. Avec X payant (/xp), X recoit full, le texte entier.
+// Instagram ne recoit que les actus avec photo.
+export async function publishNews(token: string, feed: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string }, nets: { fr?: string; x?: string; threads?: string; full?: string } = {}): Promise<boolean> {
+  const on = await openOn(feed), fr = nets.fr || o.fr
+  if (!on.size) return false
+  let fileId = ''
+  if (on.has('tg')) {
+    const sent = await postI18n(token, o)
+    if (!sent.id) return false
+    fileId = sent.fileId
+  } else if (o.photo) fileId = await quietPhoto(token, o.photo)
+  const copy = async (net: string, fn: Network, text: string, to?: string) => { if (on.has(net)) await queuePost(fn, text, fileId, undefined, to, copyTag(feed, net)) }
+  await copy('threads', 'threads', nets.threads || fr)
+  await copy('x', 'buffer', (await loadAccount('buffer'))?.paid ? nets.full || fr : nets.x || fr)
+  await copy('facebook', 'facebook', fr)
+  if (fileId && await hasInstagram()) await copy('instagram', 'buffer', fr, 'instagram')
+  return true
 }
 
 export async function sign(value: string): Promise<string> {

@@ -99,6 +99,12 @@ export async function sendPhoto(token: string, chatId: number, photo: Photo, cap
   const sizes = r?.photo || []
   return { id: Number(r?.message_id) || 0, fileId: String(sizes[sizes.length - 1]?.file_id || '') }
 }
+// Les reseaux lisent la photo chez Telegram. Quand le groupe est arrete, elle passe par le chat prive du owner, sans bruit, et en repart aussitot.
+export async function quietPhoto(token: string, photo: Photo): Promise<string> {
+  const { id, fileId } = await sendPhoto(token, OWNER_ID, photo, '', { disable_notification: true })
+  if (id) await tg(token, 'deleteMessage', { chat_id: OWNER_ID, message_id: id })
+  return fileId
+}
 // Credit photo (derniere ligne) : retire quand le message part sans la photo.
 export const withCredit = (text: string, credit?: string) => credit && text ? text + '\n\n' + credit : text
 export const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')

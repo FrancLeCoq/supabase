@@ -11,13 +11,15 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const b=o.body&&typeof o.body==='st
  if(u.startsWith('http://sb/rest/v1/')){const p=u.slice(18);
   if(p.startsWith('daily_news_log')){if(o.method==='POST'){w.posted.push(b);return Response.json([])}const m=decodeURIComponent(p).match(/slot=in\.\(([^)]*)\)/)[1].split(',');return Response.json(w.log.filter(r=>m.includes(r.slot)))}
   if(p.startsWith('publish_drafts')){if(o.method==='POST'){w.saved=b;return Response.json([{id:9}])}return Response.json(w.drafts)}
-  if(p.startsWith('feed_switch'))return Response.json((w.stopped||[]).map(key=>({key,label:null,stopped:true})));
+  if(p.startsWith('feed_switch'))return Response.json([...(w.stopped||[]).map(key=>({key,label:null,stopped:true,nets:[]})),...Object.entries(w.cut||{}).map(([key,nets])=>({key,label:null,stopped:false,nets}))]);
+  if(p.startsWith('social_queue')){(w.queue=w.queue||[]).push(b);return Response.json([])}
+  if(p.startsWith('rpc/social_account'))return Response.json(w.social?{token:'t',id:'1',ig:{id:'IG'}}:null);
   if(p.startsWith('news_focus')){const area=p.match(/area=eq\.(\w+)/)?.[1];return Response.json((w.focus||[]).filter(f=>!area||f.area===area))}
   if(p.startsWith('news_jobs'))return Response.json(o.method==='POST'?[{id:5}]:[{id:5}]);
   if(p.startsWith('rpc/start_long_search'))return Response.json(0);
   return Response.json([])}
  if(u.startsWith('http://sb/functions/v1/')){w.relay.push([u.split('/').pop(),b]);return new Response('ok')}
- if(u.includes('api.telegram.org')){w.tg.push([u.split('/').pop(),b]);return Response.json({ok:true,result:{message_id:1}})}
+ if(u.includes('api.telegram.org')){w.tg.push([u.split('/').pop(),o.body instanceof FormData?Object.fromEntries(o.body):b]);return Response.json({ok:true,result:{message_id:1,photo:[{file_id:'PH'}]}})}
  if(u.includes('trends24')){return w.trends?new Response('<ol class=trend-card__list><li><span class=trend-name><a href="https://twitter.com/search?q=A" class=trend-link>Clint Eastwood</a><span class=tweet-count data-count=813353>813K</span></span></li><li><a href="x" class=trend-link>L&#39;OM &amp; toi</a><span class=tweet-count data-count=""></span></li>'+['c','d','e','f'].map(x=>`<li><a href="x" class=trend-link>${x}</a><span class=tweet-count data-count=3958767>4M</span></li>`).join('')+'</ol><ol class=trend-card__list><li><a class=trend-link>VIEUX</a></li></ol>'):new Response('x',{status:500})}
  if(u.includes('getdaytrends'))return new Response('<div id="trends"><a class="string" href="/france/trend/Clint%20Eastwood/">Clint Eastwood</a><div class="desc"><span class="small text-muted">812.0K tweets</span></div>'+['b','c','d','e'].map(x=>`<a class="string" href="/france/trend/${x}/">${x}</a><div class="desc"><span class="small text-muted">1.2M tweets</span></div>`).join('')+'</div>');
  if(u.includes('googleapis')){const p=b.contents[0].parts[0].text;

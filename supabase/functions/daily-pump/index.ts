@@ -19,8 +19,8 @@
 
 import { proofread, stripTags, translateFr, webSearch } from '../_shared/ai.ts'
 import { off } from '../_shared/feeds.ts'
-import { markSent, postI18n } from '../_shared/publish.ts'
-import { queueNews } from '../_shared/social.ts'
+import { markSent } from '../_shared/publish.ts'
+import { publishNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const NL = String.fromCharCode(10)
@@ -273,12 +273,11 @@ Deno.serve(async (req: Request) => {
       const result = await generateMove(kind)
       if (!result.ok) { console.error('daily-pump echec:', result.reason); return }
       // EN (défaut) -> Crypto Coop, en HTML (gras). FR pré-enregistré (bouton 🇬🇧/🇫🇷).
-      const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: null, en: result.en, fr: result.fr })
-      if (!id) { console.error('daily-pump: envoi Telegram refuse'); return }
       // 480 caracteres au plus sur les reseaux : sans le projet si besoin, sinon la version courte.
       const fits = (s: string) => size(stripTags(s)) <= 480
       const slim = result.fr.replace(/\n\n🧩[^\n]*\n[^\n]*/u, '')
-      await queueNews(fits(result.fr) ? result.fr : fits(slim) ? slim : result.x || slim, '', result.x, undefined, result.fr)
+      const nets = { fr: fits(result.fr) ? result.fr : fits(slim) ? slim : result.x || slim, x: result.x, full: result.fr }
+      if (!await publishNews(botToken, 'crypto', { threadId: CRYPTO_THREAD_EN, photo: null, en: result.en, fr: result.fr }, nets)) { console.error('daily-pump: envoi Telegram refuse, ou rubrique arretee'); return }
       await markSent(slot)
       console.log('daily-pump poste:', result.logText.slice(0, 80))
     } catch (e) { console.error('daily-pump bg exception:', String(e)) }

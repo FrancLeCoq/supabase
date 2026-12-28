@@ -26,8 +26,8 @@
 import { esc, formatCall, isNone, proofread, stripTags } from '../_shared/ai.ts'
 import { focusOn, off } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
-import { queueNews } from '../_shared/social.ts'
+import { logTopic, markSent, sendDraft } from '../_shared/publish.ts'
+import { publishNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
 const NL = String.fromCharCode(10)
@@ -315,9 +315,7 @@ Deno.serve(async (req: Request) => {
         return
       }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
-      const { id } = await postI18n(botToken, { threadId: CRYPTO_THREAD_EN, photo: null, en, fr: frText })
-      if (!id) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse'); return }
-      await queueNews(result.social || frText, '', result.x, result.threads)
+      if (!await publishNews(botToken, 'crypto', { threadId: CRYPTO_THREAD_EN, photo: null, en, fr: frText }, { fr: result.social, x: result.x, threads: result.threads })) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse, ou rubrique arretee'); return }
       await logTopic(kind, result.logText || stripTags(en))
       await markSent(KIND_JOB[kind] || ('crypto-' + kind))
       console.log('daily-crypto[' + kind + '] posté:', (result.logText || stripTags(en)).slice(0, 80))
