@@ -6,7 +6,7 @@
 // ================================================================
 import { formatCall, stripTags, tfetch } from './ai.ts'
 import { instagram, publishDirect } from './instagram.ts'
-import { gifOf, isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
+import { type Found, gifOf, isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
 
 const X_FREE = 280, X_PAID = 25000
 export interface XAccount { token: string; id: string; org: string; name: string; paid?: boolean; ig?: { id: string; name: string }; tt?: { id: string; name: string }; yt?: { id: string; name: string } }
@@ -232,4 +232,13 @@ export async function bufferReport(): Promise<string[]> {
     return [(bad.length || off ? '⚠️ ' : '✅ ') + name + ' : ' + mine.filter((p: any) => p.status === 'sent').length + ' publies sur 24h' + (off ? ' - compte deconnecte dans Buffer' : ''),
       ...bad.map((p: any) => '   ❌ ' + String(p.text).slice(0, 50) + '... : ' + (p.error?.message || 'refus'))]
   })]
+}
+
+// /delete : ce que Buffer a publie, en un seul appel. Il ne sait pas l'effacer du reseau : seulement donner le lien.
+export async function recentBuffer(since: number): Promise<{ posts: Record<'x' | 'instagram' | 'tiktok' | 'youtube', Found[]>; error: string }> {
+  const acc = await xAccount(), r = acc && await gql(acc.token, 'query($i: PostsInput!) { posts(first: 100, input: $i) { edges { node { id status channelId text externalLink dueAt sentAt } } } }',
+    { i: { organizationId: acc.org, filter: { createdAt: { start: new Date(since).toISOString() } } } })
+  const all = (r?.data?.posts?.edges || []).map((e: any) => e.node).filter((p: any) => p.status === 'sent' || p.status === 'sending')
+  const on = (id?: string): Found[] => id ? all.filter((p: any) => p.channelId === id).map((p: any) => ({ id: p.id, text: String(p.text || ''), at: p.sentAt || p.dueAt || new Date().toISOString(), link: p.externalLink || '', ...(p.status === 'sent' ? {} : { sending: true }) })) : []
+  return { posts: { x: on(acc?.id), instagram: on(acc?.ig?.id), tiktok: on(acc?.tt?.id), youtube: on(acc?.yt?.id) }, error: r?.error || '' }
 }

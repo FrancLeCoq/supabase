@@ -24,7 +24,7 @@ export async function tfetch(input: string, init: RequestInit = {}, ms = 10000):
   try { return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) }) }
   catch (e) {
     // Une panne reseau cite l'adresse complete : jamais de jeton ni de cle dans les journaux.
-    const m = String((e as Error)?.message || ''), safe = m.replace(/\/bot\d+:[\w-]+/g, '/bot***').replace(/([?&](?:key|access_token|client_secret|fb_exchange_token)=)[^&\s)]+/g, '$1***')
+    const m = String((e as Error)?.message || ''), safe = m.replace(/\/bot\d+:[\w-]+/g, '/bot***').replace(/([?&](?:key|access_token|input_token|client_secret|fb_exchange_token)=)[^&\s)]+/g, '$1***')
     throw safe === m ? e : new Error(safe)
   }
 }

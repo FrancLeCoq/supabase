@@ -24,7 +24,7 @@ reset('');await post.publishPost('t','Best gift ever','',T|2|fc<<8);ok('French C
 reset('');await post.publishPost('t','Best gift ever','',T|2);ok('IA muette : publie quand meme',tgText()==='Best gift ever'&&sent()==='Best gift ever'&&!btn(),tgText(),sent())
 reset('');await post.publishPost('t','😂😂','',T|2);ok('emojis seuls',tgText()==='😂😂'&&sent()==='😂😂',tgText(),sent())
 reset('FR\nMerry Christmas');await post.publishPost('t','Joyeux Noël à tous et à toutes','',T|2);ok('francais : inchange',tgText()==='Joyeux Noël à tous et à toutes'&&sent()==='Joyeux Noël à tous et à toutes'&&i18n[0]?.en==='Merry Christmas',tgText(),sent())
-reset(EN);await post.publishPost('t','','animation:X',T|2);ok('sans texte',tgs.length>0&&!i18n.length&&!aiCalls,tgs)
+reset(EN);await post.publishPost('t','','animation:X',T|2);ok('sans texte : ni traduction ni bouton, mais /delete le retrouvera',tgs.length>0&&!tgs[0][1].reply_markup&&i18n.length===1&&!i18n[0].fr&&!i18n[0].en&&!aiCalls,tgs,i18n)
 reset(EN);ok('trop long',!await post.publishPost('t','a'.repeat(481),'',T|2)&&!nets.length)
 // programme
 row={id:3,text:'Best gift ever',media:'animation:X',places:T|2,home:null,en:null,fr:null,publish_at:null,claimed_at:null};reset(EN);await prog.progButton('t','ppgo:3:'+(T|2),{message_id:1});ok('postprog enregistre l original',patched[0]?.home==='en'&&patched[0].en==='Best gift ever'&&patched[0].fr==='Le plus beau cadeau',patched)

@@ -57,7 +57,7 @@ draft(); await cb('nw:img:9', O, preview); await msg(vid(60)); ok('60 Mo : refus
 draft(); await cb('nw:img:9', O, preview); await cb('pd:no:9', O, panel()); ok('annuler : plus rien en attente, pas repropose', !pend() && !D() && db.daily_news_log[0].slot === 'refused' && /annulée/.test(said()), pend(), said())
 draft(); await cb('nw:img:9', O, preview); db.publish_drafts = []; await msg(photo); ok('actu partie entre-temps : dit clairement', /déjà publiée ou annulée/.test(said()) && !btn().length, said())
 await cb('nw:txt:9', O, panel()); ok('bouton d\'une actu partie', /déjà publiée ou annulée/.test(said()), said())
-draft(); await cb('nw:img:9', O, preview); await msg({ text: '/commandes' }); ok('une commande passe normalement', /Tes 7 commandes/.test(said()), said())
+draft(); await cb('nw:img:9', O, preview); await msg({ text: '/commandes' }); ok('une commande passe normalement', /Tes 8 commandes/.test(said()), said())
 draft(); await cb('pd:x:9', O, preview); ok('ancien bouton « X seulement » : nouveau dialogue, rien de publie', /Où veux-tu publier/.test(said()) && !sent().length && D(), said())
 draft(); await cb('xm:ask:9', O, preview); ok('ancien bouton « Ajout média »', /Envoie-moi ta photo/.test(said()), said())
 draft({ html: false, photo_file_id: 'TABLEAU', log_slot: null }); await cb('pd:img:9', O, preview); ok('classement de course : publie dans son sujet comme avant', post()?.photo === 'TABLEAU' && /Publié dans The Chicken Coop/.test(said()) && !sent().length, tg)

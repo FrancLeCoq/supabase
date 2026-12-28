@@ -122,7 +122,8 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   let { id, fileId } = (o.photo && fits) ? await sendPhoto(token, chatId, o.photo, text, extra) : { id: 0, fileId: '' }
   if (!id && o.photoOnly) return { id: 0, fileId: '' }   // jamais de texte sans la photo
   if (!id) { fileId = ''; o = { ...o, en: noCredit(o.en), fr: noCredit(o.fr) }; id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text: noCredit(text), disable_web_page_preview: true, ...extra }))?.message_id) || 0 }
-  if (id && o.en && o.fr) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
+  // Aussi pour un texte dans une seule langue, ou sans texte : /delete retrouve le message par la.
+  if (id) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
   return { id, fileId }
 }
 

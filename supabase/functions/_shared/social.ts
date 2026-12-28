@@ -18,7 +18,7 @@ export interface Reply { data: any; error: string; expired: boolean }
 export async function meta(url: string, params: Record<string, string>, method = 'GET', ms = 25000): Promise<Reply> {
   try {
     const q = new URLSearchParams(params)
-    const res = method === 'GET' ? await tfetch(url + '?' + q, {}, ms) : await tfetch(url, { method, body: q }, ms)
+    const res = await (method === 'POST' ? tfetch(url, { method, body: q }, ms) : tfetch(url + '?' + q, method === 'GET' ? {} : { method }, ms))
     const data = await res.json().catch(() => null)
     if (res.ok && data) return { data, error: '', expired: false }
     const e = data?.error || {}
@@ -36,6 +36,22 @@ export async function loadAccount(name: Vault): Promise<any> {
   return a?.token && a?.id ? a : null
 }
 export const saveAccount = async (name: Vault, a: unknown) => !!await db('rpc/save_social_account', { method: 'POST', body: JSON.stringify({ p_name: name, p_account: a }) })
+
+// -- /delete : publications recentes, relues chez le reseau lui-meme --
+// sending : pas encore en ligne. hand : pourquoi le bot ne peut pas supprimer lui-meme, '' s'il le peut.
+export interface Found { id: string; text: string; at: string; link: string; sending?: boolean }
+export interface Recent { posts: Found[]; error: string; hand: string }
+export const NOTHING: Recent = { posts: [], error: '', hand: '' }
+// Autorisation qui manque au jeton, '' s'il l'a ou si Meta ne le dit pas.
+export async function lacks(base: string, token: string, need: string): Promise<string> {
+  const list = (await meta(base + 'debug_token', { input_token: token, access_token: token })).data?.data?.scopes
+  return Array.isArray(list) && !list.includes(need) ? need : ''
+}
+// '' si c'est supprime, sinon la raison.
+export async function erase(url: string, token: string): Promise<string> {
+  const r = await meta(url, { access_token: token }, 'DELETE')
+  return r.data && r.data.success !== false ? '' : r.expired ? 'jeton expiré, donne-m\'en un nouveau avec /reseaux' : r.error || 'refus sans explication'
+}
 
 // Instagram : en direct, sinon par Buffer.
 export const hasInstagram = async () => !!(await loadAccount('instagram') || (await loadAccount('buffer'))?.ig)
