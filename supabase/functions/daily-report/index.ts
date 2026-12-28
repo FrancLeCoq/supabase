@@ -1,7 +1,7 @@
 // ================================================================
 //  daily-report - rapport quotidien prive de Francis le coq.
 //
-//  Chaque jour a 22h40 (heure de Paris, cron avec force:true),
+//  Chaque jour a 22h55 (heure de Paris, cron avec force:true),
 //  envoie en DM (chat 6593812300) l'etat d'envoi des messages automatises,
 //  par rubrique.
 //
@@ -10,7 +10,7 @@
 //  UNIQUEMENT apres une publication Telegram reussie. Un message est
 //  marque OK (✅) s'il a ete REELLEMENT envoye aujourd hui.
 //
-//  { watch: true } : alerte si un creneau n'est pas parti 30 min apres l'heure, si la sauvegarde
+//  { watch: true } : alerte si un creneau n'est pas parti 45 min apres l'heure, si la sauvegarde
 //  du dimanche manque, ou si l'acces accorde par Meta arrive a sa fin.
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
@@ -24,7 +24,7 @@ import { db, markSent } from '../_shared/publish.ts'
 const NL = String.fromCharCode(10)
 const REPORT_CHAT_ID = 6593812300
 
-// Libelles = heure de PARIS (figee toute l'annee). Le tri se fait sur ces 5
+// Libelles = heure de PARIS (figee toute l'annee) ; le post part 1 a 15 min plus tard, au hasard. Le tri se fait sur ces 5
 // premiers caracteres "HH:MM". Les cles = job_key ecrits dans automation_sent.
 interface Group { title: string; items: [string, string][] }
 const GROUPS: Group[] = [
@@ -142,8 +142,8 @@ async function sendDM(token: string, text: string): Promise<boolean> {
   } catch (e) { console.error('sendDM exception', String(e)); return false }
 }
 
-// -- Alerte : creneau pas parti 30 minutes apres l'heure (cron "watch", toutes les
-//  10 min). Un seul message par creneau et par jour, rien si tout va bien.
+// -- Alerte : creneau pas parti 45 minutes apres l'heure, dont 1 a 15 de hasard (cron "watch",
+//  toutes les 10 min). Un seul message par creneau et par jour, rien si tout va bien.
 async function watch(token: string): Promise<string[]> {
   const status = await fetchStatus()
   if (!status) return []
@@ -151,9 +151,9 @@ async function watch(token: string): Promise<string[]> {
   const [h, m] = at.slice(-5).split(':').map(Number), now = h * 60 + m
   const alert = async (key: string, text: string) => { if (!status.crons.includes('alert-' + key) && await sendDM(token, text)) await markSent('alert-' + key) }
   const late = GROUPS.flatMap((g) => g.items.map(([job, label]) => ({ job, label, title: g.title, since: now - Number(label.slice(0, 2)) * 60 - Number(label.slice(3, 5)) })))
-    .filter((s) => s.since >= 30 && s.since < 60 && !status.crons.includes(s.job))
+    .filter((s) => s.since >= 45 && s.since < 75 && !status.crons.includes(s.job))
   for (const s of late) {
-    await alert(s.job, '🚨 Pas encore partie' + NL + NL + s.title + ' - ' + s.label + NL + NL + (s.job.startsWith('hot-wings') ? 'Cette photo vient du NAS : vérifie que le conteneur reddit-feed tourne. Il réessaie pendant 1 heure.' : 'Elle peut attendre ta validation plus haut dans ce chat, ou le bot réessaie encore. Le rapport de 22h40 te dira si elle est passée.'))
+    await alert(s.job, '🚨 Pas encore partie' + NL + NL + s.title + ' - ' + s.label + NL + NL + (s.job.startsWith('hot-wings') ? 'Cette photo vient du NAS : vérifie que le conteneur reddit-feed tourne. Il réessaie pendant 1 heure.' : 'Elle peut attendre ta validation plus haut dans ce chat, ou le bot réessaie encore. Le rapport de 22h55 te dira si elle est passée.'))
   }
   // Lundi matin : la copie du dimanche est-elle arrivee sur le NAS ?
   if (at.startsWith('Mon') && now >= 540 && now < 570) {

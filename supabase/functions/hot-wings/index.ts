@@ -2,17 +2,20 @@
 //  hot-wings — photo de 14h20 et de 21h40 (topic Hot Wings, 1488).
 //
 //  Le NAS choisit et telecharge la photo (Reddit bloque Supabase), puis
-//  l'envoie ici. L'IA ecrit un message different a chaque fois, EN + FR.
+//  l'envoie ici. Elle est gardee, puis publiee 1 a 15 min plus tard, au hasard
+//  (call_fn_soon). L'IA ecrit un message different a chaque fois, EN + FR.
 //  Boutons : acces au Golden Rooster par le bot + traduction FR.
 //
 //  POST ?time=14:20|21:40[&test=1], corps = la photo.
 //  Securite : x-nas-time + x-nas-sign (HMAC du token du bot, que le NAS a
-//  deja), ou x-cron-secret. Avec x-cron-secret, corps JSON { photo: <url> }.
-//  Reponse : { ok, error? }.
+//  deja), ou x-cron-secret. Avec x-cron-secret, corps JSON { photo: <url> },
+//  ou { held: true, time } pour la photo gardee.
+//  Reponse : { ok, later?, error? }.
 // ================================================================
 import { esc, formatCall, proofread } from '../_shared/ai.ts'
 import { fromNas } from '../_shared/nas.ts'
 import { db, logTopic, markSent, OWNER_ID, type Photo, postI18n, recentTopics } from '../_shared/publish.ts'
+import { dropPhoto, heldPhoto, holdPhoto } from '../_shared/uploads.ts'
 
 const NL = String.fromCharCode(10)
 const THREAD = 1488
@@ -32,13 +35,19 @@ const NOON: Slot = {
 }
 const EVENING: Slot = {
   job: 'hot-wings-evening',
-  goal: 'It is 9:40 pm. Wish the reader a lovely, sweet and gentle evening, then invite them to the private group for more comforting photos and videos (always name "photos and videos").',
+  goal: 'It is almost 10 pm. Wish the reader a lovely, sweet and gentle evening, then invite them to the private group for more comforting photos and videos (always name "photos and videos").',
   angles: ['the end of a long day', 'a soft blanket and dim lights', 'a candle or a glass of wine', 'the quiet of the evening', 'a tender little note', 'the night falling', 'a slow bath', 'music playing low', 'the sofa calling', 'letting go of the stress of the day'],
   buttons: ['🌙 More sweetness', '💋 Keep the evening going', '✨ More this way', '🕯️ Come unwind', '🌶️ A softer night'],
   backup: [['Have a lovely, gentle evening. More comforting photos and videos are waiting for you. 🌙', "Belle et douce soirée à toi. D'autres photos et vidéos réconfortantes t'attendent. 🌙"],
     ['The day is over, time to unwind. Sweet evening, and see you just behind the door. 🕯️', 'La journée est finie, place à la détente. Douce soirée, on t\'attend juste derrière la porte. 🕯️'],
     ['Lights down, shoulders down. Enjoy a soft evening with a little more comfort. ✨', "Lumières tamisées, épaules relâchées. Passe une douce soirée, avec un peu plus de réconfort. ✨"]],
 }
+
+// Ce que Telegram accepte comme photo : JPEG, PNG ou WebP de 10 Mo au plus. Le reste est refuse tout de suite, pour que le NAS en choisisse une autre.
+const isPhoto = (b: Uint8Array) => b.length < 10485760 && /^(ffd8ff|89504e47|52494646.{8}57454250)/.test([...b.subarray(0, 12)].map((x) => x.toString(16).padStart(2, '0')).join(''))
+// Vrai si la photo attend son tour. Au moindre souci, elle part tout de suite, comme avant.
+const wait = async (slot: Slot, time: string, bytes: Uint8Array) => await holdPhoto(slot.job, bytes)
+  && !!await db('rpc/call_fn_soon', { method: 'POST', body: JSON.stringify({ p_fn: 'hot-wings', p_body: { held: true, time } }) })
 
 async function write(slot: Slot): Promise<[string, string]> {
   const recent = (await recentTopics('eq.' + LOG, 240)).map((t) => t.summary)
@@ -68,35 +77,46 @@ Deno.serve(async (req: Request) => {
   const reply = (body: unknown, status = 200) => Response.json(body, { status })
   const secret = Deno.env.get('CRON_SECRET'), token = Deno.env.get('BOT_TOKEN')
   if (!secret || !token) return reply({ ok: false, error: 'missing config' }, 500)
-  const q = new URL(req.url).searchParams, time = q.get('time') || '', test = q.get('test') === '1'
-  const internal = req.headers.get('x-cron-secret') === secret
+  const q = new URL(req.url).searchParams, test = q.get('test') === '1'
+  const internal = req.headers.get('x-cron-secret') === secret, body = internal ? await req.json().catch(() => null) : null
+  const held = body?.held === true, time = q.get('time') || String(body?.time || '')
   if (!internal && !await fromNas(req, token, 'hot-wings', time + ':' + (test ? '1' : '0'))) return reply({ ok: false, error: 'forbidden' }, 403)
   if (req.method !== 'POST' || !/^\d\d:\d\d$/.test(time)) return reply({ ok: false, error: 'bad request' }, 400)
 
+  const slot = Number(time.slice(0, 2)) < 18 ? NOON : EVENING
   let photo: Photo = null
   try {
-    if (internal) photo = { url: String((await req.json()).photo || '') }
+    if (held) {
+      const bytes = await heldPhoto(slot.job)
+      if (bytes) photo = { bytes, mime: 'image/jpeg' }
+    } else if (internal) photo = { url: String(body?.photo || '') }
     else {
       const bytes = new Uint8Array(await req.arrayBuffer())
       if (bytes.length > 1000) photo = { bytes, mime: 'image/jpeg' }
     }
   } catch { /* corps invalide */ }
-  if (!photo) return reply({ ok: false, error: 'photo' }, 400)
+  // 503 : la base rappelle une minute plus tard (retry_failed_fn_calls).
+  if (!photo) return reply({ ok: false, error: 'photo' }, held ? 503 : 400)
 
-  const slot = Number(time.slice(0, 2)) < 18 ? NOON : EVENING
   // Le NAS retente en cas de coupure : jamais deux photos pour un meme creneau.
   if (!test) {
     const sent = await db('automation_sent?day=eq.' + new Date().toISOString().slice(0, 10) + '&job_key=eq.' + slot.job + '&select=job_key')
     if (sent && (await sent.json()).length) return reply({ ok: true, already: true })
+    if (!internal && 'bytes' in photo && isPhoto(photo.bytes)) {
+      const queued = await db('social_queue?fn=eq.hot-wings&select=id&limit=1')
+      if (queued && (await queued.json()).length) return reply({ ok: true, already: true })
+      if (await wait(slot, time, photo.bytes)) return reply({ ok: true, later: true })
+    }
   }
   const [en, fr] = await write(slot)
   const r = await postI18n(token, { threadId: test ? 0 : THREAD, chatId: test ? OWNER_ID : undefined, photo, photoOnly: true, en: esc(en), fr: esc(fr), protect: true, rows: [[{ text: pick(slot.buttons), url: LINK }]] })
   if (!r.id) {
     // Debut du fichier : dit si le NAS a envoye autre chose qu'une image.
     if ('bytes' in photo) console.error('hot-wings: fichier refuse', photo.bytes.length, new TextDecoder('latin1').decode(photo.bytes.subarray(0, 160)).replace(/[^\x20-\x7e]/g, '.'))
-    return reply({ ok: false, error: 'photo' })
+    return reply({ ok: false, error: 'photo' }, held ? 503 : 200)
   }
   if (!test) { await markSent(slot.job); await logTopic(LOG, en) }
+  if (held) await dropPhoto(slot.job)
   console.log('hot-wings', time, test ? 'test' : 'poste', en)
   return reply({ ok: true, en, fr })
 })
