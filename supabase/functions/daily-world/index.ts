@@ -19,8 +19,8 @@ import { focusOn, off } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Next, published, readCarry, relay } from '../_shared/news.ts'
 import type { Beat } from '../_shared/press.ts'
 import { themePhoto } from '../_shared/theme-photo.ts'
-import { logTopic, markSent, type Photo, postI18n, sendDraft, withCredit } from '../_shared/publish.ts'
-import { queueNews } from '../_shared/social.ts'
+import { logTopic, markSent, type Photo, sendDraft, withCredit } from '../_shared/publish.ts'
+import { publishNews } from '../_shared/social.ts'
 
 const NL = String.fromCharCode(10)
 const WORLD_THREAD = 1489          // World Roost
@@ -121,9 +121,8 @@ Deno.serve(async (req: Request) => {
         await sendDraft(token, { en: r.en, fr: r.fr, threadId, home: french ? 'fr' : 'en', photo: r.photo, logSlot: kind, logText: r.logText, label: '⚠️ ' + (french ? 'French Coop' : 'World Roost') + ' — aucun article retrouvé, à toi de valider' })
         console.log('daily-world[' + kind + '] a valider par le owner', r.trace.join(' / ')); return
       }
-      const { id, fileId } = await postI18n(token, { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })
-      if (!id) { console.error('daily-world[' + kind + '] envoi Telegram refuse'); return }
-      await queueNews(r.fr, fileId)   // 5 a 40 min plus tard
+      // Les reseaux : 5 a 40 min plus tard.
+      if (!await publishNews(token, areaOf(kind), { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })) { console.error('daily-world[' + kind + '] envoi Telegram refuse, ou rubrique arretee'); return }
       await logTopic(kind, r.logText, r.imageUrl, r.credit)
       await markSent(SLOTS[kind].job)
       console.log('daily-world[' + kind + '] poste, photo:', !!r.photo, r.trace.join(' / '))

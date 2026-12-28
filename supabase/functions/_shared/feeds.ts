@@ -1,29 +1,35 @@
 // ================================================================
 //  _shared/feeds.ts — publications automatiques : rubriques et creneaux.
-//    /stop et /stophot arretent une rubrique (table feed_switch) ;
+//    /stop et /stophot arretent une rubrique (table feed_switch), partout ou
+//    seulement sur certaines plateformes ;
 //    /focus met un sujet en avant dans une rubrique (table news_focus).
 //  Chaque fonction programmee demande « off(cle) » avant de travailler.
 //  Base injoignable : tout continue comme d'habitude.
 // ================================================================
 import { db } from './publish.ts'
 
-export interface Feed { key: string; name: string; what: string }
+// Plateformes, dans l'ordre des cases de /stop. TikTok et YouTube ne recoivent jamais rien d'automatique.
+export const PLATFORMS = [{ key: 'tg', name: 'Telegram' }, { key: 'x', name: 'X' }, { key: 'threads', name: 'Threads' }, { key: 'facebook', name: 'Facebook' }, { key: 'instagram', name: 'Instagram' }]
+const TELEGRAM = ['tg'], EVERYWHERE = PLATFORMS.map((p) => p.key)
+// on : plateformes ou la rubrique publie. Instagram demande une photo : jamais pour la crypto.
+export interface Feed { key: string; name: string; what: string; on: string[] }
 // Meme ordre que les sujets Telegram du groupe.
 export const COOP_FEEDS: Feed[] = [
-  { key: 'general', name: '💬 General', what: 'bonjour et bonne nuit' },
-  { key: 'fr', name: '🇫🇷 French Coop', what: '3 actus par jour' },
-  { key: 'hotwings', name: '🔥 Hot Wings', what: '2 photos par jour' },
-  { key: 'world', name: '🌍 World Roost', what: '5 actus par jour' },
-  { key: 'crypto', name: '💲 Crypto Coop', what: '3 actus, 1 hausse et 1 baisse par jour' },
-  { key: 'f1', name: '🏎️ Formula 1', what: 'actu de 18h55' },
-  { key: 'motogp', name: '🏍️ MotoGP', what: 'actu de 18h55' },
+  { key: 'general', name: '💬 General', what: 'bonjour et bonne nuit', on: TELEGRAM },
+  { key: 'fr', name: '🇫🇷 French Coop', what: '3 actus par jour', on: EVERYWHERE },
+  { key: 'hotwings', name: '🔥 Hot Wings', what: '2 photos par jour', on: TELEGRAM },
+  { key: 'world', name: '🌍 World Roost', what: '5 actus par jour', on: EVERYWHERE },
+  { key: 'crypto', name: '💲 Crypto Coop', what: '3 actus, 1 hausse et 1 baisse par jour', on: EVERYWHERE.filter((p) => p !== 'instagram') },
+  { key: 'f1', name: '🏎️ Formula 1', what: 'actu de 18h55', on: TELEGRAM },
+  { key: 'motogp', name: '🏍️ MotoGP', what: 'actu de 18h55', on: TELEGRAM },
 ]
 // Golden Rooster. Les sujets alimentes par le NAS s'ajoutent d'eux-memes : « nas:<sujet Telegram> », annonces par feed.py.
 export const NAS = 'nas'
 export const HOT_FEEDS: Feed[] = [
-  { key: 'hotnews', name: '🌶️ Hot News', what: '3 actus par jour' },
-  { key: NAS, name: '🖼️ Toutes les images du NAS', what: '1 par heure, de 8h à 22h' },
+  { key: 'hotnews', name: '🌶️ Hot News', what: '3 actus par jour', on: TELEGRAM },
+  { key: NAS, name: '🖼️ Toutes les images du NAS', what: '1 par heure, de 8h à 22h', on: TELEGRAM },
 ]
+export const nasFeed = (key: string, label: string): Feed => ({ key, name: '🖼️ ' + label, what: '', on: TELEGRAM })
 
 // Creneaux, heure de Paris ; le post part 1 a 15 min plus tard. job : cle ecrite dans automation_sent.
 // feeds : rubriques qui le publient (l'actu de 18h55 a deux sports : elle s'arrete si les deux sont arretes). focus : ce creneau suit /focus.
@@ -41,17 +47,32 @@ export const SLOTS: Slot[] = [
 ]
 
 // -- Interrupteurs ----------------------------------------------
-export interface Switch { key: string; label: string | null; stopped: boolean }
+// stopped : arretee partout. nets : sinon, les plateformes ou elle est arretee.
+export interface Switch { key: string; label: string | null; stopped: boolean; nets?: string[] }
 export async function switches(): Promise<Switch[] | null> {
-  const res = await db('feed_switch?select=key,label,stopped')
+  const res = await db('feed_switch?select=key,label,stopped,nets')
   return res ? await res.json() : null
 }
 export const stopped = async () => new Set(((await switches()) || []).filter((s) => s.stopped).map((s) => s.key))
 export const off = async (key: string) => (await stopped()).has(key)
-// Un creneau est arrete quand toutes ses rubriques le sont.
+// Plateformes ou une rubrique est arretee.
+export const cutOn = (f: Feed, s?: Switch) => f.on.filter((p) => s?.stopped || s?.nets?.includes(p))
+// Plateformes ou elle publie encore.
+export async function openOn(key: string): Promise<Set<string>> {
+  const f = COOP_FEEDS.find((x) => x.key === key), s = ((await switches()) || []).find((x) => x.key === key)
+  return new Set(f ? f.on.filter((p) => !cutOn(f, s).includes(p)) : [])
+}
+// Un creneau est arrete quand toutes ses rubriques le sont, partout.
 export const slotOff = (s: Slot, list: Set<string>) => s.feeds.every((f) => list.has(f))
-export const setSwitches = async (keys: string[], stop: boolean): Promise<boolean> => !keys.length || !!await db('feed_switch?on_conflict=key', { method: 'POST',
-  body: JSON.stringify(keys.map((key) => ({ key, stopped: stop, updated_at: new Date().toISOString() }))) }, 'resolution=merge-duplicates,return=minimal')
+// cut : plateformes a arreter, vide pour tout relancer.
+export const setSwitches = async (rows: { feed: Feed; cut: string[] }[]): Promise<boolean> => !rows.length || !!await db('feed_switch?on_conflict=key', { method: 'POST',
+  body: JSON.stringify(rows.map(({ feed, cut }) => { const all = feed.on.every((p) => cut.includes(p)); return { key: feed.key, stopped: all, nets: all ? [] : cut, updated_at: new Date().toISOString() } })) }, 'resolution=merge-duplicates,return=minimal')
+// Copies d'une actu en attente pour les reseaux (5 a 40 min, table social_queue), marquees « rubrique-plateforme ».
+export const copyTag = (feed: string, platform: string) => feed + '-' + platform
+export async function dropCopies(tags: string[]): Promise<number> {
+  const res = tags.length ? await db('social_queue?body->>copy=in.(' + tags.join(',') + ')&select=id', { method: 'DELETE' }, 'return=representation') : null
+  return res ? (await res.json()).length : 0
+}
 
 // -- Sujets mis en avant ----------------------------------------
 export interface Focus { id: number; area: string; subject: string; until: string | null }

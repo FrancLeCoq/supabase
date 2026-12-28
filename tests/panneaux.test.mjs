@@ -42,6 +42,31 @@ await cb('sw:hot:nas:12=1'); ok('un sujet du NAS arrete, son nom reste', db.feed
 await cb('sw:hot:nas=1'); ok('toutes les images arretees : le detail se cache', has('sw:hot:nas=0') && !has('sw:hot:nas:12=0'), keys())
 await cb('sw:hot:*=0'); ok('tout relancer : le detail cache aussi', !db.feed_switch.some((s) => s.stopped), db.feed_switch)
 await cb('sw:hot:*=1'); ok('tout arreter : les deux grandes rubriques', db.feed_switch.filter((s) => s.stopped).map((s) => s.key).sort().join() === 'hotnews,nas', db.feed_switch)
+ok('/stophot : aucune case de plateforme, rouge si arrete', !keys().some((b) => /cases/.test(b.callback_data)) && keys().some((b) => b.text === '🔴 🌶️ Hot News') && !/partiel/.test(text()), keys(), text())
+
+// -- /stop, plateforme par plateforme. Cases : Telegram 1, X 2, Threads 4, Facebook 8, Instagram 16.
+const row = (key) => db.feed_switch.find((s) => s.key === key), lamp = (name) => keys().find((b) => b.text.includes(name))?.text.split(' ')[0]
+const copies = (...tags) => { db.social_queue = tags.map((copy, id) => ({ id, fn: 'threads', body: { text: 'T', copy } })) }, waiting = () => db.social_queue.map((q) => q.body.copy).join()
+reset(); copies(); await msg({ text: '/stop' })
+ok('cases : toutes cochees au depart, sous « Tout arrêter »', ['Toutes les plateformes', 'Telegram', 'X', 'Threads', 'Facebook', 'Instagram'].every((n) => keys().some((b) => b.text === '✅ ' + n)) && keys().findIndex((b) => /Tout arrêter/.test(b.text)) < keys().findIndex((b) => /Toutes les/.test(b.text)) && has('sw:coop:cases=0') && has('sw:coop:cases=29'), keys())
+await cb('sw:coop:cases=29'); ok('X decoche : lui seul, rien n\'est encore arrete', keys().some((b) => b.text === '⬜ X') && keys().some((b) => b.text === '⬜ Toutes les plateformes') && keys().filter((b) => /^✅/.test(b.text)).length === 4 && has('sw:coop:cases=31') && has('sw:coop:world=1:29') && !db.feed_switch.length, keys())
+await cb('sw:coop:cases=0'); ok('tout decoche : demande d\'en cocher une', /Coche au moins une plateforme/.test(text()) && !keys().some((b) => /Tout arrêter|Tout relancer/.test(b.text)) && has('sw:coop:cases=2'), text(), keys())
+await cb('sw:coop:world=1:0'); ok('rubrique touchee sans case : rien ne s\'arrete', !db.feed_switch.length && /Aucune plateforme/.test(text()), text())
+copies('world-x', 'world-threads', 'world-facebook', 'fr-x'); await cb('sw:coop:world=1:6')
+ok('World Roost arrete sur X et Threads : orange', row('world').stopped === false && row('world').nets.join() === 'x,threads' && lamp('World Roost') === '🟠' && lamp('French Coop') === '🟢' && /arrêté sur X et Threads\./.test(text()) && /<i>arrêté sur X et Threads<\/i>/.test(text()), db.feed_switch, text())
+ok('leurs copies en attente sont annulees, pas les autres', waiting() === 'world-facebook,fr-x' && /annulé \(2\)/.test(text()), waiting(), text())
+ok('les cases restent, le meme bouton relance', has('sw:coop:world=0:6') && has('sw:coop:*=0:6') && keys().some((b) => b.text === '⏸️ Tout arrêter sur X et Threads') && long(), keys())
+await cb('sw:coop:world=0:2'); ok('X relance, Threads reste arrete', row('world').nets.join() === 'threads' && lamp('World Roost') === '🟠' && /c'est reparti sur X/.test(text()), db.feed_switch, text())
+await cb('sw:coop:world=1'); ok('tout coche : arret total, rouge', row('world').stopped === true && !row('world').nets.length && lamp('World Roost') === '🔴' && /plus rien ne part/.test(text()), db.feed_switch)
+await cb('sw:coop:world=0:1'); ok('arret total, puis Telegram seul relance : orange', row('world').stopped === false && row('world').nets.join() === 'x,threads,facebook,instagram' && lamp('World Roost') === '🟠', db.feed_switch)
+await cb('sw:coop:world=0'); ok('relance partout : vert', !row('world').nets.length && lamp('World Roost') === '🟢', db.feed_switch)
+await cb('sw:coop:general=1:2'); ok('General sur X : le dit, rien ne change', !row('general') && /General<\/b> ne part que sur Telegram/.test(text()), text())
+await cb('sw:coop:general=1:1'); ok('General sur Telegram : c\'est un arret total', row('general').stopped === true && lamp('General') === '🔴', db.feed_switch)
+await cb('sw:coop:crypto=1:15'); ok('Crypto n\'est jamais sur Instagram : les quatre autres suffisent', row('crypto').stopped === true && lamp('Crypto Coop') === '🔴', db.feed_switch)
+reset(); copies('fr-facebook', 'crypto-facebook', 'crypto-x'); await cb('sw:coop:*=1:8'); ok('tout arreter sur Facebook : les trois rubriques concernees', db.feed_switch.map((s) => s.key + '-' + s.nets).sort().join() === 'crypto-facebook,fr-facebook,world-facebook' && waiting() === 'crypto-x' && /Tout est arrêté sur Facebook/.test(text()) && lamp('General') === '🟢', db.feed_switch, text())
+await cb('sw:coop:*=0:8'); ok('tout relancer sur Facebook', db.feed_switch.every((s) => !s.stopped && !s.nets.length) && !has('sw:coop:*=0:8'), db.feed_switch)
+reset(); await cb('sw:coop:world=1:2', 42); ok('cases d\'un autre que le owner : rien', !db.feed_switch.length, db.feed_switch)
+
 reset(); await msg({ text: '/stop' }, 42); await cb('sw:coop:world=1', 42); ok('un autre que le owner : rien', !db.feed_switch.length, db.feed_switch)
 await msg({ text: '/stop' }); await cb('sw:coop:inconnu=1'); ok('rubrique inconnue : rien d\'enregistre', !db.feed_switch.length, db.feed_switch)
 
