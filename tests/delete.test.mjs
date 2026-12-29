@@ -109,7 +109,8 @@ await cb('dl:p:' + id + ':2'); ok('derniere page', /page 3 sur 3/.test(text()) &
 db.news_i18n = Array.from({ length: 8 }, (_, n) => T(COOP, 100 + n, 10 + n, ('mot' + n + ' ').repeat(80))); await open(); ok('message et boutons dans les limites de Telegram', plain(text()).length < 4096 && datas().every((d) => d.length <= 64), text().length)
 
 // -- Controle sans rien changer
-seed(); const ask = async (key) => (await F['bot-handler'](new Request('http://x', { method: 'POST', headers: { 'x-cron-secret': key }, body: JSON.stringify({ delete: 'status' }) }))), r = await (await ask('cs')).json()
+seed(); db.social_queue.push({ id: 80, fn: 'daily-crypto', body: { slot: 'midday' } }); const ask = async (key) => (await F['bot-handler'](new Request('http://x', { method: 'POST', headers: { 'x-cron-secret': key }, body: JSON.stringify({ delete: 'status' }) }))), r = await (await ask('cs')).json()
 ok('controle : ce que /delete verrait', r.total === 7 && r.hand.x === 'buffer' && !r.hand.threads && r.items[1][2] === 'tg site x threads facebook' && !deleted.length && !killed(), r)
+ok('fonction programmee dans la file : ignoree', !JSON.stringify(r).includes('daily-crypto') && db.social_queue.length === 4, r)
 ok('controle : refuse sans le secret', (await ask('faux')).status === 403)
 fin()

@@ -46,7 +46,8 @@ async function collect(): Promise<Omit<List, 'mask'> & { scopes: Record<string, 
   const site = (q: string): Promise<Set<number> | null> => tfetch(functions + 'site-feed' + q, {}, 12000).then(async (r) => r.ok ? new Set<number>((await r.json()).items.map((i: any) => Number(i.id))) : null).catch(() => null)
   const [texts, queue, coop, golden, threads, facebook, direct, buffer] = await Promise.all([
     db('news_i18n?chat_id=in.(' + COOP_CHAT_ID + ',' + GOLDEN.chatId + ')&created_at=gte.' + encodeURIComponent(new Date(since).toISOString()) + '&select=chat_id,message_id,fr,en,created_at,off_site&order=created_at').then(async (r) => r ? await r.json() as any[] : null),
-    db('social_queue?select=id,fn,body,publish_at').then(async (r) => r ? await r.json() as any[] : []),
+    // La file porte aussi les fonctions programmees du bot : seules les copies d'actus comptent.
+    db('social_queue?fn=in.(threads,facebook,buffer)&select=id,fn,body,publish_at').then(async (r) => r ? await r.json() as any[] : []),
     site(''), site('?hot=1'), recentThreads(since), recentPage(since), recentInstagram(since), recentBuffer(since),
   ])
   const items: (Item & { set: Set<string> })[] = []
