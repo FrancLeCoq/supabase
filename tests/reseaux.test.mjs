@@ -47,6 +47,13 @@ await cb('ne:see:instagram'); ok('Instagram en direct : suit Facebook', /Relié 
 meta = { 'debug_token': { data: { scopes: ['public_profile', 'pages_manage_posts', 'business_management'] } } }; await cb('ne:key:facebook'); ok('jeton deja la : ce qu\'il a, et ce qui manque', /<code>business_management<\/code>\n/.test(text()) && /<code>instagram_manage_contents<\/code> 🆕/.test(text()) && !/pages_manage_posts<\/code> 🆕|public_profile/.test(text()) && /Cas d'utilisation/.test(text()), text())
 reset(); await cb('ne:key:threads'); ok('premiere liaison : la liste, sans nouveaute', /<code>threads_delete<\/code>/.test(text()) && !/🆕/.test(text()) && !asked.length, text())
 
+// -- Facebook, jeton permanent d'un utilisateur systeme : envoye seul, garde tel quel
+reset(); meta = { 'debug_token': { data: { is_valid: true, type: 'SYSTEM_USER', expires_at: 0, scopes: ['pages_manage_posts', 'instagram_manage_contents'] } }, 'me/accounts': { data: [{ id: '55', name: 'Coq', access_token: 'PAGE' }] }, '/55': { instagram_business_account: { id: '77', username: 'coqig' } }, 'content_publishing_limit': { data: [] } }
+await cb('ne:key:facebook'); ok('la possibilite est dite', /jeton permanent/.test(text()) && !/\d{4}<\/b>/.test(text()), text())
+await msg({ text: JETON }); ok('jeton permanent seul : relie sans echange', gone() && saved.join() === 'facebook,instagram' && vault.facebook.lasting === true && !asked.some((a) => /oauth/.test(a)) && !pend(), saved, asked, text())
+await cb('ne:see:facebook'); ok('dit qu\'il n\'y a rien a renouveler', /Jeton permanent : rien à renouveler/.test(text()), text())
+reset(); meta = { 'debug_token': { data: { is_valid: true, type: 'USER', expires_at: 0 } } }; await cb('ne:key:facebook'); await msg({ text: JETON }); ok('jeton ordinaire seul : il manque le reste', /Il manque l'identifiant de l'application, la clé secrète/.test(text()) && !saved.length, text())
+
 // -- Buffer : X, Instagram, TikTok, YouTube
 reset(); await cb('ne:see:tiktok'); ok('TikTok sans Buffer : le relier d\'abord', /relie-le d'abord/.test(text()) && datas() === 'ne:key:buffer,ne:menu', text())
 await cb('ne:key:buffer'); await msg({ text: 'faux' + CLE }); ok('cle Buffer refusee', /refuse : Unauthorized/.test(text()) && gone() && pend() === 'net:buffer' && !saved.length, text())

@@ -5,14 +5,21 @@ import { stripTags } from './ai.ts'
 import { accessError, erase, isClip, loadAccount, meta, NOTHING, photoLink, type Recent, rights, saveAccount } from './social.ts'
 
 export const API = 'https://graph.facebook.com/v26.0/'
-export interface Page { token: string; id: string; name: string }
+// lasting : jeton d'un « utilisateur systeme » de Meta Business, qui n'expire pas.
+export interface Page { token: string; id: string; name: string; lasting?: boolean }
 export const facebookPage = (): Promise<Page | null> => loadAccount('facebook')
 
+// Un jeton sans date de fin se garde tel quel : rien a echanger, rien a renouveler.
+export async function isLasting(token: string): Promise<boolean> {
+  const d = (await meta(API + 'debug_token', { input_token: token, access_token: token })).data?.data
+  return !!d?.is_valid && d.type === 'SYSTEM_USER' && d.expires_at === 0
+}
 // Relie la page : jeton court + identifiants de l'application -> jeton long ->
 // jeton de la page. La cle secrete n'est pas gardee.
 export async function connectPage(token: string, appId: string, secret: string, want = ''): Promise<{ name: string; error: string }> {
   const no = (error: string) => { console.error('facebook: liaison refusee', error); return { name: '', error } }
-  const long = await meta(API + 'oauth/access_token', { grant_type: 'fb_exchange_token', client_id: appId, client_secret: secret, fb_exchange_token: token })
+  const lasting = await isLasting(token)
+  const long = lasting ? { data: { access_token: token }, error: '' } : await meta(API + 'oauth/access_token', { grant_type: 'fb_exchange_token', client_id: appId, client_secret: secret, fb_exchange_token: token })
   if (!long.data?.access_token) return no(long.error)
   const r = await meta(API + 'me/accounts', { fields: 'id,name,access_token', limit: '100', access_token: long.data.access_token })
   if (!r.data) {
@@ -26,7 +33,7 @@ export async function connectPage(token: string, appId: string, secret: string, 
   const current = want ? '' : (await facebookPage())?.id
   const page = want ? pages.find((p) => p.id === want) : pages.find((p) => p.id === current) || (pages.length === 1 ? pages[0] : null)
   if (!page) return no(pages.length ? 'plusieurs pages trouvées. Ajoute l\'identifiant de la bonne à la fin : ' + pages.map((p) => p.name + ' = ' + p.id).join(', ') : 'aucune page trouvée avec ce jeton')
-  const ok = await saveAccount('facebook', { token: page.access_token, id: String(page.id), name: page.name })
+  const ok = await saveAccount('facebook', { token: page.access_token, id: String(page.id), name: page.name, ...(lasting ? { lasting } : {}) })
   return ok ? { name: page.name, error: '' } : no('enregistrement impossible')
 }
 
