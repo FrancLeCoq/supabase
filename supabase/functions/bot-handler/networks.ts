@@ -44,12 +44,12 @@ async function view(net: Exclude<Net, 'x'>): Promise<Panel> {
   const head = title(net) + '\n\n'
   if (net === 'threads') {
     const a = await account()
-    return { text: head + (!a ? '🔴 Aucun compte relié.' : a.blocked ? '🟠 <b>@' + esc(a.username) + '</b> est relié, mais Meta attend une action : ouvre threads.com, connecte-toi et suis ses instructions.' : '🟢 Relié : <b>@' + esc(a.username) + '</b>\n\n' + POSTS),
+    return { text: head + (!a ? '🔴 Aucun compte relié.' : a.blocked ? '🟠 <b>@' + esc(a.username) + '</b> est relié, mais Meta attend une action : ouvre threads.com, connecte-toi et suis ses instructions.' : '🟢 Relié : <b>@' + esc(a.username) + '</b>\n\n' + POSTS + await lacks('threads')),
       rows: [btn(a ? '🔑 Nouveau jeton' : '🔑 Relier Threads', 'ne:key:threads'), BACK] }
   }
   if (net === 'facebook') {
     const p = await facebookPage(), end = p ? await accessUntil() : 0
-    return { text: head + (!p ? '🔴 Aucune page reliée.' : '🟢 Page reliée : <b>' + esc(p.name) + '</b>' + (end ? '\n📅 Accès accordé par Meta jusqu\'au ' + new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long' }).format(new Date(end)) + '. Je te préviens avant.' : '') + '\n\n' + POSTS + ' Instagram suit la même liaison.'),
+    return { text: head + (!p ? '🔴 Aucune page reliée.' : '🟢 Page reliée : <b>' + esc(p.name) + '</b>' + (end ? '\n📅 Accès accordé par Meta jusqu\'au ' + new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'long' }).format(new Date(end)) + '. Je te préviens avant.' : '') + '\n\n' + POSTS + ' Instagram suit la même liaison.' + await lacks('facebook')),
       rows: [btn(p ? '🔑 Nouveau jeton' : '🔑 Relier Facebook', 'ne:key:facebook'), BACK] }
   }
   // Instagram en direct ; sinon le jeton de la page suffit si le compte vient d'y etre associe ; sinon Buffer.
@@ -70,7 +70,7 @@ async function view(net: Exclude<Net, 'x'>): Promise<Panel> {
 // -- Cles : demandees par un bouton, puis lues dans la reponse du owner --
 const LOCK = '\n\n🔒 J\'efface ton message dès que je l\'ai lu, et la clé est rangée dans un coffre.'
 const ASK: Record<Vault, string> = {
-  threads: '🧵 <b>Relier Threads</b>\n\nEnvoie-moi le <b>jeton</b>. S\'il ne dure qu\'une heure, ajoute à la suite, dans le même message, la <b>clé secrète</b> de l\'application Threads : je l\'échange contre un jeton de 60 jours, que je renouvelle ensuite tout seul.',
+  threads: '🧵 <b>Relier Threads</b>\n\nEnvoie-moi le <b>jeton</b> (developers.facebook.com/tools/explorer : choisis ton application, threads.net à la place de Facebook, ajoute les autorisations ci-dessous, puis génère-le). S\'il ne dure qu\'une heure, ajoute à la suite, dans le même message, la <b>clé secrète</b> de l\'application Threads : je l\'échange contre un jeton de 60 jours, que je renouvelle ensuite tout seul.',
   facebook: '📘 <b>Relier la page Facebook</b>\n\nEnvoie-moi, dans <b>un seul message</b> et dans l\'ordre que tu veux :\n• le <b>jeton</b> (developers.facebook.com/tools/explorer : choisis ton application, puis génère-le)\n• l\'<b>identifiant de l\'application</b>\n• sa <b>clé secrète</b> (32 caractères)\n\nInstagram suit automatiquement.',
   buffer: '𝕏 <b>Relier X par Buffer</b>\n\nEnvoie-moi la <b>clé d\'API</b> de ton compte Buffer. Instagram, TikTok et YouTube suivent automatiquement s\'ils sont dans ce Buffer.',
 }
@@ -84,6 +84,12 @@ async function ticks(vault: Vault): Promise<string> {
   return '\n\n☑️ Autorisations à cocher en générant le jeton :\n' + [...new Set([...have, ...need])].map((s) => '<code>' + esc(s) + '</code>' + (fresh.includes(s) ? ' 🆕' : '')).join('\n')
     + (fresh.length ? '\n\n🆕 pas encore dans ton jeton actuel. Si elle n\'est pas proposée, ajoute-la d\'abord à ton application : developers.facebook.com, Cas d\'utilisation, Autorisations.' : '')
 }
+// Relie, mais /delete n'y pourra rien : l'autorisation n'est pas dans le jeton, meme ajoutee a l'application.
+async function lacks(net: 'threads' | 'facebook'): Promise<string> {
+  const token = (net === 'threads' ? await account() : await facebookPage())?.token
+  const miss = token ? (await rights(net === 'threads' ? THREADS + 'v1.0/' : FACEBOOK, token, net === 'threads' ? 'threads_delete' : 'instagram_manage_contents')).hand : ''
+  return miss ? '\n\n⚠️ Il manque l\'autorisation <code>' + miss + '</code> dans ce jeton : je peux publier, mais /delete ne peut pas supprimer sur ' + (net === 'threads' ? 'Threads' : 'Instagram') + '. Génère un autre jeton en la cochant.' : ''
+}
 const CANCEL = btn('↩️ Annuler', 'ne:menu')
 export const holdsKey = (typed: string) => /\S{24,}/.test(typed) && !/^https?:\/\/\S+$/.test(typed.trim())
 export async function readKey(token: string, vault: string, typed: string, messageId: number): Promise<void> {
@@ -96,7 +102,7 @@ export async function readKey(token: string, vault: string, typed: string, messa
   if (!holdsKey(typed)) return show(token, { text: '❌ Ça ne ressemble pas à une clé. Copie-la en entier et renvoie-la.', rows: [CANCEL] })
   if (vault === 'threads') {
     const secret = words.find((w) => /^[0-9a-f]{32}$/i.test(w)), r = await connect(words.find((w) => w !== secret && w.length > 40) || words[0], secret)
-    return done('threads', r.username && '✅ 🧵 Threads est relié : <b>@' + esc(r.username) + '</b>', r.error)
+    return done('threads', r.username && '✅ 🧵 Threads est relié : <b>@' + esc(r.username) + '</b>' + await lacks('threads'), r.error)
   }
   if (vault === 'buffer') {
     const r = await connectBuffer(words[0])
@@ -106,7 +112,7 @@ export async function readKey(token: string, vault: string, typed: string, messa
   const secret = words.find((w) => /^[0-9a-f]{32}$/i.test(w)), key = words.find((w) => w.length > 60), [appId, pageId] = words.filter((w) => /^\d{10,20}$/.test(w))
   if (!key || !appId || !secret) return show(token, { text: '❌ Il manque ' + [!key && 'le jeton', !appId && 'l\'identifiant de l\'application', !secret && 'la clé secrète (32 caractères)'].filter(Boolean).join(', ') + '.\n\nRenvoie les trois dans un seul message.', rows: [CANCEL] })
   const r = await connectPage(key, appId, secret, pageId), page = r.name ? await facebookPage() : null, ig = page ? await linkInstagram(page) : null
-  await done('facebook', r.name && '✅ 📘 Page Facebook reliée : <b>' + esc(r.name) + '</b>\n' + (ig?.username ? '✅ 📸 Instagram relié en direct : <b>@' + esc(ig.username) + '</b>' : '📸 Instagram n\'est pas relié en direct : ' + esc(ig?.error || 'page introuvable') + '.'), r.error)
+  await done('facebook', r.name && '✅ 📘 Page Facebook reliée : <b>' + esc(r.name) + '</b>\n' + (ig?.username ? '✅ 📸 Instagram relié en direct : <b>@' + esc(ig.username) + '</b>' : '📸 Instagram n\'est pas relié en direct : ' + esc(ig?.error || 'page introuvable') + '.') + await lacks('facebook'), r.error)
 }
 
 export const isNet = (data: string) => /^ne:(menu|see:(threads|facebook|x|instagram|tiktok|youtube)|key:(threads|facebook|buffer))$/.test(data)

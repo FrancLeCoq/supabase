@@ -32,6 +32,7 @@ await msg({ text: 'bonjour' }); ok('pas une cle : dit, et attend toujours', /ne 
 await msg({ text: JETON }); ok('refus de Meta : message efface, raison, on attend', gone() && /refuse : refus &lt;test&gt;/.test(text()) && pend() === 'net:threads' && !saved.length && !JSON.stringify(tg).includes(JETON), text())
 meta = { 'access_token': { access_token: 'LONG' }, 'v1.0/me': { id: '9', username: 'nouveau' }, 'debug_token': { data: { expires_at: Date.now() / 1000 + 5e6, scopes: ['threads_content_publish'] } } }
 await msg({ text: JETON + '\n' + HEX }); ok('jeton et cle secrete : relie, efface, liste a jour', gone() && saved.join() === 'threads' && vault.threads.token === 'LONG' && !pend() && /Threads est relié : <b>@nouveau/.test(text()) && /🟢 Threads/.test(lamps()), saved, text())
+ok('jeton sans threads_delete : relie, mais c\'est dit', /⚠️ Il manque l'autorisation <code>threads_delete<\/code> dans ce jeton/.test(text()), text())
 await msg({ text: 'bonjour' }); ok('ensuite, plus rien n\'est attendu', saved.length === 1, saved)
 db.admin_pending = [{ owner_id: O, action: 'net:threads', created_at: new Date(Date.now() - 7200000).toISOString() }]; await msg({ text: JETON }); ok('cle envoyee deux heures apres : effacee quand meme', gone() && saved.length === 2, tg)
 
