@@ -25,11 +25,25 @@ export async function linkInstagram(page: Page): Promise<{ username: string; err
   return await saveAccount('instagram', { token: page.token, id: String(ig.id), username }) ? { username, error: '' } : no('enregistrement impossible')
 }
 
+// Meta repond parfois « Nous restreignons certaines activites » (ou rien) alors que le post est bien parti :
+// seul le profil dit la verite. Rend le lien du post, '' s'il n'y est pas.
+async function online(a: Account, caption: string, since: number): Promise<string> {
+  const same = (t: unknown) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 150)
+  for (const ms of [3000, 7000, 10000]) {
+    await wait(ms)
+    const r = await meta(API + a.id + '/media', { fields: 'caption,timestamp,permalink', limit: '5', access_token: a.token })
+    const post = (r.data?.data || []).find((m: any) => Date.parse(m.timestamp) >= since && same(m.caption) === same(caption))
+    if (post) return String(post.permalink || 'https://www.instagram.com/' + a.username)
+  }
+  return ''
+}
+
 // sure : rien n'a pu partir, un autre chemin peut prendre le relais sans doublon.
 export async function publishDirect(a: Account, html: string, fileId: string): Promise<{ link: string; error: string; sure: boolean }> {
   const clip = isClip(fileId), auth = { access_token: a.token }
   const no = (r: { error: string; expired?: boolean }, sure: boolean) => ({ link: '', error: r.expired ? accessError(r.error, 'instagram.com') : r.error, sure })
-  const c = await meta(API + a.id + '/media', { caption: stripTags(html).trim().slice(0, 2200), ...(clip ? { media_type: 'REELS', share_to_feed: 'true', video_url: await photoLink(fileId) } : { image_url: await photoLink(fileId, true) }), ...auth }, 'POST', 60000)
+  const caption = stripTags(html).trim().slice(0, 2200)
+  const c = await meta(API + a.id + '/media', { caption, ...(clip ? { media_type: 'REELS', share_to_feed: 'true', video_url: await photoLink(fileId) } : { image_url: await photoLink(fileId, true) }), ...auth }, 'POST', 60000)
   if (!c.data?.id) return no(c, true)
   let ready = false
   for (let i = 0; i < (clip ? 19 : 10) && !ready; i++) {
@@ -40,8 +54,14 @@ export async function publishDirect(a: Account, html: string, fileId: string): P
   }
   if (!ready) return no({ error: 'traitement trop long' }, true)
   // Une seule tentative : la relancer pourrait publier deux fois.
+  const since = Date.now() - 60000   // l'horloge de Meta peut differer un peu
   const p = await meta(API + a.id + '/media_publish', { creation_id: String(c.data.id), ...auth }, 'POST', 40000)
-  if (!p.data?.id) return no(p, false)
+  if (!p.data?.id) {
+    const link = p.expired ? '' : await online(a, caption, since)
+    if (!link) return no({ ...p, error: p.error.replace(/[.\s]+$/, '') + ' (vérifié : le post n\'est pas en ligne)' }, false)
+    console.log('instagram: en ligne malgre', p.error.slice(0, 60))
+    return { link, error: '', sure: false }
+  }
   const m = await meta(API + p.data.id, { fields: 'permalink', ...auth })
   return { link: String(m.data?.permalink || 'https://www.instagram.com/' + a.username), error: '', sure: false }
 }

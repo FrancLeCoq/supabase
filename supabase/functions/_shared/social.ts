@@ -81,7 +81,7 @@ export async function deliver(token: string, name: string, body: any, run: () =>
   try { r = await run() } catch (e) { console.error(name, 'exception', String(e)); r = { link: '', error: 'souci technique, vérifie avant de renvoyer', connected: false } }
   console.log(name, r.link || r.error)
   if (body?.report) await saveResult(Number(body.report), name, r.link ? { link: r.link } : { error: r.error })
-  else if (!r.link && (body?.asked || r.connected)) await dmOwner(token, '⚠️ ' + name + ' : ' + r.error + '.\n\n' + text)
+  else if (!r.link && (body?.asked || r.connected)) await dmOwner(token, '⚠️ ' + name + ' : ' + r.error.replace(/[.\s]+$/, '') + '.\n\n' + text)
 }
 // Actu automatique : Telegram d'abord, puis les reseaux, TOUJOURS EN FRANCAIS (la langue de Telegram ne
 // change rien), partout ou /stop laisse la rubrique ouverte. false : rien n'est parti.
