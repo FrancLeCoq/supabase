@@ -30,9 +30,9 @@ ok('qualifs : les temps sont sur l\'image', rows[0].extra === '1:28.314' && t.in
 ok('prenom entier au-dessus du nom', t.includes('Kimi') && t.includes('ANTONELLI') && t.includes('DI GIANNANTONIO'), t); ok('caracteres speciaux proteges', sound(svg) && svg.includes('&lt;FILS&gt;'), t)
 
 // -- Constructeurs
-rows = parseStandings(list(['McLaren - 512p | L. Norris & O. Piastri', 'Red B. - 256p | M. Verstappen & I. Hadjar', 'Haas - 0p | O. Bearman & E. Ocon']), 'constructors'); svg = constructorsSvg(rows, 'F1', "Constructors' Championship", true); t = texts(svg)
+rows = parseStandings(list(['McLaren - 512p | L. Norris & O. Piastri', 'Red B. - 256p | M. Verstappen & I. Hadjar', 'Haas - 1p | O. Bearman & E. Ocon', 'Cadillac - 0p | S. Pérez & V. Bottas']), 'constructors'); svg = constructorsSvg(rows, 'F1', "Constructors' Championship", true); t = texts(svg)
 const bars = [...svg.matchAll(/width="([\d.]+)" height="9" rx="4.5" fill="#(\w+)"/g)].filter((m) => m[2] !== 'FFFFFF').map((m) => Number(m[1])), full = Number(svg.match(/width="(\d+)" height="9"/)[1])
-ok('constructeurs : pilotes, points, barres a l\'echelle', sound(svg) && t.includes('L. Norris &amp; O. Piastri') && t.includes('512') && t.includes('RED BULL') && bars[0] === full / 2 && bars[1] === 10, t, bars, full)
+ok('constructeurs : pilotes, points, barres a l\'echelle, aucune a 0 point', sound(svg) && t.includes('L. Norris &amp; O. Piastri') && t.includes('512') && t.includes('RED BULL') && bars[0] === full / 2 && bars[1] === 10 && bars.length === 2, t, bars, full)
 ok('trop peu de lignes : pas d\'image, le texte reste', await renderStandingsPng(list(['A, B - 1p']), 'we', true, 'F1', 'x') === null)
 
 // -- Calendrier

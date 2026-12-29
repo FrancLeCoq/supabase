@@ -143,7 +143,7 @@ export function constructorsSvg(rows: Row[], sport: string, subtitle: string, is
   const h = few ? 124 : 96, dy = h + 10, x = PAD, w = W - PAD * 2, y0 = top + big + 16
   let body = first.svg
   rows.slice(1).forEach((r, i) => {
-    const t = teamOf(r.team, isF1), id = 'e' + t.main.slice(1), y = y0 + i * dy, points = Number(r.points) || 0, bar = x + 104, full = w - 104 - 24, len = Math.max(10, full * points / best), by = y + h - 21
+    const t = teamOf(r.team, isF1), id = 'e' + t.main.slice(1), y = y0 + i * dy, points = Number(r.points) || 0, bar = x + 104, full = w - 104 - 24, len = points ? Math.max(10, full * points / best) : 0, by = y + h - 21
     defs.set(id, `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${mix(DARK, t.main, 0.36)}"/><stop offset="1" stop-color="${mix(DARK, t.main, 0.1)}"/></linearGradient>`)
     const name = write(x + 104, y + h / 2 + (few ? 4 : 1), t.name.toUpperCase(), { size: few ? 50 : 42, face: 'title', max: 330 })
     body += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="url(#${id})"/>`
@@ -151,7 +151,7 @@ export function constructorsSvg(rows: Row[], sport: string, subtitle: string, is
       + write(x + 36, y + h / 2 + 17, String(r.pos), { size: 50, face: 'title', fill: on(t.main), anchor: 'middle' }).svg + name.svg
       + write(x + 104 + name.width + 22, y + h / 2 + (few ? 2 : 0), r.sub || '', { size: few ? 30 : 27, fill: SOFT, max: w - 104 - name.width - 22 - 190 }).svg
       + write(x + w - 24, y + h / 2 + (few ? 6 : 2), r.points, { size: few ? 54 : 46, face: 'bold', anchor: 'end' }).svg
-      + `<rect x="${bar}" y="${by}" width="${full}" height="9" rx="4.5" fill="#FFFFFF" fill-opacity=".09"/><rect x="${bar}" y="${by}" width="${r1(len)}" height="9" rx="4.5" fill="${t.main}"/>`
+      + `<rect x="${bar}" y="${by}" width="${full}" height="9" rx="4.5" fill="#FFFFFF" fill-opacity=".09"/>` + (len ? `<rect x="${bar}" y="${by}" width="${r1(len)}" height="9" rx="4.5" fill="${t.main}"/>` : '')
   })
   return sheet({ h: y0 + (rows.length - 1) * dy + 26, isF1, sport, title: subtitle, note: isF1 ? 'Teams' : 'Manufacturers', defs: [...defs.values()].join('') }, body)
 }
