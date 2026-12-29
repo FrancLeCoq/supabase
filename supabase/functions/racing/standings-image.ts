@@ -1,120 +1,19 @@
 // ================================================================
-//  standings-image.ts — Rendu PNG des classements F1 / MotoGP.
-//
-//  Le texte habituel reste envoyé tel quel (avec toggle FR/EN). En
-//  COMPLÉMENT, on génère une image du classement : n° de position,
-//  nom du pilote, badge aux COULEURS de l'écurie (pas de logo = pas
-//  de marque déposée) et points.
-//
-//  Chaîne : on parse le texte EN déjà mis en forme -> SVG -> PNG via
-//  @resvg/resvg-wasm (WASM, chargé une fois par isolate). Tout est
-//  best-effort : la moindre erreur renvoie null et l'appelant ignore
-//  simplement l'image (le texte, lui, est déjà publié).
+//  racing/standings-image.ts — classements F1 et MotoGP en image.
+//    pilotes, course, sprint, qualifs : un podium, puis deux colonnes ; la couleur de l'ecurie remplit la
+//      case, donc deux coequipiers se reperent d'un coup d'oeil
+//    constructeurs : le leader en grand avec ses deux pilotes, puis une barre de points par ecurie
+//  On part du texte EN deja mis en forme ; il reste publie tel quel si l'image echoue.
 // ================================================================
-import { Resvg, initWasm } from 'https://esm.sh/@resvg/resvg-wasm@2.6.2'
+import { DARK, mix, on, PAD, r1, renderSvg, sheet, SOFT, W, widthOf, write } from './draw.ts'
+import { type Team, teamOf } from './teams.ts'
 
 const NL = String.fromCharCode(10)
 
-// ── Init WASM (une seule fois, mémoïsé) ───────────────────────
-let wasmReady: Promise<boolean> | null = null
-function ensureWasm(): Promise<boolean> {
-  if (!wasmReady) {
-    wasmReady = (async () => {
-      try {
-        const res = await fetch('https://esm.sh/@resvg/resvg-wasm@2.6.2/index_bg.wasm')
-        if (!res.ok) { console.error('resvg wasm HTTP', res.status); return false }
-        await initWasm(res)
-        return true
-      } catch (e) { console.error('resvg initWasm', String(e)); return false }
-    })()
-  }
-  return wasmReady
-}
-
-// ── Police (TTF statique, une seule fois, mémoïsé) ─────────────
-// Plusieurs sources candidates : on garde la première qui répond.
-const FONT_URLS = [
-  'https://cdn.jsdelivr.net/gh/google/fonts@main/apache/roboto/static/Roboto-Regular.ttf',
-  'https://cdn.jsdelivr.net/npm/@fontsource/roboto@5.0.8/files/roboto-latin-400-normal.ttf',
-  'https://cdn.jsdelivr.net/gh/googlefonts/roboto-2@main/src/hinted/Roboto-Regular.ttf',
-  'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans.ttf',
-]
-// Fonte grasse (indispensable : resvg ne synthétise PAS le gras, il faut la face).
-const BOLD_URLS = [
-  'https://cdn.jsdelivr.net/gh/google/fonts@main/apache/roboto/static/Roboto-Bold.ttf',
-  'https://cdn.jsdelivr.net/npm/@fontsource/roboto@5.0.8/files/roboto-latin-700-normal.ttf',
-  'https://cdn.jsdelivr.net/gh/googlefonts/roboto-2@main/src/hinted/Roboto-Bold.ttf',
-  'https://cdn.jsdelivr.net/npm/dejavu-fonts-ttf@2.37.3/ttf/DejaVuSans-Bold.ttf',
-]
-async function loadFirst(urls: string[]): Promise<Uint8Array | null> {
-  for (const url of urls) {
-    try {
-      const res = await fetch(url)
-      if (!res.ok) continue
-      const buf = new Uint8Array(await res.arrayBuffer())
-      if (buf.length > 20000) return buf   // garde-fou : vraie police
-    } catch (_) { /* essaie la suivante */ }
-  }
-  return null
-}
-let fontsReady: Promise<Uint8Array[] | null> | null = null
-// Renvoie [regular, bold] (bold optionnel). null si même la regular manque.
-function ensureFonts(): Promise<Uint8Array[] | null> {
-  if (!fontsReady) {
-    fontsReady = (async () => {
-      const [reg, bold] = await Promise.all([loadFirst(FONT_URLS), loadFirst(BOLD_URLS)])
-      if (!reg) { console.error('resvg: police regular introuvable'); return null }
-      return bold ? [reg, bold] : [reg]
-    })()
-  }
-  return fontsReady
-}
-
-// ── Couleurs d'écuries (badge = couleur officielle) ───────────
-type TeamStyle = { bg: string; fg: string; short: string }
-const FALLBACK: TeamStyle = { bg: '#6B7280', fg: '#FFFFFF', short: '' }
-// Ordre important : le 1er mot-clé contenu dans le nom gagne.
-const F1_TEAMS: Array<[string, TeamStyle]> = [
-  ['ferrari', { bg: '#E8002D', fg: '#FFFFFF', short: 'Ferrari' }],
-  ['mclaren', { bg: '#FF8000', fg: '#111111', short: 'McLaren' }],
-  ['mercedes', { bg: '#27F4D2', fg: '#0A2A24', short: 'Mercedes' }],
-  ['aston', { bg: '#229971', fg: '#FFFFFF', short: 'Aston M.' }],
-  ['alpine', { bg: '#0093CC', fg: '#FFFFFF', short: 'Alpine' }],
-  ['williams', { bg: '#64C4FF', fg: '#0A2233', short: 'Williams' }],
-  ['haas', { bg: '#B6BABD', fg: '#111111', short: 'Haas' }],
-  ['kick', { bg: '#52E252', fg: '#08260F', short: 'Sauber' }],
-  ['sauber', { bg: '#52E252', fg: '#08260F', short: 'Sauber' }],
-  ['stake', { bg: '#52E252', fg: '#08260F', short: 'Sauber' }],
-  ['racing b', { bg: '#6692FF', fg: '#0A1733', short: 'Racing B.' }],
-  ['visa', { bg: '#6692FF', fg: '#0A1733', short: 'Racing B.' }],
-  ['red b', { bg: '#3671C6', fg: '#FFFFFF', short: 'Red Bull' }],
-  ['red bull', { bg: '#3671C6', fg: '#FFFFFF', short: 'Red Bull' }],
-  ['audi', { bg: '#BB0A30', fg: '#FFFFFF', short: 'Audi' }],
-  ['cadillac', { bg: '#111111', fg: '#E1B60A', short: 'Cadillac' }],
-]
-const MOTOGP_TEAMS: Array<[string, TeamStyle]> = [
-  ['ktm', { bg: '#FF6600', fg: '#111111', short: 'KTM' }],
-  ['vr46', { bg: '#FFEB00', fg: '#111111', short: 'VR46' }],
-  ['gresini', { bg: '#6CA0DC', fg: '#0A1B33', short: 'Gresini' }],
-  ['aprilia', { bg: '#B10E2F', fg: '#FFFFFF', short: 'Aprilia' }],
-  ['ducati', { bg: '#CC0000', fg: '#FFFFFF', short: 'Ducati' }],
-  ['trackhouse', { bg: '#E4002B', fg: '#FFFFFF', short: 'Trackhouse' }],
-  ['pramac', { bg: '#0D1E45', fg: '#FFFFFF', short: 'Pramac' }],
-  ['yamaha', { bg: '#0D1E45', fg: '#FFFFFF', short: 'Yamaha' }],
-  ['honda', { bg: '#E60012', fg: '#FFFFFF', short: 'Honda' }],
-  ['lcr', { bg: '#E60012', fg: '#FFFFFF', short: 'LCR' }],
-]
-function teamStyle(team: string, isF1: boolean): TeamStyle {
-  const t = (team || '').toLowerCase()
-  const table = isF1 ? F1_TEAMS : MOTOGP_TEAMS
-  for (const [kw, st] of table) if (t.includes(kw)) return st
-  // Repli : couleur neutre + 1er mot du nom comme libellé.
-  return { ...FALLBACK, short: (team || '').split(/[\s,]/)[0] || '' }
-}
-
-// ── Parsing du classement depuis le texte EN mis en forme ─────
+// -- Lecture du classement dans le texte EN ----------------------
 export type StKind = 'we' | 'course' | 'constructors'
-type Row = { pos: number; name: string; team: string; points: string; sub?: string }
+// extra : temps ou ecart, quand la source le donne.
+export type Row = { pos: number; name: string; team: string; points: string; sub?: string; extra?: string }
 // Retire un préfixe de position en emojis keycap (1️⃣, 🔟, 1️⃣1️⃣…).
 const KEYCAP_PREFIX = /^[\s]*(?:[0-9️⃣]|\u{1F51F})+\s*/u
 // Vrai si la ligne débute par une position en keycap (ligne de classement).
@@ -156,125 +55,112 @@ export function parseStandings(enText: string, kind: StKind): Row[] {
       const tm = content.match(/\(([^)]+)\)/)
       const team = tm ? tm[1].trim() : ''
       const name = (tm ? content.slice(0, tm.index) : content).trim()
-      if (name) rows.push({ pos: rows.length + 1, name, team, points: '' })
+      const extra = tm ? content.slice(tm.index! + tm[0].length).replace(/^[\s\-–—:|]+/, '').trim() : ''
+      if (name) rows.push({ pos: rows.length + 1, name, team, points: '', ...(extra && extra.length <= 14 ? { extra } : {}) })
     }
     if (rows.length >= 24) break
   }
   return rows
 }
 
-// ── Construction du SVG (thème sombre premium) ────────────────
-export function esc(s: string): string {
-  return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+// -- Dessin ------------------------------------------------------
+const MEDAL = ['#FFD24A', '#D5DCE6', '#E0955A']
+const split = (name: string) => { const [first, ...rest] = name.trim().split(/\s+/); return rest.length ? { first, last: rest.join(' ') } : { first: '', last: first || '' } }
+const short = (name: string) => { const { first, last } = split(name); return (first ? first[0] + '. ' : '') + last }
+const pts = (n: string) => n ? n + ' pts' : ''
+
+// Casque de profil aux couleurs de l'ecurie : 100 de large, tourne vers la droite.
+function helmet(x: number, y: number, size: number, t: Team, flip = false): string {
+  const dark = mix(t.main, '#000000', 0.35), glow = mix(t.main, '#FFFFFF', 0.45)
+  return `<g transform="translate(${r1(flip ? x + size : x)} ${r1(y)}) scale(${r1(flip ? -size : size) / 100} ${size / 100})">`
+    + `<path d="M50 4C22 4 5 24 5 50c0 15 4 27 11 36 2 3 5 4 9 4h34c7 0 11-3 13-9l2-7 13-2c4-1 6-3 7-7 2-9 1-20-3-30C85 16 71 4 50 4Z" fill="${t.main}"/>`
+    + `<path d="M16 86c2 3 5 4 9 4h34c7 0 11-3 13-9l2-7H58c-9 0-15 3-21 6-7 4-14 5-21 6Z" fill="${dark}"/>`
+    + `<path d="M7 38C16 18 34 9 56 10c10 0 18 3 24 8-9-2-18-2-28 1-17 4-31 12-46 27 0-3 0-5 1-8Z" fill="${t.trim}"/>`
+    + `<path d="M93 38 60 36c-8 0-13 5-13 12v2c0 7 5 12 12 12h36c1-8 1-16-2-24Z" fill="#0B0F18"/>`
+    + `<path d="M90 41 62 40c-6 0-10 3-10 8h41c-1-3-2-5-3-7Z" fill="#5E7391" fill-opacity=".75"/>`
+    + `<path d="M12 50c0-13 6-24 16-31-6 9-9 20-9 32 0 10 2 18 5 25-8-6-12-15-12-26Z" fill="${glow}" fill-opacity=".45"/></g>`
 }
-const MEDAL = ['#F5C542', '#CBD1D8', '#CE8946']       // or / argent / bronze
-const MEDAL_DARK = ['#B7860B', '#8B939C', '#8A5524']  // liserés
-// Étoile à 5 branches centrée (cx,cy).
-function star(cx: number, cy: number, r: number, fill: string): string {
-  const pts: string[] = []
-  for (let i = 0; i < 10; i++) {
-    const ang = -Math.PI / 2 + i * Math.PI / 5
-    const rr = (i % 2) ? r * 0.42 : r
-    pts.push((cx + rr * Math.cos(ang)).toFixed(1) + ',' + (cy + rr * Math.sin(ang)).toFixed(1))
+
+// Une marche du podium : le vainqueur est au centre, plus haut.
+function step(r: Row, x: number, y: number, w: number, h: number, isF1: boolean, id: string): { svg: string; defs: string } {
+  const t = teamOf(r.team, isF1), { first, last } = split(r.name), top = r.pos === 1, whole = first.length > 2, cx = x + w / 2, size = top ? 132 : 104, medal = MEDAL[r.pos - 1], value = r.points ? pts(r.points) : r.extra || ''
+  const y0 = y + (top ? 160 : 132)
+  return {
+    defs: `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(DARK, t.main, 0.72)}"/><stop offset=".55" stop-color="${mix(DARK, t.main, 0.3)}"/><stop offset="1" stop-color="${mix(DARK, t.main, 0.14)}"/></linearGradient>`,
+    svg: `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="20" fill="url(#${id})"/><path d="M${r1(x + 2.7)} ${y + h - 10}H${r1(x + w - 2.7)}A20 20 0 0 1 ${r1(x + w - 20)} ${y + h}H${r1(x + 20)}A20 20 0 0 1 ${r1(x + 2.7)} ${y + h - 10}Z" fill="${t.main}"/>`
+      + write(x + 20, y + (top ? 112 : 92), String(r.pos), { size: top ? 122 : 96, face: 'title', fill: medal }).svg
+      + helmet(x + w - size - 22, y + 18, size, t)
+      + (whole ? write(cx, y0 + 24, first, { size: 26, fill: mix(t.main, '#FFFFFF', 0.72), anchor: 'middle', max: w - 40 }).svg : '')
+      + write(cx, y0 + (whole ? 68 : 56), (whole ? last : short(r.name)).toUpperCase(), { size: top ? 50 : 42, face: 'title', anchor: 'middle', max: w - 32 }).svg
+      + chip(cx, y0 + (whole ? 84 : 76), t, w - 40)
+      + (value ? write(cx, y0 + (whole ? 168 : 164), value, { size: top ? 46 : 38, face: 'bold', anchor: 'middle', max: w - 32 }).svg : ''),
   }
-  return `<polygon points="${pts.join(' ')}" fill="${fill}"/>`
 }
-// Petite médaille (rubans + disque + étoile) pour le podium, à côté du nom.
-function medal(cx: number, cy: number, rank: number): string {
-  const col = MEDAL[rank - 1], dk = MEDAL_DARK[rank - 1]
-  const p: string[] = []
-  p.push(`<rect x="${cx - 7}" y="${cy - 17}" width="4.5" height="15" rx="1.5" fill="#EF4444" transform="rotate(-14 ${cx - 5} ${cy - 10})"/>`)
-  p.push(`<rect x="${cx + 2.5}" y="${cy - 17}" width="4.5" height="15" rx="1.5" fill="#3B82F6" transform="rotate(14 ${cx + 5} ${cy - 10})"/>`)
-  p.push(`<circle cx="${cx}" cy="${cy + 3}" r="11.5" fill="${col}" stroke="${dk}" stroke-width="1.5"/>`)
-  p.push(star(cx, cy + 3, 6, dk))
-  return p.join('')
+// Etiquette de l'ecurie : son nom sur sa couleur, borde de son lisere.
+function chip(cx: number, y: number, t: Team, max: number): string {
+  const size = 25, w = Math.min(max, widthOf(t.name, size, 'bold') + 44)
+  return `<rect x="${r1(cx - w / 2)}" y="${y}" width="${r1(w)}" height="36" rx="18" fill="${t.main}"/><circle cx="${r1(cx - w / 2 + 18)}" cy="${y + 18}" r="6" fill="${t.trim}"/>`
+    + write(cx + 9, y + 26.5, t.name, { size, face: 'bold', fill: on(t.main), anchor: 'middle', max: w - 40 }).svg
 }
-function buildSvg(rows: Row[], title: string, subtitle: string, isF1: boolean, showPoints: boolean): string {
-  const hasSub = rows.some((r) => r.sub && r.sub.length > 0)
-  const W = 780
-  const padX = 20
-  const headH = 96
-  const rowH = hasSub ? 64 : 52   // lignes plus hautes si sous-titre (pilotes)
-  const gap = 8
-  const H = headH + rows.length * (rowH + gap) + 20
-  const accent = isF1 ? '#E10600' : '#C8102E'
-  const nameX = padX + 72
-  const teamCx = 588             // colonne des badges d'écurie (centrés)
-  const parts: string[] = []
-  parts.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`)
-  parts.push(`<rect width="${W}" height="${H}" rx="24" fill="#0B1220"/>`)
-  // Bandeau titre : centré, plus gros et gras.
-  parts.push(`<rect x="${W / 2 - 26}" y="26" width="52" height="4" rx="2" fill="${accent}"/>`)
-  parts.push(`<text x="${W / 2}" y="60" fill="#FFFFFF" font-size="34" font-weight="700" text-anchor="middle">${esc(title)}</text>`)
-  parts.push(`<text x="${W / 2}" y="84" fill="#AEB9C9" font-size="19" font-weight="700" text-anchor="middle">${esc(subtitle)}</text>`)
+function line(r: Row, x: number, y: number, w: number, h: number, isF1: boolean, defs: Map<string, string>): string {
+  const t = teamOf(r.team, isF1), id = 'e' + t.main.slice(1), cy = y + h / 2, value = r.points || r.extra || ''
+  defs.set(id, `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${mix(DARK, t.main, 0.5)}"/><stop offset=".62" stop-color="${mix(DARK, t.main, 0.17)}"/><stop offset="1" stop-color="${mix(DARK, t.main, 0.1)}"/></linearGradient>`)
+  const right = value ? write(x + w - 16, cy + (r.points ? 14 : 10), value, { size: r.points ? 42 : 29, face: 'bold', anchor: 'end', max: 140 }) : { svg: '', width: 0 }
+  const room = w - 84 - right.width - 34
+  return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="12" fill="url(#${id})"/>`
+    + `<path d="M${x + 12} ${y}h${58}l-14 ${h}H${x + 12}a12 12 0 0 1-12-12V${y + 12}a12 12 0 0 1 12-12Z" fill="${t.main}"/><path d="M${x + 70} ${y}h7l-14 ${h}h-7Z" fill="${t.trim}"/>`
+    + write(x + 32, cy + 13.5, String(r.pos), { size: 40, face: 'title', fill: on(t.main), anchor: 'middle' }).svg
+    + write(x + 88, cy - 1, short(r.name).toUpperCase(), { size: 34, face: 'title', max: room }).svg
+    + write(x + 88, cy + 25, t.name, { size: 24, fill: mix(t.main, '#FFFFFF', 0.55), max: room }).svg
+    + right.svg
+}
+export function standingsSvg(rows: Row[], sport: string, subtitle: string, isF1: boolean): string {
+  const podium = [rows[1], rows[0], rows[2]], rest = rows.slice(3), half = Math.ceil(rest.length / 2)
+  const gap = 18, w = (W - PAD * 2 - gap * 2) / 3, defs = new Map<string, string>(), top = 166, tall = rows[0].points || rows.some((r) => r.extra) ? 360 : 300
+  let body = ''
+  podium.forEach((r, i) => { const low = r.pos === 1 ? 0 : 34, s = step(r, PAD + i * (w + gap), top + low, w, tall - low, isF1, 'p' + r.pos); defs.set('p' + r.pos, s.defs); body += s.svg })
+  const y0 = top + tall + 24, h = 78, dy = h + 9, cw = (W - PAD * 2 - gap) / 2
+  rest.forEach((r, i) => { body += line(r, PAD + (i < half ? 0 : cw + gap), y0 + (i % half) * dy, cw, h, isF1, defs) })
+  return sheet({ h: y0 + half * dy + 26, isF1, sport, title: subtitle, note: rows[0].points ? (isF1 ? 'Drivers' : 'Riders') : '', defs: [...defs.values()].join('') }, body)
+}
 
-  let y = headH
-  for (const r of rows) {
-    const st = teamStyle(r.team, isF1)
-    const rowBg = (r.pos % 2 === 0) ? '#111A2B' : '#0F1626'
-    parts.push(`<rect x="${padX}" y="${y}" width="${W - padX * 2}" height="${rowH}" rx="12" fill="${rowBg}"/>`)
-    // Barre couleur écurie (accent gauche)
-    parts.push(`<rect x="${padX}" y="${y}" width="7" height="${rowH}" rx="3" fill="${st.bg}"/>`)
-    // Pastille position (neutre pour tous ; le podium est marqué par la médaille)
-    const cx = padX + 40, cy = y + rowH / 2
-    parts.push(`<circle cx="${cx}" cy="${cy}" r="17" fill="#1E293B"/>`)
-    parts.push(`<text x="${cx}" y="${cy + 6}" fill="#E2E8F0" font-size="18" font-weight="400" text-anchor="middle">${r.pos}</text>`)
-    // Nom + (médaille du podium à droite du nom)
-    const nameY = (r.sub && r.sub.length > 0) ? (cy - 2) : (cy + 7)
-    const nameFs = 22
-    if (r.sub && r.sub.length > 0) {
-      parts.push(`<text x="${nameX}" y="${nameY}" fill="#F8FAFC" font-size="${nameFs}" font-weight="700">${esc(r.name)}</text>`)
-      parts.push(`<text x="${nameX}" y="${cy + 19}" fill="#9AA6B8" font-size="15" font-weight="400">${esc(r.sub)}</text>`)
-    } else {
-      parts.push(`<text x="${nameX}" y="${nameY}" fill="#F8FAFC" font-size="${nameFs}" font-weight="400">${esc(r.name)}</text>`)
-      // Badge écurie (pastille colorée, CENTRÉE sur la colonne)
-      const label = st.short || r.team
-      if (label) {
-        const bw = Math.min(150, 22 + label.length * 10)
-        const bx = teamCx - bw / 2
-        parts.push(`<rect x="${bx}" y="${cy - 15}" width="${bw}" height="30" rx="15" fill="${st.bg}"/>`)
-        parts.push(`<text x="${teamCx}" y="${cy + 5}" fill="${st.fg}" font-size="15" font-weight="700" text-anchor="middle">${esc(label)}</text>`)
-      }
-    }
-    if (r.pos <= 3) {
-      const estW = r.name.length * (nameFs * 0.52)
-      const mY = (r.sub && r.sub.length > 0) ? (y + 22) : cy
-      parts.push(medal(nameX + estW + 20, mY, r.pos))
-    }
-    // Points (alignés à droite, en GRAS)
-    if (showPoints && r.points) {
-      parts.push(`<text x="${W - padX - 16}" y="${cy + 7}" fill="#FFFFFF" font-size="23" font-weight="700" text-anchor="end">${esc(r.points)}<tspan fill="#9AA6B8" font-size="14" font-weight="400"> p</tspan></text>`)
-    }
-    y += rowH + gap
+// -- Constructeurs ----------------------------------------------
+function leader(r: Row, y: number, h: number, isF1: boolean): { svg: string; defs: string } {
+  const t = teamOf(r.team, isF1), w = W - PAD * 2, ink = on(t.main)
+  return {
+    defs: `<linearGradient id="chef" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${t.main}"/><stop offset=".42" stop-color="${mix(t.main, DARK, 0.12)}"/><stop offset=".72" stop-color="${mix(t.main, DARK, 0.7)}"/><stop offset="1" stop-color="${mix(t.main, DARK, 0.84)}"/></linearGradient>`,
+    svg: `<rect x="${PAD}" y="${y}" width="${w}" height="${h}" rx="22" fill="url(#chef)"/><path d="M${PAD + 148} ${y}h16l-44 ${h}h-16Z" fill="${t.trim}"/>`
+      + write(PAD + 62, y + h / 2 + 46, '1', { size: 136, face: 'title', fill: ink, anchor: 'middle' }).svg
+      + write(PAD + 186, y + 92, t.name.toUpperCase(), { size: 78, face: 'title', fill: ink, max: 430 }).svg
+      + write(PAD + 184, y + 138, r.sub || '', { size: 32, face: 'bold', fill: ink, max: 440, opacity: 0.86 }).svg
+      + helmet(W - PAD - 400, y + 28, 118, t) + helmet(W - PAD - 316, y + 52, 118, t)
+      + write(W - PAD - 26, y + 104, r.points, { size: 84, face: 'title', anchor: 'end', max: 165 }).svg + write(W - PAD - 30, y + 142, 'PTS', { size: 28, face: 'bold', anchor: 'end', opacity: 0.8 }).svg,
   }
-  parts.push(`</svg>`)
-  return parts.join('')
+}
+export function constructorsSvg(rows: Row[], sport: string, subtitle: string, isF1: boolean): string {
+  const defs = new Map<string, string>(), best = Math.max(1, Number(rows[0].points) || 1), top = 166, big = 190, few = rows.length < 8
+  const first = leader(rows[0], top, big, isF1); defs.set('chef', first.defs)
+  const h = few ? 124 : 96, dy = h + 10, x = PAD, w = W - PAD * 2, y0 = top + big + 16
+  let body = first.svg
+  rows.slice(1).forEach((r, i) => {
+    const t = teamOf(r.team, isF1), id = 'e' + t.main.slice(1), y = y0 + i * dy, points = Number(r.points) || 0, bar = x + 104, full = w - 104 - 24, len = Math.max(10, full * points / best), by = y + h - 21
+    defs.set(id, `<linearGradient id="${id}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${mix(DARK, t.main, 0.36)}"/><stop offset="1" stop-color="${mix(DARK, t.main, 0.1)}"/></linearGradient>`)
+    const name = write(x + 104, y + h / 2 + (few ? 4 : 1), t.name.toUpperCase(), { size: few ? 50 : 42, face: 'title', max: 330 })
+    body += `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="url(#${id})"/>`
+      + `<path d="M${x + 14} ${y}h${66}l-18 ${h}H${x + 14}a14 14 0 0 1-14-14V${y + 14}a14 14 0 0 1 14-14Z" fill="${t.main}"/><path d="M${x + 80} ${y}h8l-18 ${h}h-8Z" fill="${t.trim}"/>`
+      + write(x + 36, y + h / 2 + 17, String(r.pos), { size: 50, face: 'title', fill: on(t.main), anchor: 'middle' }).svg + name.svg
+      + write(x + 104 + name.width + 22, y + h / 2 + (few ? 2 : 0), r.sub || '', { size: few ? 30 : 27, fill: SOFT, max: w - 104 - name.width - 22 - 190 }).svg
+      + write(x + w - 24, y + h / 2 + (few ? 6 : 2), r.points, { size: few ? 54 : 46, face: 'bold', anchor: 'end' }).svg
+      + `<rect x="${bar}" y="${by}" width="${full}" height="9" rx="4.5" fill="#FFFFFF" fill-opacity=".09"/><rect x="${bar}" y="${by}" width="${r1(len)}" height="9" rx="4.5" fill="${t.main}"/>`
+  })
+  return sheet({ h: y0 + (rows.length - 1) * dy + 26, isF1, sport, title: subtitle, note: isF1 ? 'Teams' : 'Manufacturers', defs: [...defs.values()].join('') }, body)
 }
 
-// Diagnostic : nombre de faces de police chargées (2 = regular + bold).
-export async function fontCount(): Promise<number> { const f = await ensureFonts(); return f ? f.length : 0 }
-
-// SVG -> PNG (null si le moteur ou les polices sont indisponibles).
-export async function renderSvg(svg: string, width: number): Promise<Uint8Array | null> {
-  try {
-    const [ok, fonts] = await Promise.all([ensureWasm(), ensureFonts()])
-    if (!ok || !fonts) return null
-    return new Resvg(svg, {
-      background: '#0B1220',
-      fitTo: { mode: 'width', value: width },
-      font: { fontBuffers: fonts, defaultFontFamily: 'Roboto', loadSystemFonts: false },
-    }).render().asPng()
-  } catch (e) { console.error('renderSvg', String(e)); return null }
-}
-
-// ── API publique : renvoie le PNG (ou null si indispo) ────────
-export async function renderStandingsPng(
-  enText: string, kind: StKind, isF1: boolean, sportShort: string, subtitle: string,
-): Promise<Uint8Array | null> {
+// -- PNG, ou null si le classement ou le moteur manque ----------
+export async function renderStandingsPng(enText: string, kind: StKind, isF1: boolean, sportShort: string, subtitle: string): Promise<Uint8Array | null> {
   try {
     const rows = parseStandings(enText, kind)
     if (rows.length < 3) return null // pas assez de lignes exploitables
-    const showPoints = kind === 'we' || kind === 'constructors'
-    return await renderSvg(buildSvg(rows, sportShort, subtitle, isF1, showPoints), 1120) // haute résolution -> texte net
+    return await renderSvg((kind === 'constructors' ? constructorsSvg : standingsSvg)(rows, sportShort, subtitle, isF1))
   } catch (e) { console.error('renderStandingsPng', String(e)); return null }
 }

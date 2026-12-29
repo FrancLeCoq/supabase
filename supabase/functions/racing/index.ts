@@ -20,7 +20,9 @@ import { renderCalendar } from './calendar.ts'
 import { RACE_TYPES, raceName } from '../_shared/race-types.ts'
 import { type Carry, type Next, readCarry, relay, searchStep } from '../_shared/news.ts'
 import { makeRacingNews, publishDailyRacingNews, racingThread } from './news.ts'
-import { isStandingLine, renderStandingsPng, type StKind } from './standings-image.ts'
+import { flagOf } from './flags.ts'
+import { isStandingLine, parseStandings, renderStandingsPng, type StKind } from './standings-image.ts'
+import { teamOf } from './teams.ts'
 
 const NL = String.fromCharCode(10)
 
@@ -38,10 +40,13 @@ function searchPrompt(sportLong: string, type: RType): string {
     we: 'TWO things about ' + sportLong + '. (1) The NEXT upcoming race weekend: the Grand Prix name and circuit/location (city, country), and the FULL session schedule for each day (practice, qualifying, sprint if any, race) with their start times, converted to UTC. (2) The CURRENT ' + sportLong + ' World Drivers/Riders Championship standings AS OF TODAY: the FULL classification IN ORDER with, for EACH entry, the position, the driver/rider FULL name (first + last), their team/constructor NAME, and their points total. Label this section STANDINGS and keep every position.',
     constructeurs: 'Find the CURRENT ' + sportLong + " Constructors'/Manufacturers' Championship standings AS OF TODAY: the FULL classification IN ORDER with, for EACH constructor/team, the position, the constructor/team NAME, their points total, AND the names of that team's TWO regular race drivers/riders (for a manufacturer, its two leading works riders). Give each driver/rider as first-name INITIAL + last name. Label this STANDINGS and keep every position.",
   }
-  return base + q[type]
+  // La couleur suit l'ecurie : une moto satellite ne doit pas passer pour l'equipe officielle.
+  const teams = sportLong === 'MotoGP' && type !== 'constructeurs' && type !== 'essais' ? ' For EACH rider give the actual TEAM he races for this season, not only the bike brand: a satellite team (for example Gresini, VR46, Pramac, LCR, Trackhouse, Tech3) must be named as such.' : ''
+  return base + q[type] + teams
 }
 
 function formatPrompt(lang: 'English' | 'French', sportShort: string, type: RType, facts: string): string {
+  const satellites = sportShort === 'MotoGP' && type !== 'constructeurs' ? ['- Team = the rider\'s real team from the facts, in short ("Ducati", "Gresini", "VR46", "LCR Honda", "Tech3"...), never the bike brand alone for a satellite team.'] : []
   // Meme modele de classement pour F1 et MotoGP : pilote - ecurie - points.
   // (Telegram n'affiche pas de vrais logos dans un message texte.)
   const standingsFmt = '<rank emoji> <first-name initial>. <Last name>, <Team> - <points>p'
@@ -75,6 +80,7 @@ function formatPrompt(lang: 'English' | 'French', sportShort: string, type: RTyp
     '- Base it ONLY on the facts above. NEVER invent names, positions, times or results.',
     '- Do NOT add any title or hook (a header is added automatically). No markdown, plain text.',
     '- Keep driver/rider and team names, numbers and times exactly as in the facts.',
+    ...satellites,
     '- If the facts are NONE or clearly insufficient, reply with exactly: NONE',
     '',
     'Output ONLY the final message (or NONE).',
@@ -127,7 +133,8 @@ function shortenTeams(s: string): string {
 
 
 // -- Coeur : prepare le brouillon d'une commande ---------------
-interface Prepared { draft: Draft | null; error: string; trace: string[]; next?: Next }
+// table : ce qui est dessine, pour l'essai a blanc.
+interface Prepared { draft: Draft | null; error: string; trace: string[]; next?: Next; table?: string[] }
 async function prepare(command: string, carry: Carry): Promise<Prepared> {
   const isF1 = command.startsWith('f1')
   const sportShort = isF1 ? 'F1' : 'MotoGP'
@@ -141,7 +148,7 @@ async function prepare(command: string, carry: Carry): Promise<Prepared> {
     const { png, year, list } = await renderCalendar(isF1)
     if (!png) return ko(list.length ? 'image indisponible' : 'calendrier indisponible')
     const n = list.length, s = list.filter((w) => w.sprint).length
-    return { error: '', trace: [year + ': ' + n + ' week-ends'], draft: {
+    return { error: '', trace: [year + ': ' + n + ' week-ends'], table: list.map((w) => [w.start, w.end, w.name, w.place, flagOf(w.name, w.place, w.iso) || 'SANS DRAPEAU', w.sprint ? 'sprint' : ''].join(' | ')), draft: {
       en: sportEmoji + ' ' + sportShort + ' ' + year + ' — ' + n + ' race weekend' + (n > 1 ? 's' : '') + ' left, ' + s + ' with a sprint 🏁',
       fr: sportEmoji + ' ' + sportShort + ' ' + year + ' — ' + n + ' week-end' + (n > 1 ? 's' : '') + ' de course à venir, dont ' + s + ' avec sprint 🏁',
       html: false, threadId, photo: { bytes: png, mime: 'image/png' }, visual: true, label } }
@@ -165,7 +172,8 @@ async function prepare(command: string, carry: Carry): Promise<Prepared> {
   let enMsg = full('en', stripStandings(en)), frMsg = full('fr', stripStandings(fr))
   const visual = !!png && enMsg.length <= 1024 && frMsg.length <= 1024
   if (!visual) { enMsg = full('en', en); frMsg = full('fr', fr) }
-  return { error: '', trace: found.trace, draft: { en: enMsg, fr: frMsg, html: false, threadId, photo: visual ? { bytes: png!, mime: 'image/png' } : null, visual, pin: t === 'we', label } }
+  const table = cfg ? parseStandings(en, cfg.kind).map((r) => [r.pos, r.name, r.team + ' = ' + teamOf(r.team, isF1).name, r.points || r.extra || '', r.sub || ''].join(' | ')) : []
+  return { error: '', trace: found.trace, table, draft: { en: enMsg, fr: frMsg, html: false, threadId, photo: visual ? { bytes: png!, mime: 'image/png' } : null, visual, pin: t === 'we', label } }
 }
 async function runCommand(token: string, command: string, carry: Carry): Promise<void> {
   const name = raceName(command.slice(0, 2), command.slice(2))
@@ -195,9 +203,9 @@ Deno.serve(async (req: Request) => {
   // Essai a blanc : genere tout, ne publie ni n'enregistre rien.
   if (body?.dryRun === true) {
     if (daily) { const { picture, ...n } = await makeRacingNews('any', readCarry(null)); return json({ ...n, image: picture?.url || '' }) }
-    const { draft, error, trace } = await prepare(command, readCarry(null))
+    const { draft, error, trace, table } = await prepare(command, readCarry(null))
     const photo = draft?.photo
-    return json({ command, error, trace, en: stripTags(draft?.en || ''), fr: stripTags(draft?.fr || ''), visual: draft?.visual, pngBytes: photo && 'bytes' in photo ? photo.bytes.length : 0 })
+    return json({ command, error, trace, table, en: stripTags(draft?.en || ''), fr: stripTags(draft?.fr || ''), visual: draft?.visual, pngBytes: photo && 'bytes' in photo ? photo.bytes.length : 0 })
   }
   const bg = (daily ? publishDailyRacingNews(token, readCarry(body?.carry)) : runCommand(token, command, readCarry(body?.carry))).catch(async (e) => {
     console.error('racing bg exception', String(e))
