@@ -70,15 +70,21 @@ ok('rien de change en base', db.news_i18n.length === 7 && db.social_queue.length
 await cb('dl:s:' + id + ':1'); ok('confirmation : ce qui part, et X a la main', /Supprimer cette actu/.test(text()) && /Je supprime : <b>Telegram, Site, Threads et Facebook<\/b>/.test(text()) && /À la main, avec le bouton : <b>X<\/b>/.test(text()) && datas().join() === `dl:y:${id}:1,https://lien/bx-cuba,dl:p:${id}:0` && !deleted.length, text(), datas())
 await cb('dl:y:' + id + ':1'); ok('supprimee la ou il faut, et seulement elle', deleted.sort().join() === 'fb_cuba,th-cuba' && killed() === COOP + '/10' && !db.news_i18n.some((r) => r.message_id === 10) && db.news_i18n.length === 6, deleted, killed())
 ok('resultat reseau par reseau', /C'est supprimé/.test(text()) && ['Telegram', 'Site', 'Threads', 'Facebook'].every((n) => text().includes('✅ ' + n)) && datas()[0] === 'https://lien/bx-cuba' && datas()[1] === 'dl:p:' + id + ':0', text(), datas())
+ok('bilan : les huit reseaux, un par un', text().split('Bilan</b>\n')[1].startsWith("✅ Telegram : supprimée\n✅ Site : elle disparaît d'ici 2 minutes\n👉 X : à supprimer à la main\n✅ Threads : supprimée\n✅ Facebook : supprimée\n➖ Aucune copie sur Instagram, TikTok et YouTube : rien à y supprimer.\n\n<i>Ouvre le post") && /C'est supprimé<\/b>, il reste X\n/.test(text()), text())
 await cb('dl:p:' + id + ':0'); ok('retour : il ne reste que X', nets(2) === 'X', text())
 await cb('dl:s:' + id + ':1'); ok('plus que X : le lien, sans bouton de suppression', /À supprimer à la main/.test(text()) && !datas().some((d) => d.startsWith('dl:y')) && datas()[0] === 'https://lien/bx-cuba', text(), datas())
 deleted = []; await cb('dl:y:' + id + ':0'); ok('copies en attente : retirees, rien d\'appele chez Meta', !db.social_queue.length && !deleted.length && killed() === COOP + '/16' && /✅ X : elle ne partira pas/.test(text()) && !/À la main/.test(text()), text(), db.social_queue)
 await cb('dl:p:' + id + ':0'); ok('supprimee partout : absente, les autres gardent leur numero', /6 publications/.test(text()) && !line(1) && line(2).includes('Cuba'), text())
 await cb('dl:y:' + id + ':4'); ok('publiee dans deux sujets : les deux messages', killed() === COOP + '/12,' + COOP + '/13', killed())
 
+// -- Seulement sur Telegram : ce n'est pas un oubli
+seed(); id = await open(); await cb('dl:s:' + id + ':5'); ok('avant : la ou elle n\'est pas', /Je supprime : <b>Telegram et Facebook<\/b>/.test(text()) && /➖ Aucune copie sur Site, X, Threads, Instagram, TikTok et YouTube/.test(text()) && !/Hot Wings/.test(text()), text())
+seed(); page = []; id = await open(); await cb('dl:y:' + id + ':5'); ok('Telegram seul : dit pourquoi', /✅ Telegram : supprimée\n➖ Aucune copie sur Site, X, Threads, Facebook, Instagram, TikTok et YouTube : rien à y supprimer\.\n<i>Les messages automatiques du General et les photos Hot Wings/.test(text()) && /C'est supprimé<\/b>\n/.test(text()), text())
+
 // -- Cases decochees
 seed(); id = await open(8); ok('Threads seul : seulement ce qui y est', /4 publications/.test(text()) && nets(1) === 'Threads ⏳' && nets(2) === 'Threads', text())
 await cb('dl:y:' + id + ':1'); ok('Threads seul : le reste n\'est pas touche', deleted.join() === 'th-cuba' && !killed() && db.news_i18n.length === 7, deleted, killed())
+ok('bilan : le reste est laisse en ligne, et c\'est dit', ['Telegram', 'Site', 'X', 'Facebook'].every((n) => text().includes('⬜ ' + n + ' : laissée en ligne')) && /✅ Threads : supprimée/.test(text()), text())
 seed(); id = await open(2); await cb('dl:y:' + id + ':1'); ok('site seul : Telegram reste', !killed() && db.news_i18n.find((r) => r.message_id === 10)?.off_site === true && db.news_i18n.filter((r) => r.off_site).length === 1 && /disparaît d'ici 2 minutes/.test(text()), text(), db.news_i18n)
 id = await open(3); ok('deja retiree du site : plus que Telegram', nets(2) === 'Telegram', text())
 seed(); site = null; id = await open(1); ok('Telegram seul : le site suit, meme s\'il ne repond pas', nets(2) === 'Telegram · Site' && nets(6) === 'Telegram', text())
@@ -93,6 +99,7 @@ seed(); scopes = ['pages_manage_posts']; id = await open(); await cb('dl:s:' + i
 await cb('dl:y:' + id + ':1'); ok('sans l\'autorisation : Threads n\'est pas appele', deleted.join() === 'fb_cuba', deleted)
 seed(); scopes = null; id = await open(); await cb('dl:s:' + id + ':1'); ok('autorisations inconnues : on essaie', /Threads et Facebook/.test(text()), text())
 seed(); threads = null; await open(); ok('un reseau muet : les autres quand meme, et c\'est dit', /⚠️ Threads : Meta &lt;dort&gt;/.test(text()) && nets(2) === 'Telegram · Site · X · Facebook', text())
+await cb('dl:y:' + db.delete_lists.at(-1).id + ':1'); ok('bilan : un reseau pas relu n\'est pas dit vide', /⚠️ Threads : pas vérifié, Meta &lt;dort&gt;/.test(text()) && /➖ Aucune copie sur Instagram, TikTok et YouTube/.test(text()), text())
 
 // -- Deja supprime a la main sur Telegram
 seed(); site.coop = [10, 11, 16]; perdus = ['12', '13']; await open(); ok('supprimee a la main sur Telegram : plus proposee la, mais ses copies restent a part', nets(5) === 'X · Threads · TikTok' && nets(4) === 'Telegram · Site · Threads' && /7 publications/.test(text()), nets(5), nets(4))

@@ -3,7 +3,7 @@
 //    dl:t:<cases>       : les reseaux a cocher, tous coches au depart
 //    dl:l:<cases>       : la liste, relue chez chaque reseau puis gardee dans delete_lists
 //    dl:p:<liste>:<page> | dl:s:<liste>:<rang> : une page, une actu a confirmer
-//    dl:y:<liste>:<rang> : suppression, puis le resultat reseau par reseau
+//    dl:y:<liste>:<rang> : suppression, puis le bilan des huit reseaux, meme ceux ou elle n'est pas
 //  Chaque reseau rend ses propres publications ; les copies d'une meme actu sont reunies par leur texte
 //  et leur heure. Rien n'est donc a noter a la publication, et ce qui a ete poste a la main y est aussi.
 //  X, TikTok et YouTube passent par Buffer, qui ne sait pas effacer : le lien du post a la place.
@@ -25,9 +25,11 @@ const KEYS = Object.keys(NETS) as Net[], ALL = (1 << KEYS.length) - 1, TG = 1, S
 const GOLDEN = TOPICS.find((t) => t.chatId)!
 // chat : message Telegram, ou sa copie sur le site. queued : copie qui attend encore son tour (social_queue).
 interface On { net: Net; id: string; link: string; chat?: number; queued?: boolean; sending?: boolean }
-interface Item { at: string; text: string; on: On[] }
+// done : la ou elle vient d'etre supprimee.
+interface Item { at: string; text: string; on: On[]; done?: Net[] }
 // hand : pourquoi ce reseau ne se supprime pas d'ici (une autorisation qui manque, ou 'buffer').
-interface List { mask: number; items: Item[]; hand: Partial<Record<Net, string>>; errors: string[] }
+// down : pourquoi ce reseau n'a pas pu etre relu.
+interface List { mask: number; items: Item[]; hand: Partial<Record<Net, string>>; down?: Partial<Record<Net, string>>; errors: string[] }
 
 // -- Ce qui est en ligne -----------------------------------------
 const words = (text: string) => new Set(stripTags(text).replace(/\n\n📷 [^\n]*$/, '').replace(/https?:\/\/\S+/g, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z0-9]{3,}/g) || [])
@@ -79,13 +81,15 @@ async function collect(): Promise<Omit<List, 'mask'> & { scopes: Record<string, 
   for (const q of queue) place({ net: q.fn === 'buffer' ? q.body?.to || 'x' : q.fn, id: String(q.id), link: '', queued: true }, String(q.body?.text || ''), new Date().toISOString())
   const hand: List['hand'] = { x: 'buffer', tiktok: 'buffer', youtube: 'buffer', ...(threads.hand ? { threads: threads.hand } : {}), ...(facebook.hand ? { facebook: facebook.hand } : {}), ...(direct ? direct.hand ? { instagram: direct.hand } : {} : { instagram: 'buffer' }) }
   const errors = [['Telegram', texts ? '' : 'base injoignable'], ['Threads', threads.error], ['Facebook', facebook.error], ['Instagram', direct?.error || ''], ['Buffer (X, TikTok, YouTube)', buffer.error]].filter(([, e]) => e).map(([n, e]) => n + ' : ' + e)
+  const silent: [Net, string][] = [['tg', texts ? '' : 'base injoignable'], ['threads', threads.error], ['facebook', facebook.error], ['instagram', direct ? direct.error : buffer.error], ['x', buffer.error], ['tiktok', buffer.error], ['youtube', buffer.error]]
+  const down: List['down'] = Object.fromEntries(silent.filter(([, e]) => e))
   for (const i of items) i.on.sort((a, b) => KEYS.indexOf(a.net) - KEYS.indexOf(b.net))
-  return { scopes: { threads: threads.scopes, facebook: facebook.scopes }, items: items.filter((i) => i.on.length).sort((a, b) => b.at.localeCompare(a.at)).map(({ at, text, on }) => ({ at, text: stripTags(text).trim().slice(0, 600), on })), hand, errors }
+  return { scopes: { threads: threads.scopes, facebook: facebook.scopes }, items: items.filter((i) => i.on.length).sort((a, b) => b.at.localeCompare(a.at)).map(({ at, text, on }) => ({ at, text: stripTags(text).trim().slice(0, 600), on })), hand, down, errors }
 }
 // Controle (x-cron-secret) : ce que /delete verrait, sans rien changer.
 export async function deleteStatus(): Promise<unknown> {
-  const { items, hand, errors, scopes } = await collect()
-  return { total: items.length, hand, errors, scopes, items: items.map((i) => [i.at.slice(5, 16), title(i, 45), i.on.map((o) => o.net + (o.queued ? '*' : '')).join(' ')]) }
+  const { items, hand, down, errors, scopes } = await collect()
+  return { total: items.length, hand, down, errors, scopes, items: items.map((i) => [i.at.slice(5, 16), title(i, 45), i.on.map((o) => o.net + (o.queued ? '*' : '')).join(' ')]) }
 }
 
 // -- Affichage ---------------------------------------------------
@@ -121,17 +125,33 @@ function page(id: number, l: List, at: number): Panel {
 const back = (id: number, l: List, n: number) => btn('↩️ Retour à la liste', 'dl:p:' + id + ':' + Math.floor(l.items.slice(0, n).filter((i) => aimed(l, i).length).length / PAGE))
 const opens = (list: On[]) => pairs(list.filter((o) => o.link).map((o) => ({ text: '👉 Ouvrir ' + NETS[o.net], url: o.link })))
 const HOW: Partial<Record<Net, string>> = { threads: 'Threads', facebook: 'Facebook', instagram: 'Facebook' }   // liaison a refaire dans /reseaux
-function hands(l: List, list: On[]): string {
-  if (!list.length) return ''
+const hands = (l: List, list: On[]) => list.length ? '\n\n👉 À la main, avec le bouton : <b>' + names(list.map((o) => NETS[o.net])) + '</b>.\n' + how(l, list) : ''
+function how(l: List, list: On[]): string {
   const missing = list.filter((o) => l.hand[o.net] && l.hand[o.net] !== 'buffer'), buffer = [...new Set(list.filter((o) => l.hand[o.net] === 'buffer').map((o) => NETS[o.net]))]
-  return '\n\n👉 À la main, avec le bouton : <b>' + names(list.map((o) => NETS[o.net])) + '</b>.\n<i>Ouvre le post, puis touche ⋯ et Supprimer.' + (buffer.length ? ' ' + names(buffer) + ' : je publie par Buffer, qui ne sait ni effacer, ni voir ce que tu as déjà supprimé.' : '') + '</i>'
+  return '<i>Ouvre le post, puis touche ⋯ et Supprimer.' + (buffer.length ? ' ' + names(buffer) + ' : je publie par Buffer, qui ne sait ni effacer, ni voir ce que tu as déjà supprimé.' : '') + '</i>'
     + missing.map((o) => '\n🔑 <i>' + NETS[o.net] + ' : il me manque l\'autorisation ' + l.hand[o.net] + '. Ajoute-la avec un nouveau jeton : /reseaux, puis ' + HOW[o.net] + '.</i>').join('')
+}
+// Les reseaux sans copie de cette actu : c'est dit, sinon on croit que la suppression les a oublies.
+function absent(l: List, i: Item, sep: string, tried: On[] = []): string {
+  const none = KEYS.filter((k) => ![...i.on, ...tried].some((o) => o.net === k) && !i.done?.includes(k)), dumb = none.filter((k) => l.down?.[k]), sure = none.filter((k) => !l.down?.[k])
+  const social = KEYS.slice(2).every((k) => sure.includes(k))
+  return dumb.map((k) => sep + '⚠️ ' + NETS[k] + ' : pas vérifié, ' + esc(l.down![k]!)).join('') + (sure.length ? sep + '➖ Aucune copie sur ' + names(sure.map((k) => NETS[k])) + ' : rien à y supprimer.' : '')
+    + (social ? '\n<i>Les messages automatiques du General et les photos Hot Wings ne partent pas sur les réseaux.</i>' : '')
+}
+// Le bilan : une ligne par reseau, qu'il y ait eu quelque chose a faire ou non.
+function report(l: List, i: Item, results: [On, string][], hand: On[]): string {
+  const said = (o: On, e: string) => e ? '❌ ' + NETS[o.net] + ' : ' + esc(e) : '✅ ' + NETS[o.net] + ' : ' + (o.net === 'site' ? 'elle disparaît d\'ici 2 minutes' : o.queued ? 'elle ne partira pas' : 'supprimée')
+  const lines = KEYS.flatMap((k) => {
+    const mine = results.filter(([o]) => o.net === k).map(([o, e]) => said(o, e)), left = i.on.filter((o) => o.net === k && !results.some(([r]) => r === o))
+    return [...mine, ...left.map((o) => hand.includes(o) ? '👉 ' + NETS[k] + ' : à supprimer à la main' : '⬜ ' + NETS[k] + ' : laissée en ligne, case décochée'), ...(!mine.length && !left.length && i.done?.includes(k) ? ['✅ ' + NETS[k] + ' : déjà supprimée'] : [])]
+  })
+  return [...new Set(lines)].join('\n') + absent(l, i, '\n', results.map(([o]) => o)) + (hand.length ? '\n\n' + how(l, hand) : '')
 }
 function confirm(id: number, l: List, n: number): Panel {
   const i = l.items[n], on = aimed(l, i), hand = on.filter((o) => byHand(l, o)), auto = on.filter((o) => !byHand(l, o))
   return {
     text: (auto.length ? '🗑️ <b>Supprimer cette actu ?</b>' : '🗑️ <b>À supprimer à la main</b>') + '\n<i>' + when(i) + '</i>\n\n' + esc(i.text.length > 350 ? title({ ...i, text: i.text.replace(/\s+/g, ' ') }, 350) : i.text || '(sans texte)')
-      + (auto.length ? '\n\n🗑️ Je supprime : <b>' + names(auto.map((o) => NETS[o.net])) + '</b>. C\'est définitif.' : '') + hands(l, hand),
+      + (auto.length ? '\n\n🗑️ Je supprime : <b>' + names(auto.map((o) => NETS[o.net])) + '</b>. C\'est définitif.' : '') + hands(l, hand) + absent(l, i, '\n\n'),
     rows: [...(auto.length ? [btn('🗑️ Oui, supprimer', 'dl:y:' + id + ':' + n)] : []), ...opens(hand), back(id, l, n)],
   }
 }
@@ -163,7 +183,7 @@ export async function deleteButton(token: string, data: string, message: any): P
   if (what === 't') return show(token, picker(id & ALL), message)
   if (what === 'l') {
     if (!await busy('🗑️ <b>Supprimer une actu</b>\n\n⏳ Je relis tes réseaux, quelques secondes…')) return
-    const mask = id & ALL, { items, hand, errors } = await collect(), list: List = { mask, items, hand, errors }
+    const mask = id & ALL, { items, hand, down, errors } = await collect(), list: List = { mask, items, hand, down, errors }
     list.items = list.items.filter((i) => aimed(list, i).length)
     await db('delete_lists?created_at=lte.' + encodeURIComponent(new Date(Date.now() - 86400000).toISOString()), { method: 'DELETE' })
     const res = await db('delete_lists', { method: 'POST', body: JSON.stringify({ data: list }) }, 'return=representation'), saved = Number(res ? (await res.json())[0]?.id : 0)
@@ -172,18 +192,18 @@ export async function deleteButton(token: string, data: string, message: any): P
   const l = await read(id)
   if (!l || (what !== 'p' && !l.items[n])) return show(token, { text: '⌛ Cette liste est trop ancienne.', rows: [btn('🔄 Refaire la liste', 'dl:t:' + ALL)] }, message)
   if (what === 'p') return show(token, page(id, l, n), message)
-  const i = l.items[n], on = aimed(l, i)
-  if (what === 's' || !on.length) return show(token, on.length ? confirm(id, l, n) : page(id, l, 0), message)
+  const i = l.items[n], on = aimed(l, i), auto = on.filter((o) => !byHand(l, o)), hand = on.filter((o) => byHand(l, o))
+  if (what === 's' || !auto.length) return show(token, on.length ? confirm(id, l, n) : page(id, l, 0), message)
   if (!await busy('⏳ Je supprime « ' + esc(title(i, 70)) + ' »…')) return
-  const auto = on.filter((o) => !byHand(l, o)), hand = on.filter((o) => byHand(l, o))
   // Le site d'abord : l'effacement de Telegram retire ensuite la ligne qu'il lit.
   const results: [On, string][] = []
   for (const step of [auto.filter((o) => o.net !== 'tg'), auto.filter((o) => o.net === 'tg')]) results.push(...await Promise.all(step.map(async (o): Promise<[On, string]> => [o, await remove(token, o)])))
   for (const [o, e] of results) console.log('delete', o.net, o.id, e || 'ok')
   const gone = new Set(results.filter(([, e]) => !e).map(([o]) => o)), failed = results.filter(([, e]) => e)
   i.on = i.on.filter((o) => !gone.has(o))
+  const text = report(l, i, results, hand)
+  i.done = [...new Set([...(i.done || []), ...[...gone].map((o) => o.net)])]
   await db('delete_lists?id=eq.' + id, { method: 'PATCH', body: JSON.stringify({ data: l }) })
-  const lines = results.sort(([x], [y]) => KEYS.indexOf(x.net) - KEYS.indexOf(y.net)).map(([o, e]) => e ? '❌ ' + NETS[o.net] + ' : ' + esc(e) : '✅ ' + NETS[o.net] + (o.net === 'site' ? ' : elle disparaît d\'ici 2 minutes' : o.queued ? ' : elle ne partira pas' : ''))
-  await show(token, { text: (failed.length ? '⚠️ <b>Pas supprimée partout</b>' : '🗑️ <b>C\'est supprimé</b>') + '\n<i>' + esc(title(i, 90)) + '</i>\n\n' + lines.join('\n') + hands(l, hand),
+  await show(token, { text: (failed.length ? '⚠️ <b>Pas supprimée partout</b>' : '🗑️ <b>C\'est supprimé</b>' + (hand.length ? ', il reste ' + names(hand.map((o) => NETS[o.net])) : '')) + '\n<i>' + esc(title(i, 90)) + '</i>\n\n📋 <b>Bilan</b>\n' + text,
     rows: [...opens([...failed.map(([o]) => o), ...hand]), back(id, l, n)] }, message)
 }
