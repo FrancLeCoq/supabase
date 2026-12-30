@@ -1,5 +1,5 @@
 // Actu prete a publier (/postauto, /people, /fun...) : avec ou sans image, puis les reseaux et le sujet Telegram.
-import { bg, btn, calls, cb, clear, db, etat, F, fin, last, msg, O, ok, pend, said, tg, U, vid } from './outils/complet.mjs'
+import { net, bg, btn, calls, cb, clear, db, etat, F, fin, last, msg, O, ok, pend, said, tg, U, vid } from './outils/complet.mjs'
 
 const FR = '🚨 Un titre fort\n\nLe reste du sujet.', EN = '🚨 A strong title\n\nThe rest.', CREDIT = '📷 <a href="https://c.example/p">Jeanne, CC BY 4.0</a>', D = () => db.publish_drafts[0]
 const X = 4, ALL = 2 | 4 | 8 | 16, F1 = 1 | 5 << 8, COOP = 1 | 1 << 8
@@ -40,7 +40,7 @@ draft(); await cb('nw:img:9', O, preview); ok('aucune photo trouvee : rien a gar
 await msg({ text: 'euh attends' }); ok('un texte : rappel, rien de perdu', /J'attends une photo, une vidéo ou un GIF/.test(said()) && pend() === 'nw:9' && D().fr === FR, said(), pend())
 await msg({ ...photo, caption: 'ma légende' }); ok('photo recue : ou publier', D().photo_file_id === 'PHOTO' && D().fr === FR && /Avec la photo/.test(said()) && ticked() === '🏁 Formula 1' && !pend(), D(), said())
 await msg(photo); ok('photo suivante : ne remplace rien', D().photo_file_id === 'PHOTO' && !said().includes('publier'), D(), tg)
-await cb('prgo:9:' + (F1 | ALL), O, panel()); ok('publiee avec la photo partout', post()?.photo === 'PHOTO' && post().caption === EN && sent().length === 4 && sent().every((j) => j.p_body.fileId === 'PHOTO'), post(), sent())
+await cb('prgo:9:' + (F1 | ALL), O, panel()); ok('publiee avec la photo partout, marquee', post()?.photo instanceof Blob && net.some((n) => /photo-title/.test(n[1]) && n[2].file === 'PHOTO' && n[2].title === '') && post().caption === EN && sent().length === 4 && sent().every((j) => j.p_body.fileId === 'PHOTO'), post(), sent())
 draft(); await cb('nw:img:9', O, preview); await msg(vid(5)); ok('video : TikTok et YouTube proposes', D().photo_file_id === 'video:BIG' && /Avec la vidéo/.test(said()) && /TikTok/.test(texts(btn())) && /YouTube/.test(texts(btn())), D(), btn())
 etat.sendOk = false; await cb('prgo:9:' + (F1 | X), O, panel()); ok('Telegram refuse la video : rien n\'est publie, on peut reessayer', /a refusé la publication/.test(said()) && !sent().length && D()?.claimed_at === null && !db.daily_news_log.length, said(), sent(), D())
 draft(); await cb('nw:img:9', O, preview); await msg({ animation: { file_id: 'G', mime_type: 'video/mp4', file_size: 1e6 } }); ok('GIF de Telegram', D().photo_file_id === 'animation:G' && /Avec le GIF/.test(said()), D(), said())

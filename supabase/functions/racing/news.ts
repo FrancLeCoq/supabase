@@ -8,7 +8,7 @@ import { focusOn, stopped } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay } from '../_shared/news.ts'
 import { RACING_BRIEF, RACING_DAYS } from '../_shared/press.ts'
 import { type Tag, titled } from '../_shared/photo-title.ts'
-import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
+import { logTopic, markSent, noCredit, postI18n, sendDraft } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
 const newsSlot = (isF1: boolean) => isF1 ? 'racing_f1_news' : 'racing_gp_news'
@@ -49,7 +49,7 @@ export async function publishDailyRacingNews(token: string, carry: Carry): Promi
     return
   }
   const [photo] = await titled(token, n.picture, [n.tag.en], n.picture?.credit)
-  const { id } = await postI18n(token, { threadId: racingThread(n.isF1), photo: photo || n.picture, en: n.en, fr: n.fr })
+  const { id } = await postI18n(token, { threadId: racingThread(n.isF1), photo: photo || n.picture, en: photo ? noCredit(n.en) : n.en, fr: photo ? noCredit(n.fr) : n.fr })
   if (!id) { console.error('racing-news 18h55: envoi Telegram refuse'); return }
   await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '', n.picture?.credit || '')
   await markSent('racing-news')

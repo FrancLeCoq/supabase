@@ -6,7 +6,8 @@
 //  « Publier plus tard » (prog.ts) : a l'heure choisie, aussi pour les actus (draft.ts).
 // ================================================================
 import { esc, formatCall, proofread, tfetch } from '../_shared/ai.ts'
-import { db, dmOwner, type Lang, logPost, logTopic, OWNER_ID, postI18n, tg } from '../_shared/publish.ts'
+import { db, dmOwner, type Lang, logPost, logTopic, noCredit, OWNER_ID, postI18n, quietPhoto, tg } from '../_shared/publish.ts'
+import { titled } from '../_shared/photo-title.ts'
 import { publishEverywhere } from '../_shared/report.ts'
 import { fitsX, GIF_MAX, shrinkGif } from '../_shared/gif.ts'
 import { gifOf, hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
@@ -122,9 +123,9 @@ export async function sendClip(token: string, file: Blob, gif: boolean, caption:
 
 const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']
 // home : langue du texte du owner. L'autre langue ne sert qu'a Telegram (vide = pas de bouton).
-// photoEn : meme photo, titre en anglais, pour un sujet Telegram en anglais ; x : texte pour X, sans l'auteur de la photo s'il est ecrit dessus.
+// photoEn : meme photo, titre en anglais, pour un sujet Telegram en anglais ; signed : photo d'actu deja prete (draft.ts).
 // net : texte des reseaux, si ce n'est pas celui de home ; log : journal d'une actu, a la place de celui des posts.
-export interface Ready { home: Lang; en: string; fr: string; net?: string; x?: string; photoEn?: string; log?: { slot: string; text: string } }
+export interface Ready { home: Lang; en: string; fr: string; net?: string; photoEn?: string; signed?: boolean; log?: { slot: string; text: string } }
 // Verifie le texte, et le traduit si Telegram est choisi. Textes rendus en HTML.
 export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
   const no = (error: string) => ({ home: 'fr' as Lang, en: '', fr: '', error })
@@ -140,15 +141,18 @@ export async function send(token: string, r: Ready, media: string, mask: number,
   const to = chosen(mask), t = topic(mask), up = uploadOf(media)
   if (up) await patchUpload('id=eq.' + up, inAnHour())   // puis la video est effacee de Supabase
   let telegram: { name: string; link: string } | null = null, fileId = media
+  // Le filigrane de Francis, et l'auteur de la photo s'il est connu : il quitte alors le texte. Impossible : la photo part telle quelle.
+  const words = r.fr || r.en, [ready] = media && !isClip(media) && !r.signed ? await titled(token, { url: media }, [''], words.slice(noCredit(words).length).trim()) : []
+  if (ready) r = { ...r, en: noCredit(r.en), fr: noCredit(r.fr), ...(r.net ? { net: noCredit(r.net) } : {}) }
   if (to.includes('Telegram')) {
     const home = t.home && r[t.home] ? t.home : r.home, own = home === 'en' && r.photoEn ? r.photoEn : media
-    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home, photo: media ? { url: own } : null, photoOnly: !!media, en: r.en, fr: r.fr })
+    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home, photo: ready || (media ? { url: own } : null), photoOnly: !!media, en: r.en, fr: r.fr })
     if (!sent.id) return 'Telegram a refusé la publication.'
-    telegram = { name: t.name, link: t.link + sent.id }; fileId = own === media && sent.fileId || media
-  }
+    telegram = { name: t.name, link: t.link + sent.id }; fileId = (ready || own === media) && sent.fileId || media
+  } else if (ready) fileId = await quietPhoto(token, ready) || media
   // Les actus automatiques ne reprendront pas ce sujet.
   if (r.log) { if (r.log.slot && r.log.text) await logTopic(r.log.slot, r.log.text) } else if (r.en || r.fr) await logPost(r.en || r.fr, mask)
-  await publishEverywhere(token, { title, telegram, fr: r.net || r[r.home], x: r.x, fileId, only: to })
+  await publishEverywhere(token, { title, telegram, fr: r.net || r[r.home], fileId, only: to })
   return ''
 }
 export async function publishPost(token: string, text: string, media: string, mask: number): Promise<boolean> {

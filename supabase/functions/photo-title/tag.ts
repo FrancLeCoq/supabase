@@ -1,8 +1,10 @@
 // ================================================================
-//  photo-title/tag.ts — le titre d'une actu, ecrit en bas de sa photo : gyrophare rouge, texte blanc
-//  sur un voile sombre. La photo n'est jamais coupee.
+//  photo-title/tag.ts — ce qui s'ecrit sur une photo publiee : son titre (gyrophare rouge, texte blanc sur un
+//  voile sombre), son auteur en petit en bas a gauche, le filigrane de Francis en bas a droite.
+//  La photo n'est jamais coupee.
 // ================================================================
-import { clean, esc, r1, widthOf } from '../_shared/draw.ts'
+import { clean, esc, r1, widthOf, write } from '../_shared/draw.ts'
+import { watermark } from '../_shared/watermark.ts'
 
 export interface Size { w: number; h: number }
 // Taille lue dans l'en-tete, sans decoder la photo. null : le moteur la dessinerait mal ou pas du tout
@@ -42,23 +44,25 @@ const SIREN = '<g fill="#FF3B30"><path d="M14 46V34a18 18 0 0 1 36 0v12z"/><rect
   + '<path d="M22 42v-8a10 10 0 0 1 10-10" fill="none" stroke="#FFFFFF" stroke-opacity=".85" stroke-width="4" stroke-linecap="round"/>'
   + '<g fill="none" stroke="#FF3B30" stroke-width="5" stroke-linecap="round"><path d="M32 10V4M50 16l4-5M14 16l-4-5M57 32h5M7 32H2"/></g>'
 
-// Dessin complet, la photo comprise. credit : auteur et licence, en petit au-dessus du bord.
+// Dessin complet, la photo comprise. title vide : l'auteur et le filigrane seulement. credit : auteur, licence et source.
 export function tagSvg(photo: { href: string; w: number; h: number }, title: string, credit = ''): { svg: string; width: number } {
   const k = 1280 / Math.max(photo.w, photo.h), W = Math.round(photo.w * k), H = Math.round(photo.h * k)
-  const unit = Math.min(W, H * 1.25), pad = Math.round(unit * 0.04), text = clean(title)
-  let size = Math.round(unit * 0.082)
-  const icon = () => size * 1.02, room = () => W - pad * 2 - icon() - size * 0.24
-  let lines = split(text, size, room())
-  while (size > unit * 0.045 && lines.some((l) => widthOf(l, size, 'bold') > room())) { size -= 1; lines = split(text, size, room()) }
-  const step = size * 1.04, small = Math.round(unit * 0.021), foot = credit ? small * 1.7 : 0
-  const last = H - pad - foot - size * 0.06, first = last - step * (lines.length - 1), x = pad + icon() + size * 0.24, veil = Math.min(H, (H - first) + size * 2.6)
-  const line = (t: string, y: number) => `<text x="${r1(x)}" y="${r1(y)}" font-family="Barlow Condensed" font-weight="700" font-size="${size}" fill="#FFFFFF">${esc(t)}</text>`
+  const unit = Math.min(W, H * 1.25), pad = Math.round(unit * 0.04), mark = unit * 0.115, gap = unit * 0.022, text = clean(title)
+  // L'auteur : tout en bas a gauche, sans jamais passer sous le filigrane. Sans titre, un petit fond sombre le garde lisible.
+  const small = Math.round(unit * 0.025), foot = H - gap - small * 0.35, author = credit ? write(gap * 1.3, foot, credit, { size: small, max: W - mark - gap * 4, opacity: 0.85 }) : null
+  const plate = author && !text ? `<rect x="${r1(gap * 0.7)}" y="${r1(foot - small * 1.08)}" width="${r1(author.width + gap * 1.2)}" height="${r1(small * 1.5)}" rx="${r1(small * 0.35)}" fill="#05070C" fill-opacity=".5"/>` : ''
+  let over = ''
+  if (text) {
+    let size = Math.round(unit * 0.082)
+    const icon = () => size * 1.02, room = () => W - pad - icon() - size * 0.24 - mark - gap * 2
+    let lines = split(text, size, room())
+    while (size > unit * 0.045 && lines.some((l) => widthOf(l, size, 'bold') > room())) { size -= 1; lines = split(text, size, room()) }
+    const step = size * 1.04, last = H - pad - (author ? small * 1.35 : 0) - size * 0.06, first = last - step * (lines.length - 1), x = pad + icon() + size * 0.24, veil = Math.min(H, (H - first) + size * 2.6)
+    over = `<rect y="${r1(H - veil)}" width="${W}" height="${r1(veil)}" fill="url(#v)"/>`
+      + `<g transform="translate(${pad} ${r1(first - size * 0.86)}) scale(${(icon() / 64).toFixed(4)})">${SIREN}</g>`
+      + lines.map((l, i) => `<text x="${r1(x)}" y="${r1(first + i * step)}" font-family="Barlow Condensed" font-weight="700" font-size="${size}" fill="#FFFFFF">${esc(l)}</text>`).join('')
+  }
   return { width: W, svg: `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`
     + '<defs><linearGradient id="v" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05070C" stop-opacity="0"/><stop offset=".42" stop-color="#05070C" stop-opacity=".62"/><stop offset="1" stop-color="#05070C" stop-opacity=".93"/></linearGradient></defs>'
-    + `<image xlink:href="${photo.href}" width="${W}" height="${H}" preserveAspectRatio="none"/>`
-    + `<rect y="${r1(H - veil)}" width="${W}" height="${r1(veil)}" fill="url(#v)"/>`
-    + `<g transform="translate(${pad} ${r1(first - size * 0.86)}) scale(${(icon() / 64).toFixed(4)})">${SIREN}</g>`
-    + lines.map((l, i) => line(l, first + i * step)).join('')
-    + (credit ? `<text x="${r1(x)}" y="${r1(H - pad)}" font-family="Barlow Condensed" font-weight="600" font-size="${small}" fill="#FFFFFF" opacity=".72">${esc(clean(credit))}</text>` : '')
-    + '</svg>' }
+    + `<image xlink:href="${photo.href}" width="${W}" height="${H}" preserveAspectRatio="none"/>` + over + plate + (author?.svg || '') + watermark(W, H, mark, gap) + '</svg>' }
 }

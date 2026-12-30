@@ -4,6 +4,7 @@
 // ================================================================
 import { FLAGS } from '../_shared/assets.ts'
 import { DARK, esc, mix, r1, write } from '../_shared/draw.ts'
+import { watermark } from '../_shared/watermark.ts'
 
 export { clean, DARK, esc, INK, mix, on, r1, renderSvg, widthOf, write } from '../_shared/draw.ts'
 export const W = 1080, PAD = 36
@@ -21,11 +22,11 @@ function checkers(x: number, y: number, cols: number, rows: number, size: number
   return d
 }
 
-// Fond, bandes de vitesse, damier et titre. top : la ou commence le contenu.
+// Fond, bandes de vitesse, damier, titre, et le filigrane de Francis sous le contenu. top : la ou commence le contenu.
 export function sheet(o: { h: number; isF1: boolean; sport: string; title: string; note?: string; defs?: string }, body: string): string {
-  const a = accentOf(o.isF1), H = Math.round(o.h)
+  const a = accentOf(o.isF1), H = Math.round(o.h + 50)
   const sport = write(PAD + 26, 112, o.sport, { size: o.isF1 ? 118 : 84, face: 'title' }), x = PAD + 26 + sport.width + 34
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>`
     + '<clipPath id="rond"><circle cx="256" cy="256" r="256"/></clipPath>'
     + `<linearGradient id="fond" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${mix(DARK, a, 0.16)}"/><stop offset=".45" stop-color="${DARK}"/><stop offset="1" stop-color="${mix(DARK, '#22304D', 0.55)}"/></linearGradient>`
     + `<linearGradient id="fuite" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0"/><stop offset="1" stop-color="#FFFFFF" stop-opacity=".2"/></linearGradient>${o.defs || ''}</defs>`
@@ -35,5 +36,5 @@ export function sheet(o: { h: number; isF1: boolean; sport: string; title: strin
     + slant(PAD - 6, 30, 22, 96, a, 12) + sport.svg
     + write(x, o.note ? 76 : 98, o.title.toUpperCase(), { size: 50, face: 'title', max: W - PAD - x }).svg
     + (o.note ? write(x + 2, 116, o.note, { size: 30, fill: SOFT, max: W - PAD - x }).svg : '')
-    + body + '</svg>'
+    + body + watermark(W, H, 66, 9) + '</svg>'
 }

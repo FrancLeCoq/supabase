@@ -21,10 +21,15 @@ const engine = () => ready ||= (async () => {
 let faces: Uint8Array[] | null = null
 const fonts = () => faces ||= Object.values(FONTS).map((b) => Uint8Array.from(atob(b), (c) => c.charCodeAt(0)))
 
-export async function renderSvg(svg: string, width = 1440): Promise<Uint8Array | null> {
+// Photo que le moteur n'a pas su lire : a sa place, le fond uni se voit tout le long du bord du haut.
+const hollow = (p: Uint8Array, width: number) => { for (let i = 0; i < width; i += 5) if (rgb(DARK).some((v, k) => p[i * 4 + k] !== v)) return false; return true }
+// photo : le dessin est pose sur une photo ; null si elle manque a l'image.
+export async function renderSvg(svg: string, width = 1440, photo = false): Promise<Uint8Array | null> {
   try {
     if (!await engine()) return null
-    return new Resvg(svg, { background: DARK, fitTo: { mode: 'width', value: width }, font: { fontBuffers: fonts(), defaultFontFamily: 'Barlow Condensed', loadSystemFonts: false } }).render().asPng()
+    const image = new Resvg(svg, { background: DARK, fitTo: { mode: 'width', value: width }, font: { fontBuffers: fonts(), defaultFontFamily: 'Barlow Condensed', loadSystemFonts: false } }).render()
+    if (photo && hollow(image.pixels, image.width)) { console.error('renderSvg: photo illisible'); return null }
+    return image.asPng()
   } catch (e) { console.error('renderSvg', String(e)); return null }
 }
 

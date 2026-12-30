@@ -5,7 +5,7 @@
 //       trouvee avec l'actu, ou en fait chercher une ;
 //    2. ou publier : les cases de /post (boutons pr:*, choiceKeyboard), tout de suite ou plus tard (prog.ts).
 //    nw:img | txt | keep | find | back : <brouillon> ; pd:no annule.
-//    La photo choisie recoit le titre de l'actu (photo-title.ts) ; nw:bare | tag : sans, ou avec.
+//    La photo choisie recoit le titre de l'actu, son auteur et le filigrane (photo-title.ts) ; nw:bare | tag : sans titre, ou avec.
 //    admin_pending : "nw:<brouillon>", en attente du fichier.
 //  Reseaux toujours en francais ; Telegram dans les deux langues.
 // ================================================================
@@ -19,10 +19,10 @@ import { pend } from './heavy.ts'
 import { choiceKeyboard, publishPost, send, WHERE } from './post.ts'
 
 export interface Row { id: number; en: string; fr: string; html: boolean; thread_id: number; photo_file_id: string | null; log_slot: string | null; log_text: string | null; sources: any[] | null; title?: Title | null }
-// Titre de la photo. bare : photo d'origine ; frPhoto, enPhoto : la meme avec son titre, des que le owner l'a choisie.
+// Titre de la photo. frPhoto, enPhoto : la photo choisie avec son titre ; bare : la meme sans titre. L'auteur et le filigrane sont sur les trois.
 interface Title { en: string; fr: string; bare?: string; frPhoto?: string; enPhoto?: string }
-// La photo choisie porte le titre : sa version anglaise pour Telegram, et l'auteur, deja ecrit dessus, ne prend plus de place sur X.
-export const tagged = (d: Row): { photoEn?: string; x?: string } => d.photo_file_id && d.title?.frPhoto === d.photo_file_id ? { photoEn: d.title.enPhoto, x: noCredit(d.fr) } : {}
+// signed : photo deja prete, send() n'y ajoute rien. photoEn : son titre en anglais, pour Telegram.
+export const tagged = (d: Row): { photoEn?: string; signed?: boolean } => !d.photo_file_id ? {} : d.title?.frPhoto === d.photo_file_id ? { photoEn: d.title.enPhoto, signed: true } : d.title?.bare === d.photo_file_id ? { signed: true } : {}
 export const GONE = '⚠️ Cette actu est déjà publiée ou annulée. Relance la commande.'
 const open = (id: number) => 'publish_drafts?id=eq.' + id + '&claimed_at=is.null'
 // Titre du bilan. Slot "post" : le texte du post fun, compte comme un post du owner.
@@ -58,14 +58,14 @@ async function show(token: string, message: any, text: string, inline_keyboard: 
 // Sous la photo : le titre s'enleve et se remet d'un bouton.
 const WITH = '🏷️ La photo, avec son titre.', WITHOUT = '🖼️ La photo, sans titre.'
 const titleRow = (id: number, on: boolean) => ({ inline_keyboard: [[on ? { text: '🚫 Enlever le titre', callback_data: 'nw:bare:' + id } : { text: '🏷️ Remettre le titre', callback_data: 'nw:tag:' + id }]] })
-// Ecrit le titre sur la photo choisie et la montre au owner. Rend les deux versions, ou null : la photo part telle quelle.
+// Prepare la photo choisie, avec et sans titre, et la montre au owner. Rend ses versions, ou null : la photo reste telle quelle.
 async function putTitle(token: string, d: Row, media: string, credit: string): Promise<Title | null> {
-  const t = d.title!, [fr, en] = await titled(token, { url: media }, [t.fr, t.en], credit)
-  const sent = fr ? await sendPhoto(token, OWNER_ID, fr, WITH, { reply_markup: titleRow(d.id, true) }) : null
+  const t = d.title!, [fr, en, plain] = await titled(token, { url: media }, [t.fr, t.en, ''], credit), bare = fr && plain ? await quietPhoto(token, plain) : ''
+  const sent = bare ? await sendPhoto(token, OWNER_ID, fr, WITH, { reply_markup: titleRow(d.id, true) }) : null
   if (!sent?.fileId) return null
-  return { en: t.en, fr: t.fr, bare: media, frPhoto: sent.fileId, enPhoto: en ? await quietPhoto(token, en) : '' }
+  return { en: t.en, fr: t.fr, bare, frPhoto: sent.fileId, enPhoto: en ? await quietPhoto(token, en) : '' }
 }
-// Media retenu ('' : aucun), puis les cases. Le credit d'une photo ne reste que si elle part avec le texte.
+// Media retenu ('' : aucun), puis les cases. L'auteur de la photo n'est dans le texte que s'il n'a pas pu etre ecrit dessus.
 async function choose(token: string, d: Row, message: any, media: string, credit = ''): Promise<void> {
   let title: Title | null = null
   if (media && !isClip(media) && d.title?.fr) {
@@ -74,7 +74,7 @@ async function choose(token: string, d: Row, message: any, media: string, credit
     message = title ? null : { text: '🏷️', message_id: wait }
     if (title && wait) await tg(token, 'deleteMessage', { chat_id: OWNER_ID, message_id: wait })
   }
-  const text = { en: withCredit(noCredit(d.en), credit), fr: withCredit(noCredit(d.fr), credit) }
+  const by = title ? '' : credit, text = { en: withCredit(noCredit(d.en), by), fr: withCredit(noCredit(d.fr), by) }
   const res = await db(open(d.id), { method: 'PATCH', body: JSON.stringify({ photo_file_id: title?.frPhoto || media || null, ...(title ? { title } : {}), ...text }) }, 'return=representation'), saved: Row | undefined = res ? (await res.json())[0] : undefined
   if (!saved) { await dmOwner(token, GONE); return }
   const next = await places(saved, start(saved))

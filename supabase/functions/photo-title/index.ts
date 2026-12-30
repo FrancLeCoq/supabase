@@ -1,7 +1,7 @@
 // ================================================================
-//  photo-title — ecrit le titre d'une actu sur sa photo (dessin : tag.ts). A part, car le dessin prend
+//  photo-title — ecrit le titre d'une actu et l'auteur sur sa photo, et y pose le filigrane (dessin : tag.ts). A part, car le dessin prend
 //  l'essentiel du temps de calcul permis a une execution.
-//    POST <photo JPEG ou PNG>, en-tete x-title : JSON encode { title, credit }
+//    POST <photo JPEG ou PNG>, en-tete x-title : JSON encode { title, credit }, chacun facultatif
 //    POST { file, title, credit }, file = photo deja chez Telegram
 //  Reponse : l'image PNG. 415 : photo illisible telle quelle (WebP, CMJN, a tourner) ; 502 : dessin impossible.
 //  Appelee par _shared/photo-title.ts, qui garde la photo d'origine au moindre refus.
@@ -36,12 +36,11 @@ Deno.serve(async (req: Request) => {
       title = String(b.title || ''); credit = String(b.credit || ''); bytes = new Uint8Array(await req.arrayBuffer())
     }
   } catch { /* demande invalide */ }
-  if (!title.trim() || !bytes?.length) return new Response('bad request', { status: 400 })
+  if (!bytes?.length) return new Response('bad request', { status: 400 })
   const size = sizeOf(bytes)
   if (!size) return new Response('unreadable', { status: 415 })
   const { svg, width } = tagSvg({ href: 'data:image/' + (bytes[0] === 0x89 ? 'png' : 'jpeg') + ';base64,' + base64(bytes), ...size }, title, credit)
-  const png = await renderSvg(svg, width)
-  // Une vraie photo pese plusieurs centaines de Ko : tres leger, le dessin n'a que le titre sur un fond vide.
-  if (!png || png.length < 60000) { console.error('photo-title: dessin refuse', png?.length || 0, JSON.stringify(size)); return new Response('not drawn', { status: 502 }) }
+  const png = await renderSvg(svg, width, true)
+  if (!png) { console.error('photo-title: dessin refuse', JSON.stringify(size)); return new Response('not drawn', { status: 502 }) }
   return new Response(png as BodyInit, { headers: { 'Content-Type': 'image/png' } })
 })
