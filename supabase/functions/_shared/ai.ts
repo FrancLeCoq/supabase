@@ -325,7 +325,7 @@ export async function translateNews(en: NewsItem, max = NEWS_CHARS): Promise<New
       '- Keep the exact meaning of each link: "following the publication of a study" is "après la publication d\'une étude", not "après une étude".',
       '- Natural, fluent French with correct grammar and spelling: rephrase the sentence structure when a word-for-word version would sound odd. Explain jargon with the usual French term (short squeeze = liquidation forcée de positions vendeuses).',
       '- Before answering, reread your French as a proofreader: every verb agrees with its subject, no literal calque, no sentence a French reader would stumble on.',
-      '- False friends: "protests" = protestations or critiques ("manifestations" only for people marching in the streets); "suspected" = présumé; "militants" or "fighters" of an armed or terrorist group = combattants or djihadistes, never miliciens or militants.',
+      '- False friends: "protests" = protestations or critiques ("manifestations" only for people marching in the streets); "suspected" = présumé; "militants" or "fighters" of an armed or terrorist group = combattants or djihadistes, never miliciens or militants; to "deface" a website = pirater or détourner, never défigurer.',
       '- French number format: 49 000 dollars, 7,2 %, 1,6 milliard.',
       '- HEAD and SUMMARY together: at most ' + (room - 5) + ' characters, spaces included. If it is tight, choose shorter words, never drop a fact.',
       ...(en.tag ? ['- TAG is the title written on the photo: 3 to 7 words, ' + TAG_MAX + ' characters at most, sentence case, like « Frappes sur Kiev durant la trêve ». No final period.'] : []),
@@ -438,11 +438,15 @@ export async function proofread(texts: string[]): Promise<string[]> {
 // fixed : erreurs corrigees. errors : erreurs restantes. unchecked : controle impossible. Ces deux derniers cas ne se publient pas sans l'accord du owner.
 // tag : titre de la photo. max : longueur de chaque version, emoji compris.
 export interface Written { en: string; fr: string; tag: { en: string; fr: string }; item: NewsItem; errors: string; fixed: string; unchecked?: boolean }
-// Dernier recours quand une version reste trop longue : l'IA la resserre, sans rien ajouter ; sinon l'accroche seule.
+// Dernier recours quand une version reste trop longue : l'IA la resserre, sans rien ajouter ; sinon la derniere phrase
+// saute, entiere (quatre lettres ou chiffres avant le point : « M. » et « Sen. » ne finissent pas une phrase) ; sinon l'accroche seule.
 async function tighten(n: NewsItem, max: number): Promise<NewsItem> {
   if (newsSize(n) <= max) return n
   const [head, ...rest] = (await shorten(stripTags(buildNews(n)), max)).replace(/^🚨\s*/u, '').split(NL + NL)
-  return head ? { ...n, head, summary: rest.join(' ') } : n
+  if (rest.length) return { ...n, head, summary: rest.join(' ') }
+  const parts = n.summary.split(/(?<=[\p{Ll}\d%)]{4}[.!?…])\s+(?=\S)/u)
+  while (parts.length > 1) { parts.pop(); const less = { ...n, summary: parts.join(' ') }; if (newsSize(less) <= max) return less }
+  return head ? { ...n, head, summary: '' } : n
 }
 export async function writeNews(topic: string, facts: string, extra: string[] = [], max = NEWS_CHARS): Promise<Written | null> {
   let made: Written | null = null
@@ -464,12 +468,14 @@ export async function writeNews(topic: string, facts: string, extra: string[] = 
       if (again.head && newsSize(again) <= max * 0.92 && (newsSize(again) > newsSize(item) || !poor(again))) item = again
     }
     item = await tighten(item, max)
-    const other = await tighten(await translateNews(item, max) || item, max), now = [item, other].map((n) => (n.tag ? 'TITLE ON THE PHOTO: ' + n.tag + NL : '') + stripTags(buildNews(n)))
+    const spoken = await translateNews(item, max), other = await tighten(spoken || item, max), now = [item, other].map((n) => (n.tag ? 'TITLE ON THE PHOTO: ' + n.tag + NL : '') + stripTags(buildNews(n)))
     const [errors, clean] = await Promise.all([factCheck(now[0], now[1], facts), proofread([item.head, item.summary, other.head, other.summary, item.tag || '', other.tag || ''])])
     // Une correction ne fait jamais depasser la longueur.
     const kept = (n: NewsItem, [head, summary, tag]: string[]): NewsItem => { const fixed = { ...n, head, summary, tag }; return newsSize(fixed) <= max || newsSize(n) > max ? fixed : { ...n, tag } }
     item = kept(item, [clean[0], clean[1], clean[4]])
     const french = kept(other, [clean[2], clean[3], clean[5]]), en = buildNews(item), fr = buildNews(french), tag = { en: item.tag || '', fr: french.tag || '' }
+    // Pas de traduction : le francais serait en anglais. Le bot automatique reessaie plus tard, le owner est prevenu.
+    if (!spoken) return { en, fr, tag, item, errors: 'traduction française indisponible pour l\'instant', fixed: '', unchecked: true }
     if (errors === null) return { en, fr, tag, item, errors: 'contrôle indisponible pour l\'instant', fixed: '', unchecked: true }
     made = { en, fr, tag, item, errors, fixed: made && !errors ? made.errors : '' }
     if (!errors) break
