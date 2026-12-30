@@ -43,13 +43,17 @@ export const saveAccount = async (name: Vault, a: unknown) => !!await db('rpc/sa
 export interface Found { id: string; text: string; at: string; link: string; sending?: boolean }
 // scopes : autorisations du jeton, vide si Meta ne les dit pas.
 export interface Rights { hand: string; scopes: string[] }
-export interface Recent extends Rights { posts: Found[]; error: string }
+export interface Recent extends Rights { posts: Found[]; error: string; expired?: boolean }
 export const NOTHING: Recent = { posts: [], error: '', hand: '', scopes: [] }
 // hand : l'autorisation need, si elle manque au jeton.
 export async function rights(base: string, token: string, need: string): Promise<Rights> {
   const list = (await meta(base + 'debug_token', { input_token: token, access_token: token })).data?.data?.scopes, scopes: string[] = Array.isArray(list) ? list : []
   return { hand: scopes.length && !scopes.includes(need) ? need : '', scopes }
 }
+// Rapport du soir : une ligne par reseau.
+export const DAY = () => Date.now() - 86400000
+export const published = (name: string, n: number) => name + ' : ' + n + (n > 1 ? ' publiés' : ' publié') + ' sur 24 h'
+export const dayLine = (name: string, site: string, r: Recent): string[] => [r.error ? '⚠️ ' + name + ' : ' + (r.expired ? accessError(r.error, site) : r.error) : '✅ ' + published(name, r.posts.length)]
 // '' si c'est supprime, sinon la raison.
 export async function erase(url: string, token: string): Promise<string> {
   const r = await meta(url, { access_token: token }, 'DELETE')

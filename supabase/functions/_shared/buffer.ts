@@ -6,7 +6,7 @@
 // ================================================================
 import { shorten, stripTags, tfetch, xSize } from './ai.ts'
 import { instagram, publishDirect } from './instagram.ts'
-import { type Ai, type Found, gifOf, isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
+import { type Ai, type Found, gifOf, isClip, loadAccount, photoLink, published, type Result, saveAccount } from './social.ts'
 
 const X_FREE = 280, X_PAID = 25000
 export interface XAccount { token: string; id: string; org: string; name: string; paid?: boolean; ig?: { id: string; name: string }; tt?: { id: string; name: string }; yt?: { id: string; name: string } }
@@ -194,8 +194,8 @@ export async function bufferReport(): Promise<string[]> {
   return [...(plan?.changed ? [plan.paid ? '💎 X payant détecté : les textes partent en entier' : '⚠️ X : plus d\'abonnement vu par Buffer, retour à 280 caractères (/reseaux pour revérifier)'] : []), ...[['X', acc.id], ...(acc.ig && !direct ? [['Instagram', acc.ig.id]] : []), ...(acc.tt ? [['TikTok', acc.tt.id]] : []), ...(acc.yt ? [['YouTube', acc.yt.id]] : [])].flatMap(([name, id]) => {
     const mine = posts.filter((p: any) => p.channelId === id), bad = mine.filter((p: any) => p.status === 'error')
     const off = r.data.channels.find((c: any) => c.id === id)?.isDisconnected !== false
-    return [(bad.length || off ? '⚠️ ' : '✅ ') + name + ' : ' + mine.filter((p: any) => p.status === 'sent').length + ' publies sur 24h' + (off ? ' - compte deconnecte dans Buffer' : ''),
-      ...bad.map((p: any) => '   ❌ ' + String(p.text).slice(0, 50) + '... : ' + (p.error?.message || 'refus'))]
+    return [[(bad.length || off ? '⚠️ ' : '✅ ') + published(name, mine.filter((p: any) => p.status === 'sent').length) + (off ? ' - compte déconnecté dans Buffer' : ''),
+      ...bad.map((p: any) => '   ❌ ' + String(p.text).slice(0, 50) + '... : ' + (p.error?.message || 'refus'))].join('\n')]   // un reseau et ses echecs restent ensemble
   })]
 }
 
