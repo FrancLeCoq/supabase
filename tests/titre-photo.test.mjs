@@ -41,6 +41,8 @@ const LONGFR = FR.replace('selon la mairie.', 'selon la mairie, tandis que les d
 ai = model({ 'Translate this news item': LONGFR, 'Rewrite the post below': '🚨 La Russie frappe Kiev en pleine trêve\n\nAu moins 12 morts dans la nuit, selon la mairie.' }); asked = []; n = await A.writeNews('general news', FACTS)
 ok('francais encore trop long apres trois essais : resserre, jamais coupe', asked.filter((a) => a.startsWith('Translate')).length === 3 && n.fr === '🚨 La Russie frappe Kiev en pleine trêve\n\nAu moins 12 morts dans la nuit, selon la mairie.' && size(n.fr) <= 280, asked.length, n)
 ai = model({ 'Translate this news item': LONGFR }); n = await A.writeNews('general news', FACTS); ok('resserrage impossible : l\'accroche seule, toujours 280 au plus', n.fr === '🚨 La Russie frappe Kiev en pleine trêve', n)
+ai = model({ 'Translate this news item': LONGFR.replace('SUMMARY: Au moins', 'SUMMARY: La mairie de Kiev compte 12 morts. Au moins') }); n = await A.writeNews('general news', FACTS); ok('resserrage impossible, deux phrases : la derniere saute, entiere', n.fr === '🚨 La Russie frappe Kiev en pleine trêve\n\nLa mairie de Kiev compte 12 morts.', n)
+ai = model({ 'Translate this news item': 'NONE' }); n = await A.writeNews('general news', FACTS); ok('traduction impossible : jamais publie tout seul en anglais', n.unchecked === true && /traduction française/.test(n.errors), n)
 ok('titre absent : l\'accroche si elle est courte, sinon aucun titre', A.cleanTag('', 'Kiev frappée en pleine trêve.') === 'Kiev frappée en pleine trêve' && A.cleanTag('', 'x'.repeat(61)) === '' && A.cleanTag('y '.repeat(40), 'z'.repeat(70)) === '' && A.cleanTag('**Le « oui » l\'emporte**') === 'Le « oui » l\'emporte')
 
 // -- Le dessin
