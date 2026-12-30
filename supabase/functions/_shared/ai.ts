@@ -267,10 +267,12 @@ export function newsPrompt(topic: string, facts: string, extra: string[] = [], m
   return [
     'You are a reliable news editor. Using ONLY the facts below, write ONE clear ' + topic + ' item IN ENGLISH, in plain, natural language.',
     'FACTS:', '---', facts, '---',
-    'Output EXACTLY these four lines (nothing before or after):',
+    'Output EXACTLY these five lines (nothing before or after):',
     'THEME: <1 to 3 word category, internal use only>',
-    'HEAD: <ONE short headline sentence, no emoji>',
-    'SUMMARY: <1 to 2 short sentences that explain it — the essential only, no emoji>',
+    // Les notes obligent le modele a relever les faits avant d'ecrire ; parseNews les ignore.
+    'KEY: <working notes, internal use only: who | did what | where and when | the figures that matter | what it changes. Copied from the facts, "-" for what they do not give>',
+    'HEAD: <ONE short sentence, no emoji: WHO did WHAT, with the figure that matters most if there is one>',
+    'SUMMARY: <1 to 2 short sentences, no emoji: the hard facts the reader would ask for next — how many, how much, when, who decides, what changes now>',
     'TAG: <the title written on the photo: the news in 3 to 7 words, 42 characters at most, sentence case, no emoji, no quotation marks, no final period. Example: Strikes on Kyiv during the truce>',
     'RULES:',
     '- Cover a SINGLE story: the most important one in the facts.',
@@ -278,11 +280,13 @@ export function newsPrompt(topic: string, facts: string, extra: string[] = [], m
     '- NEVER invent figures, names or outcomes. Neutral and factual: no opinion, no commentary, no hype, no financial advice.',
     '- Never mention that details are missing or unknown.',
     '- SUMMARY adds information; it does not repeat HEAD.',
+    '- STRAIGHT TO THE POINT: every sentence carries at least one fact that can be checked: a figure, a date, a name, a place, a decision, a direct consequence. Be specific: "3,000 jobs cut by June", never "a major restructuring".',
+    '- BANNED, because they tell the reader nothing: diplomatic or PR phrases ("its patience is not unlimited", "as part of a broader agreement", "sparks concern", "is essential for stability"), an aim without its content ("to reduce costs") and a reaction that announces nothing. Use a harder fact from the facts instead; if there is none, stop there.',
     // Le francais est plus long que l'anglais : la marge lui est laissee des l'ecriture.
-    '- HEAD and SUMMARY together: at most ' + Math.round(max * 0.8) + ' characters, spaces included. Every word counts: keep who, what, where, the key figure and why it matters; cut the background, the adjectives and the names of the media. It must still be clear to someone who has not followed the story.',
+    '- HEAD and SUMMARY together: at most ' + Math.round(max * 0.8) + ' characters, spaces included, and at least ' + Math.round(max * 0.62) + ' when the facts are rich enough: use the room for one more fact, never for padding. Every word counts: keep who, what, where, when, the key figures and the consequence; cut the background, the adjectives and the names of the media. It must still be clear to someone who has not followed the story.',
     '- TAG says the same thing as HEAD, with the same degree of certainty, and can be understood alone.',
     ...extra,
-    '- Keep the markers THEME:, HEAD:, SUMMARY:, TAG: in English. Values in ENGLISH.',
+    '- Keep the markers THEME:, KEY:, HEAD:, SUMMARY:, TAG: in English. Values in ENGLISH.',
     '- If the facts are empty, output only: NONE',
   ].join(NL)
 }
@@ -451,6 +455,13 @@ export async function writeNews(topic: string, facts: string, extra: string[] = 
     if (newsSize(item) > max * 0.92) {
       const again = await write(['- Your last version was ' + newsSize(item) + ' characters long, far too long: ' + Math.round(max * 0.72) + ' at most this time. Keep only the essential.'])
       if (again.head && newsSize(again) < newsSize(item)) item = again
+    }
+    // Trop maigre, ou sans un seul chiffre alors que les articles en donnent : reecrit une fois, avec les faits qui manquent.
+    // Jamais pendant la correction d'une erreur : rien de neuf ne doit alors entrer.
+    const poor = (n: NewsItem) => newsSize(n) < max * 0.6 || !digits(n.head + ' ' + n.summary).length
+    if (!made && facts.length > 800 && poor(item) && (newsSize(item) < max * 0.6 || digits(facts).length > 5)) {
+      const again = await write(['- Your last version was too vague. HEAD: ' + item.head + ' SUMMARY: ' + item.summary, '- Write the same story again, between ' + Math.round(max * 0.62) + ' and ' + Math.round(max * 0.8) + ' characters, with the most useful hard facts it left out: key figure, date, place, name, decision, consequence. Only what the facts give; if they hold nothing more, give the same version again.'])
+      if (again.head && newsSize(again) <= max * 0.92 && (newsSize(again) > newsSize(item) || !poor(again))) item = again
     }
     item = await tighten(item, max)
     const other = await tighten(await translateNews(item, max) || item, max), now = [item, other].map((n) => (n.tag ? 'TITLE ON THE PHOTO: ' + n.tag + NL : '') + stripTags(buildNews(n)))
