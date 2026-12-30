@@ -690,7 +690,7 @@ Deno.serve(async (req) => {
         ;(globalThis as any).EdgeRuntime?.waitUntil?.((async () => {
           if (await publishDraft(cbToken, d, mask)) {
             await cbSupa.from('publish_drafts').delete().eq('id', id)
-            if (mask & ~1 & 255) await keyboard({ inline_keyboard: [[SENT]] })
+            if (mask & ~1 & 127) await keyboard({ inline_keyboard: [[SENT]] })
             return
           }
           // Rien n'est parti : les cases reviennent pour changer le choix.

@@ -39,11 +39,11 @@ async function online(a: Account, caption: string, since: number): Promise<strin
 }
 
 // sure : rien n'a pu partir, un autre chemin peut prendre le relais sans doublon.
-export async function publishDirect(a: Account, html: string, fileId: string): Promise<{ link: string; error: string; sure: boolean }> {
+export async function publishDirect(a: Account, html: string, fileId: string, ai = false): Promise<{ link: string; error: string; sure: boolean }> {
   const clip = isClip(fileId), auth = { access_token: a.token }
   const no = (r: { error: string; expired?: boolean }, sure: boolean) => ({ link: '', error: r.expired ? accessError(r.error, 'instagram.com') : r.error, sure })
   const caption = stripTags(html).trim().slice(0, 2200)
-  const c = await meta(API + a.id + '/media', { caption, ...(clip ? { media_type: 'REELS', share_to_feed: 'true', video_url: await photoLink(fileId) } : { image_url: await photoLink(fileId, true) }), ...auth }, 'POST', 60000)
+  const c = await meta(API + a.id + '/media', { caption, ...(clip ? { media_type: 'REELS', share_to_feed: 'true', video_url: await photoLink(fileId) } : { image_url: await photoLink(fileId, true) }), ...(ai ? { is_ai_generated: 'true' } : {}), ...auth }, 'POST', 60000)
   if (!c.data?.id) return no(c, true)
   let ready = false
   for (let i = 0; i < (clip ? 19 : 10) && !ready; i++) {

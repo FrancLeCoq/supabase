@@ -2,7 +2,7 @@
 //  _shared/facebook.ts — publication sur la page Facebook (en francais).
 // ================================================================
 import { stripTags } from './ai.ts'
-import { accessError, erase, isClip, loadAccount, meta, NOTHING, photoLink, type Recent, rights, saveAccount } from './social.ts'
+import { accessError, erase, isClip, loadAccount, meta, NOTHING, photoLink, type Recent, type Result, rights, saveAccount } from './social.ts'
 
 export const API = 'https://graph.facebook.com/v26.0/'
 // lasting : jeton d'un « utilisateur systeme » de Meta Business, qui n'expire pas.
@@ -48,13 +48,13 @@ export const facebookText = (html: string, photo: boolean) => {
   const text = stripTags(html).trim()
   return photo ? text : text.replace(/\n\n📷 [^\n]*$/, '')
 }
-export async function publishPage(html: string, fileId = ''): Promise<{ link: string; error: string; connected: boolean }> {
+export async function publishPage(html: string, fileId = '', ai = false): Promise<Result> {
   const page = await facebookPage()
   if (!page) return { link: '', error: 'page non reliée', connected: false }
   const auth = { access_token: page.token }
   if (isClip(fileId)) {
     const v = await meta(API + page.id + '/videos', { file_url: await photoLink(fileId), description: facebookText(html, true), ...auth }, 'POST', 90000)
-    return v.data?.id ? { link: 'https://www.facebook.com/' + page.id + '/videos/' + v.data.id, error: '', connected: true }
+    return v.data?.id ? { link: 'https://www.facebook.com/' + page.id + '/videos/' + v.data.id, error: '', connected: true, ...(ai ? { ai: await labelPage(String(v.data.id), 4) ? 'ok' : 'todo' } : {}) }
       : { link: '', error: v.expired ? accessError(v.error, 'facebook.com') : v.error, connected: true }
   }
   let r = fileId ? await meta(API + page.id + '/photos', { url: await photoLink(fileId), caption: facebookText(html, true), ...auth }, 'POST') : null
@@ -66,6 +66,23 @@ export async function publishPage(html: string, fileId = ''): Promise<{ link: st
   const id = r.data?.post_id || r.data?.id
   if (!id) return { link: '', error: r.expired ? accessError(r.error, 'facebook.com') : r.error, connected: true }
   return { link: 'https://www.facebook.com/' + id, error: '', connected: true }
+}
+
+// -- Mention « contenu IA » --------------------------------------
+// Facebook ne la prend pas a l'envoi d'une video : elle s'ajoute en modifiant le post (API v27), qui n'existe
+// qu'une fois la video traitee. id : numero de la video, ou du post (« page_post »). false : pas encore possible, ou refuse.
+export async function labelPage(id: string, tries = 1): Promise<boolean> {
+  const page = await facebookPage()
+  for (let i = 0; page && i < tries; i++) {
+    if (i) await new Promise((ok) => setTimeout(ok, 6000))
+    const own = id.includes('_') ? id : String((await meta(API + id, { fields: 'post_id', access_token: page.token })).data?.post_id || '')
+      || (await recentPage(Date.now() - 3600000)).posts.find((p) => p.link.includes(id))?.id
+    if (!own) continue
+    const r = await meta('https://graph.facebook.com/v27.0/' + (own.includes('_') ? own : page.id + '_' + own), { is_ai_generated: 'true', access_token: page.token }, 'POST')
+    if (r.data && r.data.success !== false) return true
+    console.error('facebook: mention IA', r.error || JSON.stringify(r.data).slice(0, 200))
+  }
+  return false
 }
 
 // -- /delete ----------------------------------------------------

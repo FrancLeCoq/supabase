@@ -6,7 +6,7 @@
 // ================================================================
 import { shorten, stripTags, tfetch, xSize } from './ai.ts'
 import { instagram, publishDirect } from './instagram.ts'
-import { type Found, gifOf, isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
+import { type Ai, type Found, gifOf, isClip, loadAccount, photoLink, type Result, saveAccount } from './social.ts'
 
 const X_FREE = 280, X_PAID = 25000
 export interface XAccount { token: string; id: string; org: string; name: string; paid?: boolean; ig?: { id: string; name: string }; tt?: { id: string; name: string }; yt?: { id: string; name: string } }
@@ -88,9 +88,18 @@ async function upload(acc: XAccount, fileId: string, fit = false): Promise<{ ass
 const create = (acc: XAccount, channelId: string, text: string, assets: any[], metadata?: unknown) =>
   gql(acc.token, CREATE, { input: { channelId, text, assets, mode: 'shareNow', schedulingType: 'automatic', ...(metadata ? { metadata } : {}) } })
 // Buffer publie ensuite de son cote : le lien rendu est "buffer:<id>", son etat se lit plus tard.
-function finish(r: Awaited<ReturnType<typeof gql>>): Result {
+function finish(r: Awaited<ReturnType<typeof gql>> & { ai?: Ai }): Result {
   const id = r.data?.createPost?.post?.id
-  return id ? out('buffer:' + id, '') : out('', r.error || r.data?.createPost?.message || 'refus sans explication')
+  return id ? { ...out('buffer:' + id, ''), ...(r.ai ? { ai: r.ai } : {}) } : out('', r.error || r.data?.createPost?.message || 'refus sans explication')
+}
+// Envoi avec les reglages propres au reseau. ai : sa mention « contenu IA » ; s'il la refuse, le post part sans, et le bilan le dit.
+async function post(acc: XAccount, net: string, channelId: string, text: string, assets: any[], ai: boolean, metadata: Record<string, unknown> = {}): Promise<Awaited<ReturnType<typeof gql>> & { ai?: Ai }> {
+  const go = (m: Record<string, unknown>) => create(acc, channelId, text, assets, Object.keys(m).length ? { [net]: m } : undefined)
+  if (!ai) return go(metadata)
+  const r = await go({ ...metadata, isAiGenerated: true }), why = String(r.error || r.data?.createPost?.message || '')
+  if (r.lost || r.data?.createPost?.post || !/ai.?generated|\bAI\b/i.test(why)) return { ...r, ai: 'ok' }
+  console.error('buffer: mention IA refusee', net, why)
+  return { ...await go(metadata), ai: 'hand' }
 }
 // Etat de plusieurs envois, en un seul appel.
 export async function postStates(ids: string[]): Promise<Record<string, { status: string; externalLink?: string; error?: { message: string } }>> {
@@ -102,22 +111,22 @@ export async function postStates(ids: string[]): Promise<Record<string, { status
   return Object.fromEntries(ids.flatMap((id, i) => r.data?.['p' + i] ? [[id, r.data['p' + i]]] : []))
 }
 
-export async function publishX(html: string, fileId = ''): Promise<Result> {
+export async function publishX(html: string, fileId = '', ai = false): Promise<Result> {
   const acc = await xAccount()
   if (!acc) return out('', 'compte X non relié', false)
-  const r = await postX(acc, html, fileId, xMax(acc))
+  const r = await postX(acc, html, fileId, xMax(acc), ai)
   if (r.link || !acc.paid || !/too long|characters|\b280\b/i.test(r.error)) return r
   console.error('buffer: texte long refuse, version courte', r.error)   // abonnement X termine ?
-  return postX(acc, html, fileId, X_FREE)
+  return postX(acc, html, fileId, X_FREE, ai)
 }
-async function postX(acc: XAccount, html: string, fileId: string, max: number): Promise<Result> {
+async function postX(acc: XAccount, html: string, fileId: string, max: number, ai: boolean): Promise<Result> {
   const p = await xPost(html, !!fileId, max)
   if (!p.text && html) return out('', 'version courte impossible cette fois')
   let assets: any[] = []
   const clip = isClip(fileId), gif = gifOf(fileId)
   // X anime les vrais GIF : le fichier d'origine d'abord, la video sans son en secours.
   if (gif) {
-    const up = await upload(acc, 'gif:' + gif), r = up.error ? null : await create(acc, acc.id, p.text, up.assets)
+    const up = await upload(acc, 'gif:' + gif), r = up.error ? null : await post(acc, 'twitter', acc.id, p.text, up.assets, ai)
     if (r && (r.lost || r.data?.createPost?.post)) return finish(r)
     console.error('buffer: GIF refuse, envoi en video', up.error || r?.error || r?.data?.createPost?.message)
   }
@@ -127,42 +136,42 @@ async function postX(acc: XAccount, html: string, fileId: string, max: number): 
     if (up.error) console.error('buffer: photo refusee, texte seul', up.error)
     assets = up.assets
   }
-  let r = await create(acc, acc.id, assets.length ? p.text : p.bare, assets)
+  let r = await post(acc, 'twitter', acc.id, assets.length ? p.text : p.bare, assets, ai && !!assets.length)
   // Nouvel essai sans photo seulement si Buffer a REFUSE (sans reponse, c'est peut-etre parti).
   if (assets.length && !clip && html && !r.lost && !r.data?.createPost?.post) { console.error('buffer: avec photo', r.error || r.data?.createPost?.message); r = await create(acc, acc.id, p.bare, []) }
   return finish(r)
 }
 
 // Instagram : photo, ou video publiee en Reel (visible aussi sur le profil) ; jamais de texte seul. Legende de 2200 caracteres au plus.
-export async function publishInstagram(html: string, fileId: string): Promise<Result> {
+export async function publishInstagram(html: string, fileId: string, ai = false): Promise<Result> {
   if (!fileId) return out('', 'photo ou vidéo obligatoire')
   const [acc, direct] = await Promise.all([xAccount(), instagram()])
   if (direct) {
-    const r = await publishDirect(direct, html, fileId)
+    const r = await publishDirect(direct, html, fileId, ai)
     // Buffer prend le relais seulement si rien n'a pu partir.
-    if (r.link || !r.sure || !acc?.ig) return out(r.link, r.error)
+    if (r.link || !r.sure || !acc?.ig) return { ...out(r.link, r.error), ...(ai ? { ai: 'ok' } : {}) }
     console.error('instagram: direct refuse, essai par Buffer', r.error)
   }
   if (!acc?.ig) return out('', 'compte Instagram non relié', false)
   const clip = isClip(fileId), up = await upload(acc, fileId, !clip)
   if (up.error) return out('', (clip ? 'vidéo' : 'photo') + ' refusée par Buffer (' + up.error + ')')
-  return finish(await create(acc, acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, { instagram: { type: clip ? 'reel' : 'post', shouldShareToFeed: true } }))
+  return finish(await post(acc, 'instagram', acc.ig.id, stripTags(html).trim().slice(0, 2200), up.assets, ai, { type: clip ? 'reel' : 'post', shouldShareToFeed: true }))
 }
 
 // TikTok : videos envoyees par le owner seulement, jamais les actus. TikTok
 // exige de signaler la promotion de sa propre activite : fait des que $FRANC est cite.
-export async function publishTikTok(html: string, fileId: string): Promise<Result> {
+export async function publishTikTok(html: string, fileId: string, ai = false): Promise<Result> {
   const acc = await xAccount()
   if (!acc?.tt) return out('', 'compte TikTok non relié', false)
   if (!isClip(fileId)) return out('', 'vidéo obligatoire')
   const up = await upload(acc, fileId)
   if (up.error) return out('', 'vidéo refusée par Buffer (' + up.error + ')')
   const text = stripTags(html).trim().slice(0, 2200)
-  return finish(await create(acc, acc.tt.id, text, up.assets, /\$franc\b/i.test(text) ? { tiktok: { isBrandOrganic: true } } : undefined))
+  return finish(await post(acc, 'tiktok', acc.tt.id, text, up.assets, ai, /\$franc\b/i.test(text) ? { isBrandOrganic: true } : {}))
 }
 
 // YouTube Shorts : videos envoyees par le owner seulement. Titre obligatoire : la premiere ligne.
-export async function publishYouTube(html: string, fileId: string): Promise<Result> {
+export async function publishYouTube(html: string, fileId: string, ai = false): Promise<Result> {
   const acc = await xAccount()
   if (!acc?.yt) return out('', 'chaîne YouTube non reliée', false)
   if (!isClip(fileId)) return out('', 'vidéo obligatoire')
@@ -170,7 +179,7 @@ export async function publishYouTube(html: string, fileId: string): Promise<Resu
   if (up.error) return out('', 'vidéo refusée par Buffer (' + up.error + ')')
   const text = stripTags(html).replace(/[<>]/g, '').trim(), line = text.split('\n')[0].trim()
   const title = line.length > 95 ? line.slice(0, 95).replace(/\s+\S*$/, '') + '…' : line
-  return finish(await create(acc, acc.yt.id, text, up.assets, { youtube: { title: title || 'Francis Le Coq 🐓', categoryId: '24', type: 'short', madeForKids: false } }))
+  return finish(await post(acc, 'youtube', acc.yt.id, text, up.assets, ai, { title: title || 'Francis Le Coq 🐓', categoryId: '24', type: 'short', madeForKids: false }))
 }
 
 // Bilan du jour pour le rapport du soir : un seul appel pour tout.

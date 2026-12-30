@@ -3,7 +3,7 @@
 //  traitement de la photo avant de publier.
 // ================================================================
 import { stripTags } from './ai.ts'
-import { accessError, erase, isClip, loadAccount, meta, NOTHING, photoLink, type Recent, rights, saveAccount } from './social.ts'
+import { accessError, erase, isClip, loadAccount, meta, NOTHING, photoLink, type Recent, type Result, rights, saveAccount } from './social.ts'
 
 export const API = 'https://graph.threads.net/'
 export const MAX = 500
@@ -68,8 +68,8 @@ export function threadsText(html: string, photo: boolean): string {
 }
 
 // -- Publication ------------------------------------------------
-async function container(a: Account, text: string, media: string, video = false): Promise<{ id: string; error: string; expired: boolean }> {
-  const r = await call('v1.0/' + a.id + '/threads', { media_type: video ? 'VIDEO' : media ? 'IMAGE' : 'TEXT', ...(text ? { text } : {}), ...(media ? { [video ? 'video_url' : 'image_url']: media } : {}), access_token: a.token }, 'POST')
+async function container(a: Account, text: string, media: string, video = false, ai = false): Promise<{ id: string; error: string; expired: boolean }> {
+  const r = await call('v1.0/' + a.id + '/threads', { media_type: video ? 'VIDEO' : media ? 'IMAGE' : 'TEXT', ...(text ? { text } : {}), ...(media ? { [video ? 'video_url' : 'image_url']: media } : {}), ...(ai ? { is_made_with_ai: 'true' } : {}), access_token: a.token }, 'POST')
   if (!r.data?.id) return { id: '', error: r.error, expired: r.expired }
   const id = String(r.data.id)
   for (let i = 0; i < (video ? 23 : 15); i++) {
@@ -81,12 +81,12 @@ async function container(a: Account, text: string, media: string, video = false)
   }
   return { id: '', error: 'traitement trop long', expired: false }
 }
-export async function publish(html: string, fileId = ''): Promise<{ link: string; error: string; connected: boolean }> {
+export async function publish(html: string, fileId = '', ai = false): Promise<Result> {
   const saved = await account()
   if (!saved) return { link: '', error: 'compte non relié, tape /reseaux', connected: false }
   const a = await renew(saved)
   const clip = isClip(fileId)
-  let c = await container(a, threadsText(html, !!fileId), fileId ? await photoLink(fileId) : '', clip)
+  let c = await container(a, threadsText(html, !!fileId), fileId ? await photoLink(fileId) : '', clip, ai)
   if (!c.id && fileId && !clip && html && !c.expired) {
     console.error('threads: photo refusee, texte seul', c.error)
     c = await container(a, threadsText(html, false), '')
@@ -99,7 +99,7 @@ export async function publish(html: string, fileId = ''): Promise<{ link: string
   const p = await call('v1.0/' + a.id + '/threads_publish', { creation_id: c.id, access_token: a.token }, 'POST')
   if (!p.data?.id) return { link: '', error: p.error, connected: true }
   const m = await call('v1.0/' + p.data.id, { fields: 'permalink', access_token: a.token })
-  return { link: String(m.data?.permalink || 'https://www.threads.net/@' + a.username), error: '', connected: true }
+  return { link: String(m.data?.permalink || 'https://www.threads.net/@' + a.username), error: '', connected: true, ...(ai ? { ai: 'ok' } : {}) }
 }
 
 // -- /delete ----------------------------------------------------
