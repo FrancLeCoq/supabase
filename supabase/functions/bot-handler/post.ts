@@ -147,7 +147,7 @@ export async function send(token: string, r: Ready, media: string, mask: number,
   if (ready) r = { ...r, en: noCredit(r.en), fr: noCredit(r.fr), ...(r.net ? { net: noCredit(r.net) } : {}) }
   if (to.includes('Telegram')) {
     const home = t.home && r[t.home] ? t.home : r.home, own = home === 'en' && r.photoEn ? r.photoEn : media
-    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home, photo: ready || (media ? { url: own } : null), photoOnly: !!media, en: r.en, fr: r.fr })
+    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home, photo: ready || (media ? { url: own } : null), photoOnly: !!media, en: r.en, fr: r.fr, ...(r.photoEn ? { photos: { fr: media, en: r.photoEn } } : {}) })
     if (!sent.id) return 'Telegram a refusé la publication.'
     telegram = { name: t.name, link: t.link + sent.id }; fileId = (ready || own === media) && sent.fileId || media
   } else if (ready) fileId = await quietPhoto(token, ready) || media

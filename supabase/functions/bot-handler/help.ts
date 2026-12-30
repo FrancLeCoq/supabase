@@ -27,20 +27,20 @@ const LIST = '🛠️ <b>Tes ' + COMMANDS.length + ' commandes</b>\n\n' + COMMAN
 const HOURS =
   `🕒 <b>Programme journalier d'envoi</b>\n<i>(heure de Paris)</i>\n\n` +
   `<b>1️⃣ The Chicken Coop 🇬🇧🇫🇷</b> (bilingue)\n<i>+1 à 15 min, au hasard chaque jour</i>\n` +
-  `07h00 — 🌍 World Roost · Matin\n` +
+  `07h00 — 😄 Bonjour du matin\n` +
   `07h55 — ⏰ Crypto Morning\n` +
-  `08h50 — 😄 Bonjour du matin\n` +
+  `08h50 — 🌍 World Roost · Matin\n` +
   `09h45 — 📉 Plus forte baisse crypto (Top 500)\n` +
   `10h40 — 🌍 World Roost · Éco\n` +
   `11h35 — 🇫🇷 Le Coq de Midi\n` +
   `12h30 — 🌞 Crypto Midday\n` +
   `13h25 — 🌍 World Roost · Midi\n` +
-  `14h20 — 📸 Photo Hot Wings (NAS)\n` +
+  `14h20 — 🏁 Actu F1 ou MotoGP (sans redite sur 7 jours)\n` +
   `15h15 — 🇪🇺 Le Cocorico Express\n` +
   `16h10 — 🌍 World Roost · Tech\n` +
   `17h05 — 🚀 Plus forte hausse crypto (Top 500)\n` +
   `18h00 — 🌍 World Roost · Soir\n` +
-  `18h55 — 🏁 Actu F1 ou MotoGP (sans redite sur 7 jours)\n` +
+  `18h55 — 📸 Photo Hot Wings (NAS)\n` +
   `19h50 — 🌆 Crypto Evening\n` +
   `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
   `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +

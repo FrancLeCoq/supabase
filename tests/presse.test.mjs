@@ -80,7 +80,7 @@ const MC='https://www.motorsport.com/rss/motogp/news/',MF='https://www.motorspor
 const RP={[MC]:rss(['Trackhouse signs Gonzalez for MotoGP 2027','Marquez retires from racing','a b c d e','f g','h i','j k'].map((t,i)=>item(t,'https://ms.example/motogp/'+i,30+i))),[MF]:rss([item('Red Bull names new boss','https://ms.example/f1/1',20),item('Another','https://ms.example/f1/2',80)]),'https://ms.example/motogp/0':page('Trackhouse signs Gonzalez MotoGP grid',30,['Trackhouse has signed Manu Gonzalez to complete the 2027 grid, the team announced on Thursday. '.repeat(6)])};
 const rn=(m)=>'1. ['+nums(m,/Trackhouse/)+'] Trackhouse signs Manu Gonzalez for 2027';
 const nr=()=>'THEME: T\nHEAD: Trackhouse signs Gonzalez\nSUMMARY: MotoGP grid complete.';
-x=await go('racing',{action:'daily_news'},{pages:RP,ranking:rn,news:nr});ok('18h55 : bon sport, sans Google',w.posted.length===1&&w.posted[0].slot==='racing_gp_news'&&main()===0&&/events older than 3 day/.test(w.rank[0]),[x,w.posted,w.rank.length]);
+x=await go('racing',{action:'daily_news'},{pages:RP,ranking:rn,news:nr});ok('14h20 : bon sport, sans Google',w.posted.length===1&&w.posted[0].slot==='racing_gp_news'&&main()===0&&/events older than 3 day/.test(w.rank[0]),[x,w.posted,w.rank.length]);
 x=await go('breaking-news',{category:'motogp',auto:true},{pages:RP,ranking:rn,news:nr});ok('/motogp auto : par la presse',/Trackhouse/.test(w.saved?.log_text||'')&&main()===0,[x,w.saved]);
 x=await go('breaking-news',{category:'x',auto:true},{pages:{},trends:true,search:()=>'TREND: Clint Eastwood\nFans.'});ok('/x tendance : pas de presse',w.rank.length===0,x);
 const {articleText,readRanking}=await import('./.build/press.mjs');

@@ -3,7 +3,7 @@
 //
 //  Brique ISOLEE : si elle plante, Crypto/World/Hot/bot continuent.
 //  Deux creneaux, corps {"kind":"..."} :
-//    * gm_joke  08:50 Paris  -> bonjour, registre alterne chaque jour :
+//    * gm_joke  07:00 Paris  -> bonjour, registre alterne chaque jour :
 //                               blague / jeux / communaute
 //    * gn       22:30 Paris  -> bonne nuit
 //

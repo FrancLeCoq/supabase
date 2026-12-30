@@ -94,14 +94,15 @@ export async function publishNews(token: string, feed: string, o: { threadId: nu
   // Titre sur la photo : dans la langue du sujet sur Telegram, en francais sur les reseaux. solo : une seule image pour tous.
   // L'auteur est ecrit dessus : il quitte alors le texte.
   const tg = on.has('tg'), home = o.home || 'en', solo = tg && home === 'fr', abroad = on.size > (tg ? 1 : 0)
-  const [here, french] = o.photo ? await titled(token, o.photo, [tg ? o.tag?.[home] || '' : null, abroad && !solo ? o.tag?.fr || '' : null], o.credit) : []
-  let fileId = ''
+  // La version francaise sert aux reseaux, et au site web quand le sujet Telegram est en anglais.
+  const [here, french] = o.photo ? await titled(token, o.photo, [tg ? o.tag?.[home] || '' : null, !solo && (abroad || o.tag?.fr) ? o.tag?.fr || '' : null], o.credit) : []
+  const apart = o.photo && !solo && (french || abroad && (here || !tg)) ? await quietPhoto(token, french || o.photo) : ''
+  let fileId = apart
   if (tg) {
-    const sent = await postI18n(token, { ...o, photo: here || o.photo, ...(here ? { en: noCredit(o.en), fr: noCredit(o.fr) } : {}) })
+    const sent = await postI18n(token, { ...o, photo: here || o.photo, ...(here ? { en: noCredit(o.en), fr: noCredit(o.fr) } : {}), ...(french && apart ? { photos: { fr: apart } } : {}) })
     if (!sent.id) return false
-    fileId = sent.fileId
-    if (fileId && abroad && !solo && (here || french)) fileId = await quietPhoto(token, french || o.photo) || fileId
-  } else if (o.photo) fileId = await quietPhoto(token, french || o.photo)
+    fileId = sent.fileId && (apart || sent.fileId)
+  }
   const text = (solo ? here : french) ? noCredit(fr) : fr
   const copy = async (net: string, fn: Network, words: string, to?: string) => { if (on.has(net)) await queuePost(fn, words, fileId, undefined, to, copyTag(feed, net)) }
   await copy('threads', 'threads', nets.threads || text)

@@ -20,8 +20,8 @@ export const COOP_FEEDS: Feed[] = [
   { key: 'hotwings', name: '🔥 Hot Wings', what: '2 photos par jour', on: TELEGRAM },
   { key: 'world', name: '🌍 World Roost', what: '5 actus par jour', on: EVERYWHERE },
   { key: 'crypto', name: '💲 Crypto Coop', what: '3 actus, 1 hausse et 1 baisse par jour', on: EVERYWHERE.filter((p) => p !== 'instagram') },
-  { key: 'f1', name: '🏎️ Formula 1', what: 'actu de 18h55', on: TELEGRAM },
-  { key: 'motogp', name: '🏍️ MotoGP', what: 'actu de 18h55', on: TELEGRAM },
+  { key: 'f1', name: '🏎️ Formula 1', what: 'actu de 14h20', on: TELEGRAM },
+  { key: 'motogp', name: '🏍️ MotoGP', what: 'actu de 14h20', on: TELEGRAM },
 ]
 // Golden Rooster. Les sujets alimentes par le NAS s'ajoutent d'eux-memes : « nas:<sujet Telegram> », annonces par feed.py.
 export const NAS = 'nas'
@@ -32,18 +32,18 @@ export const HOT_FEEDS: Feed[] = [
 export const nasFeed = (key: string, label: string): Feed => ({ key, name: '🖼️ ' + label, what: '', on: TELEGRAM })
 
 // Creneaux, heure de Paris ; le post part 1 a 15 min plus tard. job : cle ecrite dans automation_sent.
-// feeds : rubriques qui le publient (l'actu de 18h55 a deux sports : elle s'arrete si les deux sont arretes). focus : ce creneau suit /focus.
+// feeds : rubriques qui le publient (l'actu de 14h20 a deux sports : elle s'arrete si les deux sont arretes). focus : ce creneau suit /focus.
 export interface Slot { job: string; time: string; label: string; group: string; feeds: string[]; focus?: boolean }
 const slot = (group: string, feeds: string[], focus: boolean, rows: [string, string, string][]): Slot[] => rows.map(([job, time, label]) => ({ job, time, label, group, feeds, focus }))
 export const SLOTS: Slot[] = [
-  ...slot('🌍 World', ['world'], true, [['world-morning', '07:00', 'Réveil Info'], ['world-eco', '10:40', 'Cocorico Éco'], ['world-midday', '13:25', 'Actu Midi'], ['world-tech', '16:10', 'Cocorico Tech'], ['world-evening', '18:00', 'Le Monde ce Soir']]),
+  ...slot('🌍 World', ['world'], true, [['world-morning', '08:50', 'Réveil Info'], ['world-eco', '10:40', 'Cocorico Éco'], ['world-midday', '13:25', 'Actu Midi'], ['world-tech', '16:10', 'Cocorico Tech'], ['world-evening', '18:00', 'Le Monde ce Soir']]),
   ...slot('🇫🇷 French Coop', ['fr'], true, [['fr-morning', '11:35', 'Le Coq de Midi'], ['fr-eu', '15:15', 'Le Cocorico Express'], ['fr-evening', '20:45', 'Le Cocorico du Soir']]),
   ...slot('🪙 Crypto', ['crypto'], true, [['franc-gm', '07:55', 'Morning'], ['franc-crypto-midi', '12:30', 'Midday']]),
   ...slot('🪙 Crypto', ['crypto'], false, [['daily-fact-pump-morning', '09:45', 'Dump'], ['daily-fact-pump', '17:05', 'Pump'], ['franc-news', '19:50', 'Evening']]),
   ...slot('🌶️ Hot', ['hotnews'], false, [['hot-morning', '10:10', 'Hot matin'], ['hot-midday', '13:10', 'Hot midi'], ['hot-evening', '20:10', 'Hot soir']]),
-  ...slot('🌶️ Hot', ['hotwings'], false, [['hot-wings-noon', '14:20', 'Photo Hot Wings'], ['hot-wings-evening', '21:40', 'Photo du soir']]),
-  ...slot('🏁 Racing', ['f1', 'motogp'], true, [['racing-news', '18:55', 'Actu F1 / MotoGP']]),
-  ...slot('🐓 General', ['general'], false, [['franc-gm-joke', '08:50', 'Bonjour'], ['franc-gn', '22:30', 'GN']]),
+  ...slot('🌶️ Hot', ['hotwings'], false, [['hot-wings-noon', '18:55', 'Photo Hot Wings'], ['hot-wings-evening', '21:40', 'Photo du soir']]),
+  ...slot('🏁 Racing', ['f1', 'motogp'], true, [['racing-news', '14:20', 'Actu F1 / MotoGP']]),
+  ...slot('🐓 General', ['general'], false, [['franc-gm-joke', '07:00', 'Bonjour'], ['franc-gn', '22:30', 'GN']]),
 ]
 
 // -- Interrupteurs ----------------------------------------------

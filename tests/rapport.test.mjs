@@ -34,9 +34,9 @@ sent = []; ok('tout est parti : silence', !(await at('2027-01-05T12:20:00')).len
 sent = []; backups = []; ok('lundi sans sauvegarde : alerte', (await at('2027-01-04T09:10:00')).some((t) => /Aucune sauvegarde/.test(t)), dms)
 backups = [{ day: 'x' }]; stops = ['fr']
 sent = []; ok('rubrique arretee par /stop : aucune alerte', !(await at('2027-01-05T12:20:00', ['fr-morning'])).length, dms)
-sent = []; stops = ['f1']; ok('un seul des deux sports arrete : le creneau compte toujours', (await at('2027-01-05T19:45:00', ['racing-news'])).some((t) => /18:55/.test(t)), dms)
+sent = []; stops = ['f1']; ok('un seul des deux sports arrete : le creneau compte toujours', (await at('2027-01-05T15:10:00', ['racing-news'])).some((t) => /14:20/.test(t)), dms)
 const report = async (without) => { sent = jobs.filter((j) => !without.includes(j)); return (await (await H(new Request('http://x', { method: 'POST', body: JSON.stringify({ dryRun: true }), headers: { 'x-cron-secret': 'cs' } }))).json()).text }
 stops = ['world', 'f1', 'motogp']; const rp = await report(['world-morning', 'world-eco', 'racing-news', 'franc-gn'])
-ok('rapport : arretees a part, le reste compte', jobs.length === 21 && /⏸️ 07:00 Réveil Info/.test(rp) && /✅ 13:25 Actu Midi/.test(rp) && /⏸️ 18:55/.test(rp) && /❌ 22:30 GN/.test(rp) && /17\/18 messages/.test(rp) && /arretee par toi, avec \/stop\)/.test(rp), jobs.length, rp)
+ok('rapport : arretees a part, le reste compte', jobs.length === 21 && /⏸️ 08:50 Réveil Info/.test(rp) && /✅ 13:25 Actu Midi/.test(rp) && /⏸️ 14:20/.test(rp) && /❌ 22:30 GN/.test(rp) && /17\/18 messages/.test(rp) && /arretee par toi, avec \/stop\)/.test(rp), jobs.length, rp)
 stops = []; ok('rapport complet : rien de special', /21\/21 messages/.test(await report([])) && !/⏸️/.test(await report([])))
 console.log(ko ? 'ECHECS ' + ko : 'TOUT OK'); process.exit(ko ? 1 : 0)
