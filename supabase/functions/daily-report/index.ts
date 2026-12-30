@@ -17,13 +17,16 @@
 // ================================================================
 
 import { bufferReport } from '../_shared/buffer.ts'
-import { accessUntil } from '../_shared/facebook.ts'
+import { accessUntil, facebookReport } from '../_shared/facebook.ts'
 import { slotOff, SLOTS, stopped } from '../_shared/feeds.ts'
 import { instagramReport } from '../_shared/instagram.ts'
 import { db, markSent } from '../_shared/publish.ts'
+import { threadsReport } from '../_shared/threads.ts'
 
 const NL = String.fromCharCode(10)
 const REPORT_CHAT_ID = 6593812300
+const NETS = ['Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']   // meme ordre que le bilan de /post ; les alertes d'abord
+const rank = (line: string) => NETS.findIndex((n) => new RegExp('^\\S+ ' + n + ' : ').test(line))
 
 async function tfetch(input: string, init: RequestInit = {}, ms = 15000): Promise<Response> {
   return await globalThis.fetch(input, { ...init, signal: AbortSignal.timeout(ms) })
@@ -67,9 +70,9 @@ function buildReport(day: string, crons: string[], off: Set<string>): string {
     }
     lines.push('')
   }
-  lines.push(okCount + '/' + total + ' messages envoyes')
-  if (okCount < total) lines.push('(❌ = message NON envoye aujourd hui - a verifier)')
-  if (paused) lines.push('(⏸️ = rubrique arretee par toi, avec /stop)')
+  lines.push(okCount + '/' + total + ' messages envoyés')
+  if (okCount < total) lines.push('(❌ = message NON envoyé aujourd\'hui, à vérifier)')
+  if (paused) lines.push('(⏸️ = rubrique arrêtée par toi, avec /stop)')
   return lines.join(NL)
 }
 
@@ -133,8 +136,8 @@ Deno.serve(async (req: Request) => {
 
   const status = await fetchStatus()
   if (!status) return new Response('status unavailable', { status: 500 })
-  const social = (await Promise.all([bufferReport, instagramReport].map((f) => f().catch((e) => { console.error('bilan reseaux', String(e)); return [] as string[] })))).flat()
-  const text = buildReport(status.day, status.crons, await stopped()) + (social.length ? NL + NL + '🌐 Reseaux' + NL + social.join(NL) : '')
+  const social = (await Promise.all([threadsReport, bufferReport, facebookReport, instagramReport].map((f) => f().catch((e) => { console.error('bilan reseaux', String(e)); return [] as string[] })))).flat().sort((a, b) => rank(a) - rank(b))
+  const text = buildReport(status.day, status.crons, await stopped()) + (social.length ? NL + NL + '🌐 Réseaux' + NL + social.join(NL) : '')
 
   if (dryRun) {
     return new Response(JSON.stringify({ parisHour: h, text }, null, 2), { status: 200, headers: { 'Content-Type': 'application/json' } })

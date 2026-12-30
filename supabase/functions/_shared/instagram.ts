@@ -5,7 +5,7 @@
 // ================================================================
 import { stripTags } from './ai.ts'
 import { API, type Page } from './facebook.ts'
-import { accessError, erase, isClip, loadAccount, meta, photoLink, type Recent, rights, saveAccount } from './social.ts'
+import { accessError, DAY, dayLine, erase, isClip, loadAccount, meta, photoLink, type Recent, rights, saveAccount } from './social.ts'
 
 interface Account { token: string; id: string; username: string }
 export const instagram = (): Promise<Account | null> => loadAccount('instagram')
@@ -66,22 +66,13 @@ export async function publishDirect(a: Account, html: string, fileId: string, ai
   return { link: String(m.data?.permalink || 'https://www.instagram.com/' + a.username), error: '', sure: false }
 }
 
-// Bilan du jour pour le rapport du soir (rien si Instagram passe par Buffer).
-export async function instagramReport(): Promise<string[]> {
-  const a = await instagram()
-  if (!a) return []
-  const r = await meta(API + a.id + '/media', { fields: 'timestamp,like_count,comments_count', limit: '50', access_token: a.token })
-  if (!r.data) return ['⚠️ Instagram : ' + (r.expired ? 'jeton expiré, donne-m\'en un nouveau avec /reseaux, Facebook' : r.error)]
-  const day = (r.data.data || []).filter((m: any) => Date.now() - Date.parse(m.timestamp) < 86400000)
-  const sum = (k: string) => day.reduce((n: number, m: any) => n + (Number(m[k]) || 0), 0)
-  return ['✅ Instagram : ' + day.length + ' publies sur 24h (❤️ ' + sum('like_count') + ' - 💬 ' + sum('comments_count') + ')']
-}
-
 // -- /delete (null : Instagram passe par Buffer) ------------------
 export async function recentInstagram(since: number): Promise<Recent | null> {
   const a = await instagram()
   if (!a) return null
   const [r, can] = await Promise.all([meta(API + a.id + '/media', { fields: 'id,caption,timestamp,permalink', limit: '60', access_token: a.token }), rights(API, a.token, 'instagram_manage_contents')])
-  return { posts: (r.data?.data || []).filter((m: any) => Date.parse(m.timestamp) >= since).map((m: any) => ({ id: String(m.id), text: String(m.caption || ''), at: m.timestamp, link: String(m.permalink || '') })), error: r.error, ...can }
+  return { posts: (r.data?.data || []).filter((m: any) => Date.parse(m.timestamp) >= since).map((m: any) => ({ id: String(m.id), text: String(m.caption || ''), at: m.timestamp, link: String(m.permalink || '') })), error: r.error, expired: r.expired, ...can }
 }
+// Rapport du soir (rien si Instagram passe par Buffer).
+export async function instagramReport(): Promise<string[]> { const r = await recentInstagram(DAY()); return r ? dayLine('Instagram', 'instagram.com', r) : [] }
 export const removeInstagram = async (id: string): Promise<string> => { const a = await instagram(); return a ? erase(API + id, a.token) : 'compte non relié' }
