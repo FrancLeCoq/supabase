@@ -18,7 +18,10 @@ const row = () => btn().find((b) => /^🤖/.test(b.text)), edited = () => tg.fil
 const D = () => db.publish_drafts[0], S = () => db.scheduled_posts[0]
 
 // -- Le bouton
-clear(); await msg(vid(9, { caption: '/post Mon coq danse' })); ok('/post video : OUI d\'office, et rien a publier tant qu\'aucun reseau n\'est coche', /OUI/.test(row()?.text) && row().callback_data === 'pr:' + D().id + ':0' && !btn().some((b) => /^(🚀|🗓)/.test(b.text)) && /faite par IA/.test(said()), btn())
+clear(); await msg(vid(9, { caption: '/post Mon coq danse' })); ok('/post video : la question d\'abord, sans reponse d\'office', /est-elle faite par IA/.test(said()) && btn().map((b) => b.callback_data).join() === ['prback:' + D().id + ':128', 'prback:' + D().id + ':0', 'prno:' + D().id].join(), btn())
+const shown = () => { const e = tg.filter((t) => t[0] === 'editMessageText').at(-1)?.[1]; return { text: e?.text || '', b: e?.reply_markup.inline_keyboard.flat() || [] } }
+await cb('prback:' + D().id + ':0'); ok('non : les reseaux, sans la mention', /Où veux-tu publier/.test(shown().text) && /NON/.test(shown().b[0].text) && !shown().b.some((b) => /^(🚀|🗓)/.test(b.text)), shown())
+await cb('prback:' + D().id + ':128'); ok('oui : les reseaux, avec la mention, et rien a publier tant qu\'aucun n\'est coche', /Où veux-tu publier/.test(shown().text) && /OUI/.test(shown().b[0].text) && shown().b[0].callback_data === 'pr:' + D().id + ':0' && !shown().b.some((b) => /^(🚀|🗓)/.test(b.text)), shown())
 await cb('pr:' + D().id + ':0'); ok('un appui : NON', /NON/.test(edited()[0]?.text) && edited()[0].callback_data === 'pr:' + D().id + ':128', edited())
 await cb('pr:' + D().id + ':' + (128 | 8)); ok('cocher un reseau garde la mention', edited().filter((b) => /^pr(go|later)?:/.test(b.callback_data) && !/^🤖/.test(b.text)).every((b) => Number(b.callback_data.split(':')[2]) & 128), edited())
 const every = Number(edited().find((b) => /Tout sélectionner/.test(b.text)).callback_data.split(':')[2]); ok('tout selectionner aussi, sans changer le sujet Telegram', every === (128 | 126), every)
