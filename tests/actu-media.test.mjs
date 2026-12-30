@@ -95,4 +95,7 @@ const item = (t, page) => `<item><title>${t}</title><link>https://press.example/
 choix = '1'; flux = '<rss>' + item('Aucun rapport avec cette histoire', 'non') + item('Un titre fort et le reste du sujet important', 'flux') + '</rss>'
 draft(story); await find(); ok('actu sans article : photo trouvee dans les flux de presse', pic().used === 'https://img.example/flux.jpg' && vues.length === 1 && D().sources.length === 1, D(), vues)
 db.publish_drafts = []; await find(); ok('actu partie pendant la recherche : silence', !tg.length, tg)
+// Bouton de traduction d'une actu effacee par le nettoyage de nuit (72 h) : il disparait, les liens restent.
+db.news_i18n = []; await cb('nlang:fr', 42, { message_id: 5, chat: { id: -1003842240104 }, caption: 'x', reply_markup: { inline_keyboard: [[{ text: 'Lien', url: 'https://a.example' }], [{ text: 'Translate in French', callback_data: 'nlang:fr' }]] } })
+ok('actu de plus de 72 h : le bouton de traduction s\'en va, sans toucher au reste', tg.filter((t) => t[0].startsWith('edit')).map((t) => t[0] + JSON.stringify(t[1].reply_markup)).join() === 'editMessageReplyMarkup{"inline_keyboard":[[{"text":"Lien","url":"https://a.example"}]]}', tg)
 fin()

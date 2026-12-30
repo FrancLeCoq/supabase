@@ -171,6 +171,8 @@ const peekSleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 // Gère le clic (lang='fr' → aperçu+décompte ; lang='en' → retour immédiat).
 // enRows/frRows = éventuels boutons de contenu à garder au-dessus de la langue.
 // Boutons-liens d'un message : gardes tels quels pendant la bascule de langue.
+// Actu de plus de 72 h : sa traduction est effacee (nettoyage de nuit). Son bouton ne sert plus : il s'en va.
+const noLang = (token: string, m: any) => tg(token, 'editMessageReplyMarkup', { chat_id: m.chat.id, message_id: m.message_id, reply_markup: { inline_keyboard: urlRows(m) } })
 const urlRows = (m: any): any[] => (m?.reply_markup?.inline_keyboard || []).filter((r: any[]) => r.every((b) => b.url))
 async function handleFrToggle(o: {
   token: string; chatId: number; messageId: number; isCaption: boolean; html: boolean;
@@ -529,7 +531,7 @@ Deno.serve(async (req) => {
                 isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html,
                 lang, enText: snap.en, frText: snap.fr, enRows: urlRows(m), frRows: urlRows(m), frCb: 'nlang:fr', enCb: 'nlang:en',
               })
-            }
+            } else await noLang(cbToken, m)
           } catch (e) { console.error('nlang:', String(e)) }
         }
         return new Response('ok')
@@ -548,7 +550,7 @@ Deno.serve(async (req) => {
                 isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html,
                 lang, enText: snap.en, frText: snap.fr, enRows: urlRows(m), frRows: urlRows(m), frCb: 'nlangf:fr', enCb: 'nlangf:en', homeLang: 'fr',
               })
-            }
+            } else await noLang(cbToken, m)
           } catch (e) { console.error('nlangf:', String(e)) }
         }
         return new Response('ok')

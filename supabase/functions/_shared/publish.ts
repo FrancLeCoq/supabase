@@ -109,7 +109,8 @@ export async function quietPhoto(token: string, photo: Photo): Promise<string> {
 export const withCredit = (text: string, credit?: string) => credit && text ? text + '\n\n' + credit : text
 export const noCredit = (text: string) => text.replace(/\n\n📷 <a [^\n]*$/, '')
 // Publie (photo + legende, sinon texte seul) et enregistre EN/FR pour la bascule.
-export async function postI18n(token: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number; rows?: any[][]; protect?: boolean; photoOnly?: boolean }): Promise<Sent> {
+// photos : la meme photo titree dans l'autre langue (file_id), pour le site web, qui les montre selon la langue du visiteur.
+export async function postI18n(token: string, o: { threadId: number; photo: Photo; photos?: { fr?: string; en?: string }; home?: Lang; en: string; fr: string; html?: boolean; chatId?: number; rows?: any[][]; protect?: boolean; photoOnly?: boolean }): Promise<Sent> {
   const chatId = o.chatId ?? COOP_CHAT_ID, home = o.home || 'en', html = o.html !== false
   const text = home === 'fr' ? o.fr : o.en
   const rows = [...(o.rows || []), ...(o.en && o.fr ? [langRow(home)] : [])]   // bouton seulement si l'autre langue existe
@@ -122,8 +123,9 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
   let { id, fileId } = (o.photo && fits) ? await sendPhoto(token, chatId, o.photo, text, extra) : { id: 0, fileId: '' }
   if (!id && o.photoOnly) return { id: 0, fileId: '' }   // jamais de texte sans la photo
   if (!id) { fileId = ''; o = { ...o, en: noCredit(o.en), fr: noCredit(o.fr) }; id = Number((await tg(token, 'sendMessage', { chat_id: chatId, text: noCredit(text), disable_web_page_preview: true, ...extra }))?.message_id) || 0 }
+  const photos = fileId && !fileId.includes(':') && !o.protect ? { fr: o.photos?.fr || fileId, en: o.photos?.en || fileId } : null
   // Aussi pour un texte dans une seule langue, ou sans texte : /delete retrouve le message par la.
-  if (id) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html }) }, 'resolution=merge-duplicates,return=minimal')
+  if (id) await db('news_i18n', { method: 'POST', body: JSON.stringify({ chat_id: chatId, message_id: id, en: o.en, fr: o.fr, html, photos }) }, 'resolution=merge-duplicates,return=minimal')
   return { id, fileId }
 }
 

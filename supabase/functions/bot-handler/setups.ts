@@ -130,14 +130,14 @@ export const SETUPS: Record<string, Setup> = {
     en: `🌶️ <b>Hot Wings</b>\n\n` +
       `The spiciest corner of the coop: two gorgeous pictures a day, playful and flirty, always tasteful. 🔥\n\n` +
       `🕒 <b>Posted every day (Paris time):</b>\n` +
-      `👉 14:20 — Picture of the day\n` +
+      `👉 18:55 — Picture of the day\n` +
       `👉 21:40 — Good evening picture\n\n` +
       `🔞 <b>Want it hotter?</b> Join <b>Golden Rooster</b>, our private group for adults (18+). It's free: new photos and videos from 8am to 10pm, and the adult-industry news at 10:10, 13:10 and 20:10.`,
     enKb: [[{ text: '🔞 Golden Rooster (18+)', url: SPICY_DEEPLINK }], [{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Rooster Universe', url: MENU_DEEPLINK }]],
     fr: `🌶️ <b>Hot Wings</b>\n\n` +
       `Le coin le plus épicé du groupe : deux belles photos par jour, taquines et coquines, toujours avec classe. 🔥\n\n` +
       `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
-      `👉 14:20 — Photo du jour\n` +
+      `👉 18:55 — Photo du jour\n` +
       `👉 21:40 — Photo de la soirée\n\n` +
       `🔞 <b>Envie de plus chaud ?</b> Rejoins <b>Golden Rooster</b>, notre groupe privé réservé aux adultes (18 ans et plus). C'est gratuit : de nouvelles photos et vidéos de 8h à 22h, et l'actu de l'industrie adulte à 10:10, 13:10 et 20:10.`,
     frKb: [[{ text: '🔞 Golden Rooster (18+)', url: SPICY_DEEPLINK }], [{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🐔 Univers Francis', url: MENU_DEEPLINK }]],
@@ -168,7 +168,7 @@ export const SETUPS: Record<string, Setup> = {
     en: `📰 <b>World Roost</b>\n\n` +
       `The world's biggest stories, every day, clear and to the point: geopolitics, economy, tech and the evening brief — so you never miss what matters. 🌍\n\n` +
       `🕒 <b>Posted every day (Paris time):</b>\n` +
-      `👉 07:00 — Wake-up brief\n` +
+      `👉 08:50 — Wake-up brief\n` +
       `👉 10:40 — Cocorico Eco\n` +
       `👉 13:25 — Midday news\n` +
       `👉 16:10 — Cocorico Tech\n` +
@@ -177,7 +177,7 @@ export const SETUPS: Record<string, Setup> = {
     fr: `📰 <b>Le Chant du Monde</b>\n\n` +
       `Les grandes actus internationales, chaque jour, claires et à l'essentiel : géopolitique, économie, tech et le brief du soir — pour ne rien rater de ce qui compte. 🌍\n\n` +
       `🕒 <b>Diffusion chaque jour (heure de Paris) :</b>\n` +
-      `👉 07:00 — Réveil Info\n` +
+      `👉 08:50 — Réveil Info\n` +
       `👉 10:40 — Cocorico Éco\n` +
       `👉 13:25 — Actu Midi\n` +
       `👉 16:10 — Cocorico Tech\n` +

@@ -1,12 +1,12 @@
 // ================================================================
-//  hot-wings — photo de 14h20 et de 21h40 (topic Hot Wings, 1488).
+//  hot-wings — photo de 18h55 et de 21h40 (topic Hot Wings, 1488).
 //
 //  Le NAS choisit et telecharge la photo (Reddit bloque Supabase), puis
-//  l'envoie ici. Elle est gardee, puis publiee 1 a 15 min plus tard, au hasard
-//  (call_fn_soon). L'IA ecrit un message different a chaque fois, EN + FR.
+//  l'envoie ici. Elle est gardee jusqu'a son creneau, puis publiee 1 a 15 min plus
+//  tard, au hasard (social_queue) : le NAS peut l'envoyer en avance, des 14h20. L'IA ecrit un message different a chaque fois, EN + FR.
 //  Boutons : acces au Golden Rooster par le bot + traduction FR.
 //
-//  POST ?time=14:20|21:40[&test=1], corps = la photo.
+//  POST ?time=14:20|18:55|21:40[&test=1], corps = la photo.
 //  Securite : x-nas-time + x-nas-sign (HMAC du token du bot, que le NAS a
 //  deja), ou x-cron-secret. Avec x-cron-secret, corps JSON { photo: <url> },
 //  ou { held: true, time } pour la photo gardee.
@@ -24,18 +24,18 @@ const LINK = 'https://t.me/FrancisLeCoqBot?start=spicy'   // parcours d'acces au
 const LOG = 'hot_wings'
 const pick = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)]
 
-interface Slot { job: string; goal: string; angles: string[]; buttons: string[]; backup: [string, string][] }
-const NOON: Slot = {
-  job: 'hot-wings-noon',
-  goal: 'It is early afternoon. Tease the reader playfully and invite them to the private group for more photos and videos.',
-  angles: ['the lunch break', 'a dessert metaphor', 'the weather and the heat', 'a wink at the boss or at work', 'a short question to the reader', 'a mock warning', 'a coffee break', 'curiosity about what is behind the door', 'a siesta', 'a tiny confession'],
+interface Slot { job: string; at: string; goal: string; angles: string[]; buttons: string[]; backup: [string, string][] }
+const FIRST: Slot = {
+  job: 'hot-wings-noon', at: '18:55',
+  goal: 'It is early evening, work is over. Tease the reader playfully and invite them to the private group for more photos and videos.',
+  angles: ['the end of the working day', 'an appetizer metaphor', 'the weather and the heat', 'a wink at the boss or at work', 'a short question to the reader', 'a mock warning', 'happy hour', 'curiosity about what is behind the door', 'dinner that can wait', 'a tiny confession'],
   buttons: ['🌶️ See more', '🔥 Want more?', '👀 Take a look', '🍒 More this way', '😏 Come closer'],
-  backup: [["Lunch break just got a lot warmer. The rest is waiting for you. 🍒", "La pause déjeuner vient de monter en température. La suite t'attend. 🍒"],
+  backup: [["Happy hour just got a lot warmer. The rest is waiting for you. 🍒", "L'apéro vient de monter en température. La suite t'attend. 🍒"],
     ['Consider this the appetizer. The main course is one tap away. 😏', "Vois ça comme l'entrée. Le plat principal est à un clic. 😏"],
-    ['Just a little teaser for this afternoon. 🌶️', "Un petit avant-goût pour cet après-midi. 🌶️"]],
+    ['Just a little teaser before dinner. 🌶️', "Un petit avant-goût, juste avant le dîner. 🌶️"]],
 }
 const EVENING: Slot = {
-  job: 'hot-wings-evening',
+  job: 'hot-wings-evening', at: '21:40',
   goal: 'It is almost 10 pm. Wish the reader a lovely, sweet and gentle evening, then invite them to the private group for more comforting photos and videos (always name "photos and videos").',
   angles: ['the end of a long day', 'a soft blanket and dim lights', 'a candle or a glass of wine', 'the quiet of the evening', 'a tender little note', 'the night falling', 'a slow bath', 'music playing low', 'the sofa calling', 'letting go of the stress of the day'],
   buttons: ['🌙 More sweetness', '💋 Keep the evening going', '✨ More this way', '🕯️ Come unwind', '🌶️ A softer night'],
@@ -48,7 +48,13 @@ const EVENING: Slot = {
 const isPhoto = (b: Uint8Array) => b.length < 10485760 && /^(ffd8ff|89504e47|52494646.{8}57454250)/.test([...b.subarray(0, 12)].map((x) => x.toString(16).padStart(2, '0')).join(''))
 // Vrai si la photo attend son tour. Au moindre souci, elle part tout de suite, comme avant.
 const wait = async (slot: Slot, time: string, bytes: Uint8Array) => await holdPhoto(slot.job, bytes)
-  && !!await db('rpc/call_fn_soon', { method: 'POST', body: JSON.stringify({ p_fn: 'hot-wings', p_body: { held: true, time } }) })
+  && !!await db('social_queue', { method: 'POST', body: JSON.stringify({ fn: 'hot-wings', body: { held: true, time }, publish_at: turn(slot.at) }) })
+// 1 a 15 minutes apres l'heure du creneau (Paris), ou apres maintenant si elle est passee.
+export function turn(at: string, now = Date.now()): string {
+  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number)
+  const left = Math.max(0, Number(at.slice(0, 2)) * 60 + Number(at.slice(3)) - h * 60 - m)
+  return new Date(Math.floor(now / 60000) * 60000 + (left + 1 + Math.floor(Math.random() * 15)) * 60000).toISOString()
+}
 
 async function write(slot: Slot): Promise<[string, string]> {
   const recent = (await recentTopics('eq.' + LOG, 240)).map((t) => t.summary)
@@ -84,7 +90,7 @@ Deno.serve(async (req: Request) => {
   if (!internal && !await fromNas(req, token, 'hot-wings', time + ':' + (test ? '1' : '0'))) return reply({ ok: false, error: 'forbidden' }, 403)
   if (req.method !== 'POST' || !/^\d\d:\d\d$/.test(time)) return reply({ ok: false, error: 'bad request' }, 400)
 
-  const slot = Number(time.slice(0, 2)) < 18 ? NOON : EVENING
+  const slot = Number(time.slice(0, 2)) < 20 ? FIRST : EVENING
   if (!test && await off('hotwings')) { if (held) await dropPhoto(slot.job); return reply({ ok: true, stopped: true }) }
   let photo: Photo = null
   try {

@@ -1,15 +1,17 @@
 // ================================================================
 //  site-feed — fil d'actu public du site web. Lecture seule.
 //
-//  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media }], chars }   chars : longueur des actus, reglee par le owner
+//  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media, photo?, video?, ratio? }], chars }   chars : longueur des actus, reglee par le owner
 //  GET ?hot=1 -> les actus du General du Golden Rooster (texte seul) : le site
 //  les demande apres confirmation des 18 ans, et les range a part. Un titre trop
 //  cru (CRU) reste sur Telegram. Hot Wings n'est jamais repris : ses messages ne
 //  se comprennent qu'avec leur photo, que Telegram garde pour lui.
-//  Les 48 dernieres heures, du plus recent au plus ancien ; avec after :
+//  Les 72 dernieres heures, du plus recent au plus ancien ; avec after :
 //  seulement ce qui est plus recent. La suite se lit sur Telegram.
-//  media : 'photo', 'video' ou ''. Rien n'est stocke : le site affiche le
-//  message de Telegram lui-meme.
+//  media : 'photo', 'video' ou ''. photo : { fr, en }, l'image avec son titre dans
+//  chaque langue (celle de la video sinon) ; video : son adresse ; ratio : hauteur /
+//  largeur. Ces adresses ne durent que quelques heures : toutes les 10 minutes, le
+//  depot du site en garde une copie sur GitHub (branche medias), effacee a 72 h.
 //  Un message supprime sur Telegram disparait d'ici en dix minutes environ, ou
 //  en une minute par /delete, qui peut aussi le retirer du site seul (off_site).
 //
@@ -23,9 +25,10 @@
 // ================================================================
 import { COOP_CHAT_ID, db } from '../_shared/publish.ts'
 import { newsChars } from '../_shared/settings.ts'
+import { photoLink } from '../_shared/social.ts'
 import { TOPICS } from '../_shared/topics.ts'
 
-const HOURS = 48
+const HOURS = 72   // comme le nettoyage de nuit (news_i18n) et js/actu.js du site
 const RUBRIQUES: Record<string, { slots: string[]; threadId: number; prive?: boolean }> = {
   world: { slots: ['wr_morning', 'wr_eco', 'wr_midday', 'wr_tech', 'wr_evening', 'wr_demand'], threadId: 1489 },
   french: { slots: ['fr_morning', 'fr_eu', 'fr_evening', 'fr_demand', 'people'], threadId: 2290 },
@@ -42,15 +45,23 @@ const GROUP = 'https://t.me/LeCoqFrancis/'
 const GOLDEN = TOPICS.find((t) => t.chatId)!
 const LINK = new Map(TOPICS.filter((t) => !t.chatId).map((t) => [t.threadId, t.link]))
 
-interface Item { id: number; rubrique: string; le: string; lien: string; fr: string; en: string; media: string }
+interface Media { media: string; photo?: { fr: string; en: string }; video?: string; ratio?: number }
+interface Item extends Media { id: number; rubrique: string; le: string; lien: string; fr: string; en: string }
 const GAP_MS = 20000      // ecart maximal entre l'envoi et le journal (moins d'une seconde en pratique)
 const CACHE_MS = 60000    // une seule lecture de la base par minute, quel que soit le nombre de visiteurs
 const CHECK_MS = 600000   // chaque message est relu sur Telegram toutes les 10 minutes
-const checked = new Map<number, { at: number; media: string | null }>()   // null = supprime
+const checked = new Map<number, { at: number; media: Media | null }>()   // null = supprime
 let cache: { at: number; items: Item[] } | null = null, chars = 0
 
+// Adresses de l'image et de la video dans la page du message : uniquement chez Telegram.
+function seen(media: string, page: string, image: string, box: string): Media {
+  const CDN = /^https:\/\/[\w.-]+\.(telesco\.pe|telegram-cdn\.org|cdn-telegram\.org)\//, after = (mark: string) => page.slice(Math.max(0, page.indexOf(mark))).slice(0, 1500), safe = (u?: string) => u && CDN.test(u) ? u.replace(/&amp;/g, '&') : ''
+  const still = safe(after(image).match(/background-image:url\('([^']+)'\)/)?.[1]), clip = media === 'video' ? safe(page.match(/<video[^>]* src="([^"]+)"/)?.[1]) : '', tall = Number(after(box).match(/padding-top:([\d.]+)%/)?.[1]) / 100
+  return { media, ...(still ? { photo: { fr: still, en: still } } : {}), ...(clip ? { video: clip } : {}), ...(tall > 0.1 && tall < 4 ? { ratio: Math.round(tall * 1000) / 1000 } : {}) }
+}
+
 // La page publique du message dit s'il existe encore et ce qu'il porte. Pas de reponse claire : undefined, on ne change rien.
-async function onTelegram(id: number): Promise<string | null | undefined> {
+async function onTelegram(id: number): Promise<Media | null | undefined> {
   const known = checked.get(id)
   if (known && Date.now() - known.at < CHECK_MS) return known.media
   try {
@@ -58,8 +69,8 @@ async function onTelegram(id: number): Promise<string | null | undefined> {
     const page = r.ok ? await r.text() : ''
     const media = page.includes('Post not found') && page.includes('tgme_widget_message_error') ? null
       : !page.includes('tgme_widget_message_bubble') ? undefined
-      : page.includes('tgme_widget_message_video_player') ? 'video'
-      : page.includes('tgme_widget_message_photo_wrap') ? 'photo' : ''
+      : page.includes('tgme_widget_message_video_player') ? seen('video', page, 'tgme_widget_message_video_thumb', 'tgme_widget_message_video_wrap')
+      : page.includes('tgme_widget_message_photo_wrap') ? seen('photo', page, 'tgme_widget_message_photo_wrap', 'tgme_widget_message_photo"') : { media: '' }
     if (media !== undefined) checked.set(id, { at: Date.now(), media })
     return media === undefined ? known?.media : media
   } catch { return known?.media }
@@ -70,13 +81,13 @@ async function load(): Promise<Item[] | null> {
   const since = encodeURIComponent(new Date(Date.now() - HOURS * 3600000).toISOString())
   const [logRes, textRes, size] = await Promise.all([
     db('daily_news_log?created_at=gte.' + since + '&slot=in.(' + [...SLOT.keys(), ...ECARTES].join(',') + ')&select=slot,image_url,created_at&order=created_at.desc'),
-    db('news_i18n?chat_id=in.(' + COOP_CHAT_ID + ',' + GOLDEN.chatId + ')&created_at=gte.' + since + '&off_site=is.false&select=chat_id,html,message_id,en,fr,created_at&order=created_at.desc'),
+    db('news_i18n?chat_id=in.(' + COOP_CHAT_ID + ',' + GOLDEN.chatId + ')&created_at=gte.' + since + '&off_site=is.false&select=chat_id,html,message_id,en,fr,photos,created_at&order=created_at.desc'),
     newsChars(),
   ])
   chars = size
   if (!logRes || !textRes) return cache?.items ?? null
   const log: { slot: string; image_url: string | null; created_at: string }[] = await logRes.json()
-  const texts: { chat_id: number; html: boolean; message_id: number; en: string; fr: string; created_at: string }[] = await textRes.json()
+  const texts: { chat_id: number; html: boolean; message_id: number; en: string; fr: string; photos?: { fr: string; en: string } | null; created_at: string }[] = await textRes.json()
   const items: Item[] = []
   for (const t of texts) {
     // Le premier journal ecrit apres ce message est le sien (log va du plus recent au plus ancien).
@@ -91,7 +102,13 @@ async function load(): Promise<Item[] | null> {
       media: !prive && l.image_url ? 'photo' : '' })
   }
   const seenThere = await Promise.all(items.map((i) => i.rubrique === 'golden' ? undefined : onTelegram(i.id)))   // un groupe prive n'a pas de page publique
-  const kept = items.map((i, n) => ({ ...i, media: seenThere[n] ?? i.media }))
+  // Notre photo, dans la langue du visiteur, passe avant celle de la page Telegram.
+  const ours = new Map(texts.filter((t) => t.photos).map((t) => [t.message_id, t.photos!]))
+  const links = await Promise.all(items.map(async (i, n) => {
+    const p = i.rubrique !== 'golden' && seenThere[n] !== null && seenThere[n]?.media !== 'video' ? ours.get(i.id) : undefined
+    return p ? { media: 'photo', photo: { fr: await photoLink(p.fr), en: await photoLink(p.en) } } : {}
+  }))
+  const kept = items.map((i, n) => ({ ...i, ...seenThere[n], ...links[n] }))
     .filter((_, n) => seenThere[n] !== null)
     .filter((i, n, all) => all.findIndex((x) => x.fr === i.fr) === n)   // un post envoye dans plusieurs sujets n'apparait qu'une fois
   for (const id of checked.keys()) if (!items.some((i) => i.id === id)) checked.delete(id)
