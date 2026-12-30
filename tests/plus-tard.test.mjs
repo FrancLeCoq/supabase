@@ -47,7 +47,7 @@ await cb('pl:when:' + S().id); await msg({ text: 'dans 2h' }); ok('reprogrammer'
 
 // -- A l'heure dite
 await cb('ppgo:' + S().id + ':' + COOP); await due(); const log = db.daily_news_log
-ok('publiee : French Coop en francais, avec la photo', post()?.message_thread_id === 2290 && post().caption === FR && post().photo === 'PHOTO' && !S(), post())
+ok('publiee : French Coop en francais, avec la photo marquee', String(post()?.message_thread_id) === '2290' && post().caption === FR && post().photo instanceof Blob && !S(), post())
 ok('memoire des actus, pas celle des posts', log.length === 1 && log[0].slot === 'people' && /Zaza/.test(log[0].summary), log)
 const text = JSON.stringify([db.post_reports, calls, db.social_queue]); ok('reseaux en francais, bilan a son nom', /Zaza quitte/.test(text) && !/Zaza leaves/.test(text) && /Actu people \(envoi programmé\)/.test(text), text)
 draft({ thread_id: 0 }); await cb('prlater:9:1', O, cases); await msg({ text: 'demain 9h' }); await due(); ok('General : anglais d\'abord, comme en direct', post()?.caption === EN, post())

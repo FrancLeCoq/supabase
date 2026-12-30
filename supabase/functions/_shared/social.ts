@@ -92,21 +92,22 @@ export async function publishNews(token: string, feed: string, o: { threadId: nu
   const on = await openOn(feed), fr = nets.fr || o.fr
   if (!on.size) return false
   // Titre sur la photo : dans la langue du sujet sur Telegram, en francais sur les reseaux. solo : une seule image pour tous.
+  // L'auteur est ecrit dessus : il quitte alors le texte.
   const tg = on.has('tg'), home = o.home || 'en', solo = tg && home === 'fr', abroad = on.size > (tg ? 1 : 0)
-  const [here, french] = o.photo && o.tag ? await titled(token, o.photo, [tg ? o.tag[home] : '', abroad && !solo ? o.tag.fr : ''], o.credit) : []
+  const [here, french] = o.photo ? await titled(token, o.photo, [tg ? o.tag?.[home] || '' : null, abroad && !solo ? o.tag?.fr || '' : null], o.credit) : []
   let fileId = ''
   if (tg) {
-    const sent = await postI18n(token, { ...o, photo: here || o.photo })
+    const sent = await postI18n(token, { ...o, photo: here || o.photo, ...(here ? { en: noCredit(o.en), fr: noCredit(o.fr) } : {}) })
     if (!sent.id) return false
     fileId = sent.fileId
     if (fileId && abroad && !solo && (here || french)) fileId = await quietPhoto(token, french || o.photo) || fileId
   } else if (o.photo) fileId = await quietPhoto(token, french || o.photo)
-  const signed = solo ? here : french   // l'auteur de la photo est deja cite sur l'image : X garde ses caracteres pour l'actu
-  const copy = async (net: string, fn: Network, text: string, to?: string) => { if (on.has(net)) await queuePost(fn, text, fileId, undefined, to, copyTag(feed, net)) }
-  await copy('threads', 'threads', nets.threads || fr)
-  await copy('x', 'buffer', (await loadAccount('buffer'))?.paid ? nets.full || fr : nets.x || (signed ? noCredit(fr) : fr))
-  await copy('facebook', 'facebook', fr)
-  if (fileId && await hasInstagram()) await copy('instagram', 'buffer', fr, 'instagram')
+  const text = (solo ? here : french) ? noCredit(fr) : fr
+  const copy = async (net: string, fn: Network, words: string, to?: string) => { if (on.has(net)) await queuePost(fn, words, fileId, undefined, to, copyTag(feed, net)) }
+  await copy('threads', 'threads', nets.threads || text)
+  await copy('x', 'buffer', (await loadAccount('buffer'))?.paid ? nets.full || text : nets.x || text)
+  await copy('facebook', 'facebook', text)
+  if (fileId && await hasInstagram()) await copy('instagram', 'buffer', text, 'instagram')
   return true
 }
 

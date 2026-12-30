@@ -13,7 +13,7 @@ import { pend } from './heavy.ts'
 import { choiceKeyboard, placesText, prepare, send, WHERE } from './post.ts'
 import { parseWhen, showDate } from './when.ts'
 
-interface Post { id: number; text: string; media: string; places: number; home: 'en' | 'fr'; en: string | null; fr: string | null; publish_at: string | null; claimed_at: string | null; error: string | null; news: { title: string; slot: string; text: string; photoEn?: string; x?: string } | null }   // news : actu, dont les deux langues sont deja pretes
+interface Post { id: number; text: string; media: string; places: number; home: 'en' | 'fr'; en: string | null; fr: string | null; publish_at: string | null; claimed_at: string | null; error: string | null; news: { title: string; slot: string; text: string; photoEn?: string; signed?: boolean } | null }   // news : actu, dont les deux langues sont deja pretes
 const HOW = 'Exemples : <code>18h30</code>, <code>demain 9h</code>, <code>vendredi 20h</code>, <code>25/12 18h30</code>, <code>dans 2h</code> (heure de Paris).'
 
 const rows = async (res: Response | null): Promise<Post[]> => res ? await res.json() : []
@@ -152,7 +152,7 @@ export async function publishScheduled(token: string, id: number): Promise<void>
     const r = await prepare(p.text, p.media, p.places).catch(() => null)
     if (r?.en && r.fr) p = { ...p, home: r.home, en: r.en, fr: r.fr }
   }
-  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '', ...(p.news ? { net: p.fr || '', x: p.news.x, photoEn: p.news.photoEn, log: { slot: p.news.slot, text: p.news.text } } : {}) }, p.media, p.places, p.news ? p.news.title + ' (envoi programmé)' : 'Post programmé') }
+  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '', ...(p.news ? { net: p.fr || '', photoEn: p.news.photoEn, signed: p.news.signed, log: { slot: p.news.slot, text: p.news.text } } : {}) }, p.media, p.places, p.news ? p.news.title + ' (envoi programmé)' : 'Post programmé') }
   catch (e) { console.error('post-prog', id, String(e)); error = 'envoi interrompu, vérifie tes réseaux avant de le relancer' }
   if (!error) { await db('scheduled_posts?id=eq.' + id, { method: 'DELETE' }); return }
   await patch('id=eq.' + id, { error })
