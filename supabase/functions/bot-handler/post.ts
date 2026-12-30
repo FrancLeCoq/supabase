@@ -11,7 +11,7 @@ import { titled } from '../_shared/photo-title.ts'
 import { publishEverywhere } from '../_shared/report.ts'
 import { fitsX, GIF_MAX, shrinkGif } from '../_shared/gif.ts'
 import { gifOf, hasInstagram, isClip, isGif, loadAccount } from '../_shared/social.ts'
-import { topic, topicOf, TOPICS } from '../_shared/topics.ts'
+import { isAdult, topic, topicOf, TOPICS } from '../_shared/topics.ts'
 import { MAX as THREADS_MAX, size } from '../_shared/threads.ts'
 import { inAnHour, patchUpload, UP_MAX, uploadOf } from '../_shared/uploads.ts'
 import { xAccount } from '../_shared/buffer.ts'
@@ -142,7 +142,8 @@ export async function send(token: string, r: Ready, media: string, mask: number,
   if (up) await patchUpload('id=eq.' + up, inAnHour())   // puis la video est effacee de Supabase
   let telegram: { name: string; link: string } | null = null, fileId = media
   // Le filigrane de Francis, et l'auteur de la photo s'il est connu : il quitte alors le texte. Impossible : la photo part telle quelle.
-  const words = r.fr || r.en, [ready] = media && !isClip(media) && !r.signed ? await titled(token, { url: media }, [''], words.slice(noCredit(words).length).trim()) : []
+  // Hot Wings et Golden Rooster (choix du owner) : jamais de filigrane.
+  const words = r.fr || r.en, [ready] = media && !isClip(media) && !r.signed && !isAdult(mask) ? await titled(token, { url: media }, [''], words.slice(noCredit(words).length).trim()) : []
   if (ready) r = { ...r, en: noCredit(r.en), fr: noCredit(r.fr), ...(r.net ? { net: noCredit(r.net) } : {}) }
   if (to.includes('Telegram')) {
     const home = t.home && r[t.home] ? t.home : r.home, own = home === 'en' && r.photoEn ? r.photoEn : media

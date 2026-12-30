@@ -85,6 +85,8 @@ await cb('prgo:9:' + (F1 | 4 | 8), O, { text: 'x' }); ok('... auteur et filigran
 draft({ title: null, photo_file_id: 'video:V' }); await cb('prgo:9:' + F1, O, { text: 'x' }); ok('une video part telle quelle', !drawn.length && tg.some((t) => t[0] === 'sendVideo'), drawn, tg)
 draft({ title: null, photo_file_id: 'TROUVEE', en: en + '\n\n' + CREDIT, fr: fr + '\n\n' + CREDIT }); draw = () => 502; await cb('prgo:9:' + (F1 | 8), O, { text: 'x' }); ok('filigrane impossible : la photo part, son auteur dans le texte', media() === 'TROUVEE' && net('facebook')?.text.endsWith(CREDIT), tg, calls)
 draw = () => 200; draft({ title: null, photo_file_id: 'TROUVEE' }); await cb('prgo:9:4', O, { text: 'x' }); ok('X seul : la photo marquee passe par le chat du owner, puis s\'efface', net('buffer')?.fileId.startsWith('IMG') && tg.some((t) => t[0] === 'deleteMessage'), tg, calls)
+for (const [name, rank] of [['Hot Wings', 4], ['Golden Rooster', 7]]) { draft({ title: null, en: 'Salut', fr: '', html: false, log_slot: null, photo_file_id: 'TROUVEE' }); await cb('prgo:9:' + (1 | 4 | rank << 8), O, { text: 'x' }); ok(name + ' : photo sans filigrane, la aussi sur les reseaux', !drawn.length && tg.some((t) => t[0] === 'sendPhoto' && t[1].photo === 'TROUVEE') && net('buffer')?.fileId === 'TROUVEE', drawn, tg, calls) }
+draft({ title: null, en: 'Salut', fr: '', html: false, log_slot: null, photo_file_id: 'TROUVEE' }); await cb('prgo:9:1', O, { text: 'x' }); ok('/post ailleurs : filigrane', drawn.length === 1 && drawn[0].title === '', drawn)
 
 // -- « Nb de caractères »
 clear(); db.bot_setting = [{ key: 'news_chars', value: 280 }]; const edit = () => tg.find((t) => t[0] === 'editMessageText')?.[1], keys = () => edit()?.reply_markup.inline_keyboard.flat().map((b) => b.text).join()
