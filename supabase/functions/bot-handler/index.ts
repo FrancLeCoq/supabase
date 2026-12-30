@@ -30,6 +30,8 @@ import { checkXp } from './xp.ts'
 import { askLater, isProg, listButton, progButton, setLater, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
 import { isSetup, refreshSetups, setupButton, setupMenu } from './setups.ts'
+import { saveNewsChars } from '../_shared/settings.ts'
+import { sizeMenu, typeSize } from './size.ts'
 import { fromTelegram, webhookAdmin } from './webhook.ts'
 import { getAccess, getFrancBalance, getLang, isValidSolana, isValidTon, setLang, statusText } from './wallet.ts'
 
@@ -59,7 +61,7 @@ const pairs = <T>(list: T[]): T[][] => list.flatMap((_, i) => i % 2 ? [] : [list
 const bnMenu = (subject = '') => {
   const list = BN.map((m) => ({ text: m.emoji + ' ' + (m.cat === 'x' ? 'X' : m.label), callback_data: (subject ? 'bn:sub:' : 'bn:pick:') + m.cat }))
     .concat(subject ? [{ text: '⭐ People', callback_data: 'bn:sub:people' }] : [{ text: '⭐ People', callback_data: 'bn:do:people' }, { text: '📈 Tendances X', callback_data: 'bn:do:trend' }, { text: '😂 Post fun', callback_data: 'tr:fun' }, { text: '💰 $FRANC', callback_data: 'bn:do:franc' }])
-  return { text: '🤖 <b>Post automatique</b>\n\n' + (subject ? '« ' + esc(subject.slice(0, 3500)) + ' »\n\n' : '') + '<b>Qu\'est-ce que ça concerne ?</b>', reply_markup: { inline_keyboard: pairs(list) } }
+  return { text: '🤖 <b>Post automatique</b>\n\n' + (subject ? '« ' + esc(subject.slice(0, 3500)) + ' »\n\n' : '') + '<b>Qu\'est-ce que ça concerne ?</b>', reply_markup: { inline_keyboard: [...pairs(list), ...(subject ? [] : [[{ text: '🔢 Nb de caractères', callback_data: 'bn:do:size' }]])] } }
 }
 const bnModes = (m: BnMeta) => ({
   text: (m.race ? m.emoji + ' <b>' + m.label + '</b> — que veux-tu publier ?' : bnTitle(m) + ' — comment on fait ?') + '\n\n' + (m.cat === 'x'
@@ -696,8 +698,8 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── /postauto : bn:menu (rubriques) | bn:pick:<cat> (rubrique choisie) | bn:auto:<cat> (automatique) | bn:man:<cat> (mon sujet) | bn:sub:<cat> (sujet déjà écrit) | rc:<f1|gp>:<type> (course) | bn:do:<people|trend|franc|cap|links> ; tendances : tr:rank | tr:post ; post fun : tr:fun (aussi « Une autre idée ») (OWNER) ──
-      if (/^(bn:(menu$|(pick|auto|man|sub|do):)|tr:|rc:(f1|gp):)/.test(cb.data)) {
+      // ── /postauto : bn:menu (rubriques) | bn:pick:<cat> (rubrique choisie) | bn:auto:<cat> (automatique) | bn:man:<cat> (mon sujet) | bn:sub:<cat> (sujet déjà écrit) | rc:<f1|gp>:<type> (course) | bn:do:<people|trend|franc|cap|links|size> | bn:size:<nombre> (longueur des actus, size.ts) ; tendances : tr:rank | tr:post ; post fun : tr:fun (aussi « Une autre idée ») (OWNER) ──
+      if (/^(bn:(menu$|(pick|auto|man|sub|do|size):)|tr:|rc:(f1|gp):)/.test(cb.data)) {
         if (cbUser.id.toString() !== OWNER_ID || !cb.message) return new Response('ok')
         const [group, mode, name] = cb.data.split(':'), meta = bnOf(name)
         // Les boutons laissent place au choix fait : un double-clic ne lance rien deux fois.
@@ -719,11 +721,18 @@ Deno.serve(async (req) => {
           if (RACE_TYPES[name] && await said('<b>' + raceName(mode, name) + '</b> — ⏳ je prépare l\'aperçu, tu valides avant publication…')) runFn('racing', { command: mode + name })
           return new Response('ok')
         }
+        if (mode === 'size') {
+          await cbSupa.from('admin_pending').delete().eq('owner_id', OWNER_ID)
+          const saved = await saveNewsChars(Number(name)), m = await sizeMenu(saved)
+          await said(m.text, m.reply_markup)
+          return new Response('ok')
+        }
         if (mode === 'menu' || mode === 'do') {
-          // Retour en arriere : plus aucune reponse n'est attendue, sauf le market cap demande ici.
+          // Retour en arriere : plus aucune reponse n'est attendue, sauf le market cap ou le nombre demande ici.
           await cbSupa.from('admin_pending').delete().eq('owner_id', OWNER_ID)
           if (name === 'cap') await cbSupa.from('admin_pending').upsert({ owner_id: OWNER_ID, action: 'franc:sol', created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
-          const m = mode === 'menu' ? bnMenu() : BN_DO[name] && { text: BN_DO[name].text, reply_markup: { inline_keyboard: BN_DO[name].rows } }
+          if (name === 'size') await cbSupa.from('admin_pending').upsert({ owner_id: OWNER_ID, action: 'size', created_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+          const m = mode === 'menu' ? bnMenu() : name === 'size' ? await sizeMenu() : BN_DO[name] && { text: BN_DO[name].text, reply_markup: { inline_keyboard: BN_DO[name].rows } }
           if (m && await said(m.text, m.reply_markup) && name === 'people') runFn('trends', { kind: 'people', more: false })
           return new Response('ok')
         }
@@ -1098,7 +1107,8 @@ Deno.serve(async (req) => {
     //  Le sujet peut aussi suivre la commande : « /postauto Toto Wolff en vacances… », il ne reste que la rubrique.
     //  Sous F1 et MotoGP : aussi essais, qualifs, sprint, course, week-end, constructeurs et calendrier,
     //  préparés par « racing » (aperçu à valider).
-    //  Aussi : people (people.ts), tendances X et post drôle (« trends »), $FRANC (market cap et commentaire X).
+    //  Aussi : people (people.ts), tendances X et post drôle (« trends »), $FRANC (market cap et commentaire X),
+    //  et « Nb de caractères » : la longueur des actus (size.ts).
     // ══════════════════════════════════════════════════════════
     {
       if (text.split(/\s+/)[0] === '/postauto') {
@@ -1181,6 +1191,11 @@ Deno.serve(async (req) => {
         try { await supabase.from('admin_pending').delete().eq('owner_id', userId) } catch (_) { /* ok */ }
         runFn('breaking-news', { category, subject: rawText.trim() })
         await sendMessage(token, chatId, meta ? bnTitle(meta) + ' — ' + bnWait(meta) : '⏳ Je rédige…')
+        return new Response('ok')
+      }
+      // Nombre de caractères demandé par /postauto (valable 30 min).
+      if (pend?.action === 'size' && Date.now() - Date.parse(pend.created_at) < 1800000 && !isKeyboardButton(text)) {
+        if (await typeSize(token, rawText)) await supabase.from('admin_pending').delete().eq('owner_id', userId).eq('action', 'size')
         return new Response('ok')
       }
       // Pseudo demandé par /stop, sujet demandé par /focus (valables 30 min).

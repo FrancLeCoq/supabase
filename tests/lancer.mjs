@@ -16,7 +16,7 @@ const only = process.argv.slice(2), start = Date.now(), seconds = (since) => ((D
 
 // -- Assemblage : chaque fonction, plus les modules testes a part.
 const functions = readdirSync(F).filter((d) => d !== '_shared' && existsSync(F + d + '/index.ts'))
-const parts = { ai: '_shared/ai', press: '_shared/press', trendslib: '_shared/trends', social: '_shared/social', gif: '_shared/gif', 'buffer-lib': '_shared/buffer',
+const parts = { ai: '_shared/ai', titled: '_shared/photo-title', tag: 'photo-title/tag', press: '_shared/press', trendslib: '_shared/trends', social: '_shared/social', gif: '_shared/gif', 'buffer-lib': '_shared/buffer',
   post: 'bot-handler/post', prog: 'bot-handler/prog', setups: 'bot-handler/setups', menus: 'bot-handler/menus', 'rules-fr': 'bot-handler/rules-fr', xp: 'bot-handler/xp', standings: 'racing/standings-image', calendar: 'racing/calendar', teams: 'racing/teams', flags: 'racing/flags' }
 const images = { name: 'images', setup: (b) => b.onResolve({ filter: /^npm:jpeg-js|esm\.sh\/.*resvg/ }, () => ({ path: here + 'outils/images.mjs' })) }
 const bundle = (entry) => build({ ...entry, outdir: out, outExtension: { '.js': '.mjs' }, bundle: true, format: 'esm', platform: 'node', external: ['jsr:*', 'npm:*', 'node:*', 'https:*'], plugins: [images], logLevel: 'error' })

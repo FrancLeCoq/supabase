@@ -1,7 +1,7 @@
 // ================================================================
 //  racing/flags.ts — le drapeau d'un Grand Prix, d'apres le pays donne par la source, sinon son nom et son circuit.
 // ================================================================
-import { FLAGS } from './assets.ts'
+import { FLAGS } from '../_shared/assets.ts'
 
 const WHERE: [string, RegExp][] = [
   ['my', /malay|sepang/], ['bh', /bahrain|sakhir/], ['sa', /saudi|jeddah|qiddiya/], ['at', /austria|spielberg|red bull ring/], ['au', /austral|melbourne|phillip|adelaide/],

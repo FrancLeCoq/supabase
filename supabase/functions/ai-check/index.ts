@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
     const covered = await published(/^(f1|motogp|racing)$/.test(body.press) ? 'racing' : 'news'), days = Number(body.days) || 1
     const p = await pressEvents({ beat: body.press as Beat, brief: String(body.brief || 'the biggest news of the last 24 hours') }, covered, days)
     const events = p.found ? readEvents(p.found.text) : []
-    r = { trace: p.trace, leads: p.leads, verdicts: await judge(events, covered, days), news: await Promise.all(events.slice(0, Number(body.compose) || 0).map((e) => writeNews('general news', e.text, PRESS_RULES))), text: p.found?.text }
+    r = { trace: p.trace, leads: p.leads, verdicts: await judge(events, covered, days), news: await Promise.all(events.slice(0, Number(body.compose) || 0).map((e) => writeNews('general news', e.text, PRESS_RULES, Number(body.chars) || undefined))), text: p.found?.text }
   }
   else if (body.check) r = { errors: await factCheck(String(body.check.en), String(body.check.fr), String(body.check.facts)) }
   else if (body.spell) r = await proofread(body.spell.map(String))

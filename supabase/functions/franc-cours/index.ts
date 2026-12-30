@@ -7,8 +7,10 @@
 //    des marches tant qu'il manque.
 //
 //  Les visiteurs ne contactent que cette adresse : aucune source n'apprend qui regarde.
-//  Sources, dans l'ordre : la blockchain Solana, pump.fun, DexScreener, GeckoTerminal, TonAPI (TON), puis le market cap tape.
-//  Sur pump.fun, le prix sort d'un compte de la blockchain (la courbe) : il reste lisible meme sans aucun echange.
+//  Sources, dans l'ordre : la blockchain Solana, pump.fun, la blockchain TON (contrat Blum), DexScreener, GeckoTerminal,
+//  TonAPI (TON), puis le market cap tape.
+//  Sur pump.fun comme sur Blum, le prix sort de la courbe du contrat : il reste lisible meme sans aucun echange.
+//  Market cap : prix x 1 milliard de jetons sur les deux blockchains, comme l'affichent pump.fun et Blum.
 // ================================================================
 import { tfetch } from '../_shared/ai.ts'
 import { db } from '../_shared/publish.ts'
@@ -17,7 +19,7 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods
 const COINS = { solana: 'AacckLUizxHFpSGdcN9ppEfv2UCbdqZspEhHeR8Gpump', ton: 'EQBMR3POM1sdShe7QoSVt6DDauoor4QOK4HsN7eBdoi5lrn6' }
 type Chain = keyof typeof COINS
 const CHAINS = Object.keys(COINS) as Chain[]
-const SUPPLY = 1e9   // jetons emis par pump.fun
+const SUPPLY = 1e9   // jetons prevus par pump.fun et par Blum, vendus ou pas
 const GECKO = 'https://api.geckoterminal.com/api/v2/networks/'
 
 // La courbe du $FRANC : compte derive de « bonding-curve » et de l'adresse du jeton, chez le programme pump.fun.
@@ -31,10 +33,24 @@ const get = async (url: string, body?: unknown): Promise<any> => {
   } catch (e) { return { error: String(e).slice(0, 80) } }
 }
 const good = (n: unknown): number => { const v = Number(n); return isFinite(v) && v > 0 ? v : 0 }
-// Un SOL en dollars.
-async function solUsd(): Promise<number> {
-  return good((await get('https://api.coingecko.com/api/v3/simple/price?ids=solana&vs_currencies=usd'))?.solana?.usd)
-    || good((await get('https://api.coinbase.com/v2/prices/SOL-USD/spot'))?.data?.amount)
+// Un SOL, ou un TON, en dollars.
+const IDS = { solana: ['solana', 'SOL'], ton: ['the-open-network', 'TON'] }
+async function coinUsd(chain: Chain): Promise<number> {
+  const [id, symbol] = IDS[chain]
+  return good((await get('https://api.coingecko.com/api/v3/simple/price?ids=' + id + '&vs_currencies=usd'))?.[id]?.usd)
+    || good((await get('https://api.coinbase.com/v2/prices/' + symbol + '-USD/spot'))?.data?.amount)
+    || (chain === 'ton' ? good((await get('https://tonapi.io/v2/rates?tokens=ton&currencies=usd'))?.rates?.TON?.prices?.USD) : 0)
+}
+// Interroge le contrat du jeton TON (lecture seule). Rend les nombres de la reponse, null aux places qui n'en sont pas.
+// toncenter sans cle : une demande par seconde ; sinon tonapi.
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
+async function ask(method: string, arg = ''): Promise<{ out: (number | null)[]; note: string }> {
+  const read = (stack: any[]) => stack.map((s) => { const v = s?.value ?? s?.num; return typeof v === 'string' && /^-?(0x)?[\da-f]+$/i.test(v) ? v.startsWith('-') ? -Number(v.slice(1)) : Number(v) : null })
+  const a = await get('https://toncenter.com/api/v3/runGetMethod', { address: COINS.ton, method, stack: arg ? [{ type: 'num', value: arg }] : [] })
+  if (a?.exit_code === 0 && a.stack?.length) return { out: read(a.stack), note: '' }
+  const b = await get('https://tonapi.io/v2/blockchain/accounts/' + COINS.ton + '/methods/' + method + (arg ? '?args=' + arg : ''))
+  if (b?.success && b.exit_code === 0 && b.stack?.length) return { out: read(b.stack), note: '' }
+  return { out: [], note: 'toncenter ' + (a?.error || 'code ' + a?.exit_code) + ', tonapi ' + (b?.error || 'code ' + b?.exit_code) }
 }
 // Chaque source rend le prix d'un jeton en dollars, 0 si elle ne le connait pas.
 const SOURCES: Record<string, (chain: Chain) => Promise<{ price: number; note: string }>> = {
@@ -46,13 +62,24 @@ const SOURCES: Record<string, (chain: Chain) => Promise<{ price: number; note: s
     // Octets 8 et 16 : reserves de jetons (6 decimales) et de SOL (9). Octet 48 : courbe finie, le jeton est passe sur un marche.
     const bytes = Uint8Array.from(atob(account.data?.[0] || ''), (c) => c.charCodeAt(0)), view = new DataView(bytes.buffer)
     if (bytes.length < 49 || bytes[48]) return { price: 0, note: bytes.length < 49 ? 'courbe illisible' : 'courbe finie' }
-    const inSol = good(Number(view.getBigUint64(16, true)) / 1e9 / (Number(view.getBigUint64(8, true)) / 1e6)), sol = inSol && await solUsd()
+    const inSol = good(Number(view.getBigUint64(16, true)) / 1e9 / (Number(view.getBigUint64(8, true)) / 1e6)), sol = inSol && await coinUsd(chain)
     return { price: inSol * sol, note: sol ? 'SOL ' + sol : 'cours du SOL introuvable' }
   },
   'pump.fun': async (chain) => {
     if (chain !== 'solana') return { price: 0, note: 'sans objet' }
     const d = await get('https://frontend-api-v3.pump.fun/coins/' + COINS.solana)
     return { price: good(d?.usd_market_cap) / (good(d?.total_supply) / 1e6 || SUPPLY), note: d?.error || 'cap ' + d?.usd_market_cap }
+  },
+  // Blum : tant que le jeton se vend sur sa courbe, le contrat dit lui-meme combien de TON valent 10 000 jetons.
+  // Le contrat est decrit dans github.com/ton-blockchain/abis (BlumMemepadMinter).
+  blum: async (chain) => {
+    if (chain !== 'ton') return { price: 0, note: 'sans objet' }
+    const state = await ask('get_bcl_data')
+    // 12e valeur : 0 sur la courbe, puis 1, le jeton est passe sur un marche.
+    if (!state.out.length || state.out[11]) return { price: 0, note: state.note || 'courbe finie' }
+    await pause(1200)
+    const { out, note } = await ask('tons_for_coins', '10000000000000'), inTon = good((out[0] || 0) + (out[1] || 0)) / 1e9 / 1e4, ton = inTon && await coinUsd(chain)
+    return { price: inTon * ton, note: ton ? 'TON ' + ton : note || 'cours du TON introuvable' }
   },
   dexscreener: async (chain) => {
     const d = await get('https://api.dexscreener.com/latest/dex/tokens/' + COINS[chain])
@@ -92,16 +119,10 @@ async function past(chain: Chain, notes: string[] = []): Promise<[number, number
   return [...days.filter((d) => d[0] < first), ...hours]
 }
 const save = (rows: { chain: Chain; at: string; price_usd: number }[]) => db('franc_price?on_conflict=chain,at', { method: 'POST', body: JSON.stringify(rows) }, 'resolution=merge-duplicates,return=minimal')
-// Jetons emis sur TON, lus sur la blockchain.
-async function tonSupply(): Promise<number> {
-  const j = (await get('https://toncenter.com/api/v3/jetton/masters?limit=1&address=' + COINS.ton))?.jetton_masters?.[0]
-  return good(j?.total_supply) / 10 ** Number(j?.jetton_content?.decimals ?? 9)
-}
 // Dernier market cap tape par le owner (/postauto, $FRANC), ramene au prix d'un jeton.
 async function typed(chain: Chain): Promise<{ at: string; price: number } | null> {
   const res = await db('franc_market?chain=eq.' + (chain === 'solana' ? 'sol' : 'ton') + '&select=market_cap_usd,updated_at'), row = res ? (await res.json())[0] : null
-  const supply = row && good(row.market_cap_usd) ? chain === 'ton' ? await tonSupply() : SUPPLY : 0
-  return supply ? { at: row.updated_at, price: Number(row.market_cap_usd) / supply } : null
+  return good(row?.market_cap_usd) ? { at: row.updated_at, price: Number(row.market_cap_usd) / SUPPLY } : null
 }
 async function collect(): Promise<Record<string, string>> {
   const out: Record<string, string> = {}, hour = new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString()

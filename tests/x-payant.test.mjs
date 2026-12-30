@@ -21,7 +21,7 @@ globalThis.fetch=async(u,i={})=>{u=String(u);const b=typeof i.body==='string'?JS
   return Response.json({data:{channel:{metadata:{subscriptionType:plan}}}})}
  if(u.includes('googleapis')){aiN++;return Response.json({candidates:[{content:{parts:[{text:ai}]}}]})}
  return Response.json({})}
-const X=await import('./.build/xp.mjs'),B=await import('./.build/buffer-lib.mjs'),P=await import('./.build/post.mjs'),N=await import('./.build/social.mjs')
+const X=await import('./.build/xp.mjs'),B=await import('./.build/buffer-lib.mjs'),P=await import('./.build/post.mjs'),N=await import('./.build/social.mjs'),A=await import('./.build/ai.mjs')
 const last=()=>tgs.at(-1)[1],btns=()=>last().reply_markup.inline_keyboard.flat().map(b=>b.text)
 const run=async(m)=>{tgs=[];await X.checkXp('T',m)}
 reset();await run();const CLE=',🔑 Changer la clé Buffer,↩️ Retour';ok('X gratuit : lien Buffer + revérifier',tgs[0][0]==='sendMessage'&&/X gratuit, d'après Buffer/.test(last().text)&&btns().join()==='🔗 Ouvrir Buffer,🔁 Revérifier'+CLE&&/<b>coq<\/b>/.test(last().text)&&last().reply_markup.inline_keyboard[0][0].url==='https://publish.buffer.com/settings/channels'&&!saved.length&&q.length===1,last(),q)
@@ -32,7 +32,7 @@ reset();acc=null;await run();ok('sans compte X',/Aucun compte relié/.test(last(
 reset();plan='PremiumPlus';await B.connectBuffer('k2');ok('clé Buffer : payant détecté dès la liaison',acc.paid===true&&acc.token==='k2',acc);reset({paid:true});await B.connectBuffer('k2');ok('clé Buffer : gratuit détecté',acc.paid===false,acc)
 const LONG='🚨 '+'Une phrase entière sur Francis. '.repeat(25).trim()+'\n\nFin.',html='<b>'+LONG+'</b>\n\n📷 '+'Agence '.repeat(12).trim()
 reset({paid:true});let r=await B.publishX(html,'PH');ok('payant : texte entier, credit et photo, sans IA',posts[0].text===LONG+'\n\n📷 '+'Agence '.repeat(12).trim()&&posts[0].assets.length===1&&!aiN&&r.link==='buffer:P1',posts,r)
-reset();ai='Francis arrive.\n\nVersion courte.';r=await B.publishX(html,'PH');ok('gratuit : version courte',posts.length===1&&B.xSize(posts[0].text)<=280&&aiN===1,posts,aiN)
+reset();ai='Francis arrive.\n\nVersion courte.';r=await B.publishX(html,'PH');ok('gratuit : version courte',posts.length===1&&A.xSize(posts[0].text)<=280&&aiN===1,posts,aiN)
 reset({paid:true});ai='Francis arrive.\n\nVersion courte.';refuse=p=>p.text.length>280?'Your post is too long. Maximum 280 characters':'';r=await B.publishX(html,'');ok('payant refuse : version courte',r.link&&posts.length===2&&posts[1].text==='Francis arrive.\n\nVersion courte.',posts,r)
 reset({paid:true});refuse=()=>'Duplicate post';r=await B.publishX(LONG,'');ok('autre refus : pas de second envoi',posts.length===1&&r.error==='Duplicate post',posts,r)
 reset({paid:true});let rep=await B.bufferReport();ok('soir : abonnement fini',acc.paid===false&&/plus d'abonnement/.test(rep[0])&&/^✅ X/.test(rep[1]),rep);rep=await B.bufferReport();ok('soir suivant : plus de message',/^✅ X/.test(rep[0]),rep)

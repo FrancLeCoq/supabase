@@ -20,7 +20,7 @@ const go=async(q='',method='GET')=>{const r=await H(new Request('http://x/'+q,{m
 let r=await go();ok('six rubriques, du plus recent au plus ancien, un post en double une seule fois',r.s===200&&r.cors==='*'&&r.items.map(i=>i.id+i.rubrique).join()==='1world,2french,3f1,4motogp,5crypto,11francis,13francis',r)
 ok('photo ou video selon Telegram, sinon selon le journal',r.items.filter(i=>i.media).map(i=>i.id+i.media).join()==='1photo,11video'&&r.items[5].lien==='https://t.me/LeCoqFrancis/11'&&!JSON.stringify(r).includes('presse'),r.items)
 ok('message supprime sur Telegram : absent',!JSON.stringify(r).includes('retire'),r)
-ok('48 h : la base n\'est lue que sur cette duree',calls.every(c=>c.includes('created_at=gte.'+at(48*60))),calls)
+ok('48 h : la base n\'est lue que sur cette duree',calls.filter(c=>!c.includes('bot_setting')).every(c=>c.includes('created_at=gte.'+at(48*60))),calls)
 ok('texte et lien du bon message',r.items[0].fr==='monde FR'&&r.items[0].en==='monde EN'&&r.items[0].lien==='https://t.me/LeCoqFrancis/1489/1'&&r.items[2].lien==='https://t.me/LeCoqFrancis/1631/3',r.items)
 ok('rien d\'adulte',!/adulte|ailes|chaud|sans html/.test(JSON.stringify(r)),r)
 ok('Telegram jamais interroge pour le groupe prive',!lus.some(u=>/\/(7|17|18)\?/.test(u)),lus)

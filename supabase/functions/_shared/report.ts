@@ -14,9 +14,9 @@ export const SENT = { text: '🚀 C\'est parti, bilan dans 5 min', callback_data
 
 const NETS: [string, Network, string][] = [['Threads', 'threads', ''], ['X', 'buffer', ''], ['Facebook', 'facebook', ''], ['Instagram', 'buffer', 'instagram'], ['TikTok', 'buffer', 'tiktok'], ['YouTube', 'buffer', 'youtube']]
 
-// Envoie tout de suite sur les reseaux de only, en francais. Sans only (breaking news) :
+// Envoie tout de suite sur les reseaux de only, en francais (x : texte propre a X). Sans only (breaking news) :
 // tous, sauf TikTok et YouTube, reserves aux videos envoyees par le owner.
-export async function publishEverywhere(token: string, o: { title: string; telegram: Report['telegram']; fr: string; fileId: string; only?: string[] }): Promise<void> {
+export async function publishEverywhere(token: string, o: { title: string; telegram: Report['telegram']; fr: string; x?: string; fileId: string; only?: string[] }): Promise<void> {
   const nets = NETS.filter(([n]) => o.only ? o.only.includes(n) : n === 'Instagram' ? !!o.fileId : n !== 'TikTok' && n !== 'YouTube')
   const line = stripTags(o.fr).trim().split('\n')[0]
   const report: Report = { title: o.title, telegram: o.telegram, nets: nets.map((n) => n[0]), results: {}, created_at: new Date().toISOString(), excerpt: line.length > 70 ? line.slice(0, 70).replace(/\s+\S*$/, '') + '…' : line }
@@ -30,7 +30,7 @@ export async function publishEverywhere(token: string, o: { title: string; teleg
   const res = await db('post_reports', { method: 'POST', body: JSON.stringify(report) }, 'return=representation')
   const id = Number(res ? (await res.json())?.[0]?.id : 0) || 0
   await Promise.all(nets.map(async ([name, fn, to], i) => {
-    if (!ready[i] || await queuePost(fn, o.fr, media, { to, report: id })) return
+    if (!ready[i] || await queuePost(fn, name === 'X' ? o.x || o.fr : o.fr, media, { to, report: id })) return
     report.results[name] = { error: 'envoi impossible cette fois' }
     if (id) await saveResult(id, name, report.results[name])
   }))

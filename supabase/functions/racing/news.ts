@@ -7,6 +7,7 @@ import type { Picture } from '../_shared/article-image.ts'
 import { focusOn, stopped } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay } from '../_shared/news.ts'
 import { RACING_BRIEF, RACING_DAYS } from '../_shared/press.ts'
+import { type Tag, titled } from '../_shared/photo-title.ts'
 import { logTopic, markSent, postI18n, sendDraft } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -23,7 +24,7 @@ function prompt(sport: 'F1' | 'MotoGP' | 'any'): string {
     'If you find nothing real, reply exactly: NONE',
   ].join(NL)
 }
-export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; doubt?: string }
+export interface RacingNews { ok: boolean; reason: string; isF1: boolean; en: string; fr: string; tag: Tag; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; doubt?: string }
 // Publiee sans relecture ; suit aussi les sujets de /focus.
 export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carry = readCarry(null), job?: Job): Promise<RacingNews> {
   const focus = (await Promise.all([...(sport !== 'MotoGP' ? ['f1'] : []), ...(sport !== 'F1' ? ['motogp'] : [])].map(focusOn))).flat()
@@ -31,8 +32,8 @@ export async function makeRacingNews(sport: 'F1' | 'MotoGP' | 'any', carry: Carr
     topic: sport === 'any' ? 'motorsport (Formula 1 / MotoGP) news' : sport === 'F1' ? 'Formula 1 news' : 'MotoGP news' })
   // 18h55 : le sport choisi est annonce en tete des faits, sinon deduit du texte.
   const tag = s.facts.match(/SPORT\W{0,6}(F1|Formula ?1|MotoGP)/i)?.[1] || (/motogp/i.test(s.facts) ? 'MotoGP' : 'F1')
-  const { ok, reason, en, fr, logText, picture, trace, next, review, doubt } = s
-  return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, logText, picture, trace, next, review, doubt, job: s.job }
+  const { ok, reason, en, fr, tag: title, logText, picture, trace, next, review, doubt } = s
+  return { ok, reason, isF1: sport === 'any' ? !/motogp/i.test(tag) : sport === 'F1', en, fr, tag: title, logText, picture, trace, next, review, doubt, job: s.job }
 }
 export async function publishDailyRacingNews(token: string, carry: Carry): Promise<void> {
   // /stop : un sport arrete laisse la place a l'autre ; les deux arretes, rien ne part.
@@ -44,10 +45,11 @@ export async function publishDailyRacingNews(token: string, carry: Carry): Promi
   if (!n.ok) { console.error('racing-news 18h55:', n.reason, n.trace.join(' / ')); await relay('racing', { action: 'daily_news' }, n.next); return }
   if (!await closeJob(n.job)) return   // deja publie par une autre execution
   if (n.review) {
-    await sendDraft(token, { en: n.en, fr: n.fr, threadId: racingThread(n.isF1), photo: n.picture, logSlot: newsSlot(n.isF1), logText: n.logText, label: '⚠️ ' + (n.isF1 ? 'F1' : 'MotoGP') + ' — aucun article retrouvé, à toi de valider' })
+    await sendDraft(token, { en: n.en, fr: n.fr, threadId: racingThread(n.isF1), photo: n.picture, tag: n.tag, logSlot: newsSlot(n.isF1), logText: n.logText, label: '⚠️ ' + (n.isF1 ? 'F1' : 'MotoGP') + ' — aucun article retrouvé, à toi de valider' })
     return
   }
-  const { id } = await postI18n(token, { threadId: racingThread(n.isF1), photo: n.picture, en: n.en, fr: n.fr })
+  const [photo] = await titled(token, n.picture, [n.tag.en], n.picture?.credit)
+  const { id } = await postI18n(token, { threadId: racingThread(n.isF1), photo: photo || n.picture, en: n.en, fr: n.fr })
   if (!id) { console.error('racing-news 18h55: envoi Telegram refuse'); return }
   await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '', n.picture?.credit || '')
   await markSent('racing-news')

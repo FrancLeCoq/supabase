@@ -1,7 +1,7 @@
 // ================================================================
 //  site-feed — fil d'actu public du site web. Lecture seule.
 //
-//  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media }] }
+//  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media }], chars }   chars : longueur des actus, reglee par le owner
 //  GET ?hot=1 -> les actus du General du Golden Rooster (texte seul) : le site
 //  les demande apres confirmation des 18 ans, et les range a part. Un titre trop
 //  cru (CRU) reste sur Telegram. Hot Wings n'est jamais repris : ses messages ne
@@ -22,6 +22,7 @@
 //  est ecrit juste apres l'envoi Telegram : on les rapproche par l'heure.
 // ================================================================
 import { COOP_CHAT_ID, db } from '../_shared/publish.ts'
+import { newsChars } from '../_shared/settings.ts'
 import { TOPICS } from '../_shared/topics.ts'
 
 const HOURS = 48
@@ -46,7 +47,7 @@ const GAP_MS = 20000      // ecart maximal entre l'envoi et le journal (moins d'
 const CACHE_MS = 60000    // une seule lecture de la base par minute, quel que soit le nombre de visiteurs
 const CHECK_MS = 600000   // chaque message est relu sur Telegram toutes les 10 minutes
 const checked = new Map<number, { at: number; media: string | null }>()   // null = supprime
-let cache: { at: number; items: Item[] } | null = null
+let cache: { at: number; items: Item[] } | null = null, chars = 0
 
 // La page publique du message dit s'il existe encore et ce qu'il porte. Pas de reponse claire : undefined, on ne change rien.
 async function onTelegram(id: number): Promise<string | null | undefined> {
@@ -67,10 +68,12 @@ async function onTelegram(id: number): Promise<string | null | undefined> {
 async function load(): Promise<Item[] | null> {
   if (cache && Date.now() - cache.at < CACHE_MS) return cache.items
   const since = encodeURIComponent(new Date(Date.now() - HOURS * 3600000).toISOString())
-  const [logRes, textRes] = await Promise.all([
+  const [logRes, textRes, size] = await Promise.all([
     db('daily_news_log?created_at=gte.' + since + '&slot=in.(' + [...SLOT.keys(), ...ECARTES].join(',') + ')&select=slot,image_url,created_at&order=created_at.desc'),
     db('news_i18n?chat_id=in.(' + COOP_CHAT_ID + ',' + GOLDEN.chatId + ')&created_at=gte.' + since + '&off_site=is.false&select=chat_id,html,message_id,en,fr,created_at&order=created_at.desc'),
+    newsChars(),
   ])
+  chars = size
   if (!logRes || !textRes) return cache?.items ?? null
   const log: { slot: string; image_url: string | null; created_at: string }[] = await logRes.json()
   const texts: { chat_id: number; html: boolean; message_id: number; en: string; fr: string; created_at: string }[] = await textRes.json()
@@ -104,6 +107,6 @@ Deno.serve(async (req: Request) => {
   if (!items) return Response.json({ error: 'unavailable' }, { status: 503, headers: CORS })
   const q = new URL(req.url).searchParams, hot = q.get('hot') === '1', after = Date.parse(q.get('after') || '')
   const chosen = items.filter((i) => (i.rubrique === 'golden') === hot && !(Date.parse(i.le) <= after))
-  return Response.json({ items: chosen },
+  return Response.json({ items: chosen, chars },
     { headers: { ...CORS, 'Cache-Control': 'public, max-age=60' } })
 })

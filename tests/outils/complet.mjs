@@ -34,7 +34,7 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const m=o.method||'GET',b=typeof o.
  if(u.includes('googleapis'))return J({candidates:[{content:{parts:[{text:'FR\nHello Francis'}]}}]})
  net.push([m,u,b instanceof URLSearchParams?Object.fromEntries(b):b]);if(u.includes('fields=status'))return J({status:'FINISHED',status_code:'FINISHED'})
  if(u.includes('uploads.buffer'))return J({id:'A'});if(u.includes('api.buffer'))return J({data:{createPost:{post:{id:'P'}}}});return J({id:'55',permalink:'https://x/y'})}
-const E='../.build/';export const F={};for(const n of ['bot-handler','upload','threads','buffer','facebook','breaking-news']){await import(E+n+'.mjs');F[n]=H}
+const E='../.build/';export const F={};for(const n of ['bot-handler','upload','threads','buffer','facebook','breaking-news','photo-title']){await import(E+n+'.mjs');F[n]=H}
 const code=await (await import('../.build/social.mjs')).sign('telegram-webhook')
 export const send=async b=>{bg=[];tg=[];net=[];calls=[];await F['bot-handler'](new Request('http://x',{method:'POST',headers:{'x-telegram-bot-api-secret-token':code},body:JSON.stringify(b)}));for(let i=0;i<bg.length;i++)await bg[i]}
 export const M=1048576,msg=(o,who=O)=>send({message:{message_id:1,date:Date.now()/1000|0,chat:{id:who,type:'private'},from:{id:who,first_name:'F'},...o}}),cb=(data,who=O,on={})=>send({callback_query:{id:'q',data,from:{id:who,first_name:'F'},message:{message_id:7,chat:{id:who,type:'private'},text:'',reply_markup:{inline_keyboard:[]},...on}}})
