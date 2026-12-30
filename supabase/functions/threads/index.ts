@@ -1,7 +1,7 @@
 // ================================================================
 //  threads — publie une actu sur Threads.
 //
-//  POST (x-cron-secret) { text?, fileId?, asked?, report? } : publie le texte,
+//  POST (x-cron-secret) { text?, fileId?, ai?, asked?, report? } : publie le texte,
 //       avec la photo deja envoyee sur Telegram si fileId est donne.
 //       { text, dryRun: true } : rend le texte et le lien photo, sans publier.
 //  GET  photo.jpg|video.mp4|animation.gif ?f&t&s : media relu chez Telegram, pour Meta et Buffer.
@@ -45,6 +45,6 @@ Deno.serve(async (req: Request) => {
   const text = String(body?.text || '').trim(), fileId = String(body?.fileId || '')
   if (!text && !fileId) return new Response('bad request', { status: 400 })
   if (body?.dryRun === true) return Response.json({ text: threadsText(text, !!fileId), photo: fileId ? await photoLink(fileId) : '' })
-  ;(globalThis as any).EdgeRuntime?.waitUntil?.(deliver(token, 'Threads', body, () => publish(text, fileId), threadsText(text, false)))
+  ;(globalThis as any).EdgeRuntime?.waitUntil?.(deliver(token, 'Threads', body, () => publish(text, fileId, body.ai === true), threadsText(text, false)))
   return new Response('accepted', { status: 202 })
 })

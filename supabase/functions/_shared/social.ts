@@ -67,21 +67,23 @@ export const gifOf = (fileId: string) => fileId.match(/^animation:[^|]+\|(?!up:|
 // asked : demande du owner -> immediat, resultat note dans son bilan (report.ts).
 // Sinon : file d'attente, publication 5 a 40 min plus tard (table social_queue).
 // copy : « rubrique-plateforme » d'une actu automatique, pour que /stop retrouve ce qui attend encore.
-export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number }, to = asked?.to, copy = ''): Promise<boolean> {
-  const body = { text, fileId, ...(to ? { to } : {}), ...(copy ? { copy } : {}), ...(asked ? { asked: true, report: asked.report } : {}) }
+export async function queuePost(fn: Network, text: string, fileId = '', asked?: { to: string; report: number; ai?: boolean }, to = asked?.to, copy = ''): Promise<boolean> {
+  const body = { text, fileId, ...(to ? { to } : {}), ...(copy ? { copy } : {}), ...(asked ? { asked: true, report: asked.report } : {}), ...(asked?.ai ? { ai: true } : {}) }
   return !!await (asked
     ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: fn, p_body: body }) })
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
 }
-export const saveResult = (id: number, name: string, result: { link?: string; error?: string }) => db('rpc/post_result', { method: 'POST', body: JSON.stringify({ p_id: id, p_name: name, p_result: result }) })
-export interface Result { link: string; error: string; connected: boolean }
+export const saveResult = (id: number, name: string, result: { link?: string; error?: string; ai?: Ai }) => db('rpc/post_result', { method: 'POST', body: JSON.stringify({ p_id: id, p_name: name, p_result: result }) })
+// Mention « contenu IA » demandee par le owner. ok : donnee au reseau ; todo : a refaire au bilan (Facebook) ; hand : refusee, a mettre a la main.
+export type Ai = 'ok' | 'todo' | 'hand'
+export interface Result { link: string; error: string; connected: boolean; ai?: Ai }
 // Publie, puis rend compte : dans le bilan si le owner l'a demande, sinon un
 // message seulement en cas d'echec (actu automatique).
 export async function deliver(token: string, name: string, body: any, run: () => Promise<Result>, text: string): Promise<void> {
   let r: Result
   try { r = await run() } catch (e) { console.error(name, 'exception', String(e)); r = { link: '', error: 'souci technique, vérifie avant de renvoyer', connected: false } }
   console.log(name, r.link || r.error)
-  if (body?.report) await saveResult(Number(body.report), name, r.link ? { link: r.link } : { error: r.error })
+  if (body?.report) await saveResult(Number(body.report), name, r.link ? { link: r.link, ...(r.ai ? { ai: r.ai } : {}) } : { error: r.error })
   else if (!r.link && (body?.asked || r.connected)) await dmOwner(token, '⚠️ ' + name + ' : ' + r.error.replace(/[.\s]+$/, '') + '.\n\n' + text)
 }
 // Actu automatique : Telegram d'abord, puis les reseaux, TOUJOURS EN FRANCAIS (la langue de Telegram ne

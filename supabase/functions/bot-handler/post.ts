@@ -138,7 +138,7 @@ export async function prepare(text: string, media: string, mask: number): Promis
 }
 // Envoie un texte pret la ou choix le dit. Rend '' si c'est parti, sinon la raison (rien n'est publie).
 export async function send(token: string, r: Ready, media: string, mask: number, title = 'Post'): Promise<string> {
-  const to = chosen(mask), t = topic(mask), up = uploadOf(media)
+  const to = chosen(mask), t = topic(mask), up = uploadOf(media), ai = hasAi(mask) && isClip(media)
   if (up) await patchUpload('id=eq.' + up, inAnHour())   // puis la video est effacee de Supabase
   let telegram: { name: string; link: string } | null = null, fileId = media
   // Le filigrane de Francis, et l'auteur de la photo s'il est connu : il quitte alors le texte. Impossible : la photo part telle quelle.
@@ -153,7 +153,7 @@ export async function send(token: string, r: Ready, media: string, mask: number,
   } else if (ready) fileId = await quietPhoto(token, ready) || media
   // Les actus automatiques ne reprendront pas ce sujet.
   if (r.log) { if (r.log.slot && r.log.text) await logTopic(r.log.slot, r.log.text) } else if (r.en || r.fr) await logPost(r.en || r.fr, mask)
-  await publishEverywhere(token, { title, telegram, fr: r.net || r[r.home], fileId, only: to })
+  await publishEverywhere(token, { title, telegram, fr: r.net || r[r.home], fileId, only: to, ai })
   return ''
 }
 export async function publishPost(token: string, text: string, media: string, mask: number): Promise<boolean> {
@@ -164,9 +164,13 @@ export async function publishPost(token: string, text: string, media: string, ma
 
 // -- Choix des reseaux et du sujet Telegram ---------------------
 //  Tout tient dans un nombre, garde dans les boutons (pr:<id>:<choix>) :
-//  un bit par nom de PLACES, puis le rang du sujet Telegram a partir du bit 8.
+//  un bit par nom de PLACES, le bit 7 pour « video faite par IA », puis le rang du sujet Telegram a partir du bit 8.
 const chosen = (mask: number) => PLACES.filter((_, i) => mask & 1 << i)
 export const placesText = (mask: number) => chosen(mask).map((n) => n === 'Telegram' ? 'Telegram ' + topic(mask).name : n).join(', ')
+
+// Video faite par IA : chaque reseau veut le savoir (Facebook avertit sinon). OUI d'office pour une video de /post, NON pour un GIF ou une actu.
+export const AI = 128, hasAi = (mask: number) => !!(mask & AI)
+export const aiRow = (on: boolean, callback_data: string) => [{ text: '🤖 Vidéo faite par IA : ' + (on ? 'OUI ✅' : 'NON'), callback_data }]
 
 async function networks(media: string): Promise<string[]> {
   const [threads, buffer, facebook, ig] = await Promise.all([loadAccount('threads'), loadAccount('buffer'), loadAccount('facebook'), hasInstagram()])
@@ -179,26 +183,27 @@ export async function choiceKeyboard(id: number, mask: number, media: string, te
   const btn = (text: string, next: number) => ({ text, callback_data: p + ':' + id + ':' + next })
   const pairs = (b: any[]) => b.flatMap((_, i) => i % 2 ? [] : [b.slice(i, i + 2)])
   // GIF : TikTok et YouTube restent a cocher a la main (Telegram classe aussi en GIF une video sans son).
-  const every = list.reduce((m, n) => m | bit(n), 0), all = isGif(media) ? every & ~(bit('TikTok') | bit('YouTube')) : every, full = (mask & all) === all, nets = chosen(mask & ~1)
+  const every = list.reduce((m, n) => m | bit(n), 0), all = isGif(media) ? every & ~(bit('TikTok') | bit('YouTube')) : every, full = (mask & all) === all, nets = chosen(mask & ~1), some = chosen(mask).length
   const go = [nets.length > 1 ? nets.length + ' réseaux' : nets[0], mask & 1 ? topic(mask).name : ''].filter(Boolean).join(' + ')
   const none = mask & ~1 & 255   // choix sans Telegram
   const rows: any[][] = [
+    ...(isClip(media) ? [aiRow(hasAi(mask), p + ':' + id + ':' + (mask ^ AI))] : []),
     ...(all ? [[btn(full ? '↩️ Tout décocher' : '☑️ Tout sélectionner', full ? mask & ~every : mask | all)]] : []),
     ...pairs(list.map((n) => btn((mask & bit(n) ? '✅ ' : '⬜ ') + n, mask ^ bit(n)))),
     ...(out.includes('Telegram') ? [] : [[{ text: '✈️ TELEGRAM : un sujet au choix 👇', callback_data: 'noop' }],
       ...pairs(TOPICS.map((t, i) => { const on = !!(mask & 1) && topicOf(mask) === i; return btn((on ? '✅ ' : '') + t.name, on ? none : none | 1 | i << 8) }))]),
   ]
-  if (mask) rows.push([{ text: (mode === 'edit' ? '💾 Enregistrer : ' : '🚀 Publier : ') + go, callback_data: p + 'go:' + id + ':' + mask }], ...(mode === 'edit' ? [] : [[{ text: '🗓 Publier plus tard', callback_data: 'prlater:' + id + ':' + mask }]]))
+  if (some) rows.push([{ text: (mode === 'edit' ? '💾 Enregistrer : ' : '🚀 Publier : ') + go, callback_data: p + 'go:' + id + ':' + mask }], ...(mode === 'edit' ? [] : [[{ text: '🗓 Publier plus tard', callback_data: 'prlater:' + id + ':' + mask }]]))
   if (mode === 'news') rows.push([{ text: '↩️ Avec ou sans image', callback_data: 'nw:back:' + id }, { text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   else rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }
-export const WHERE = (media: string, text: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + tight(text, media).map((l, i) => (i ? '\n' : '\n\n📏 Texte de ' + text.length + ' caractères, trop long pour :\n') + '• ' + l.name + ' (' + l.max + ' au maximum' + (l.name === 'Telegram' ? ' avec une image ou une vidéo' : '') + ')').join('') + (!media ? '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.' : isGif(media) ? '\n\n🎞️ C\'est un GIF : « Tout sélectionner » laisse TikTok et YouTube de côté. Instagram le refuse s\'il dure moins de 3 secondes.' + (gifOf(media) ? ' X recevra le vrai GIF, les autres une vidéo sans son.' : '') : '')
+export const WHERE = (media: string, text: string) => '🎯 Où veux-tu publier ?\n\nCoche tes réseaux, et si tu veux un sujet Telegram.' + tight(text, media).map((l, i) => (i ? '\n' : '\n\n📏 Texte de ' + text.length + ' caractères, trop long pour :\n') + '• ' + l.name + ' (' + l.max + ' au maximum' + (l.name === 'Telegram' ? ' avec une image ou une vidéo' : '') + ')').join('') + (isClip(media) ? '\n\n🤖 Dis-moi si ta vidéo est faite par IA : chaque réseau recevra la mention.' : '') + (!media ? '\n\nInstagram, TikTok et YouTube ne sont pas proposés pour un texte seul.' : isGif(media) ? '\n\n🎞️ C\'est un GIF : « Tout sélectionner » laisse TikTok et YouTube de côté. Instagram le refuse s\'il dure moins de 3 secondes.' + (gifOf(media) ? ' X recevra le vrai GIF, les autres une vidéo sans son.' : '') : '')
 export async function askPlaces(token: string, text: string, media: string): Promise<void> {
   const long = await tooLong(text)
   if (long) { await dmOwner(token, '❌ ' + long); return }
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({ en: text, fr: '', html: false, thread_id: 0, photo_file_id: media || null }) }, 'return=representation')
   const id = res ? (await res.json())?.[0]?.id : 0
   if (!id) { await dmOwner(token, '❌ Post non enregistré, réessaie.'); return }
-  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(media, text), reply_markup: await choiceKeyboard(id, 0, media, text) })
+  await tg(token, 'sendMessage', { chat_id: OWNER_ID, text: WHERE(media, text), reply_markup: await choiceKeyboard(id, isClip(media) && !isGif(media) ? AI : 0, media, text) })
 }
