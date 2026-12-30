@@ -3,6 +3,8 @@
 //
 //  GET -> { ok, chains: { solana: { price, at, live, points: [[secondes, prix], ...] }, ton: ... } }
 //    price en dollars pour 1 $FRANC. live false : dernier prix connu, par exemple le market cap tape dans /postauto.
+//  GET ?coins=1 -> { ok, sol: { usd, pct }, gram: { usd, pct } } : le SOL et le GRAM eux-memes (l'ancien Toncoin), variation sur 24 h,
+//    sous l'heure du site. null : aucune source n'a repondu.
 //  POST { collect: true } (x-cron-secret, chaque heure) : releve le cours, et recupere l'historique
 //    des marches tant qu'il manque.
 //
@@ -25,9 +27,9 @@ const GECKO = 'https://api.geckoterminal.com/api/v2/networks/'
 // La courbe du $FRANC : compte derive de « bonding-curve » et de l'adresse du jeton, chez le programme pump.fun.
 const PUMP = '6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P', CURVE = '6PkrmYLTQmCTqqwTz6x5vGSkHKPXhFZ9Pv3BxRrVFPcE'
 
-const get = async (url: string, body?: unknown): Promise<any> => {
+const get = async (url: string, body?: unknown, extra: Record<string, string> = {}): Promise<any> => {
   try {
-    const res = await tfetch(url, { headers: { Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }, 9000)
+    const res = await tfetch(url, { headers: { Accept: 'application/json', ...extra, ...(body ? { 'Content-Type': 'application/json' } : {}) }, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }, 9000)
     if (!res.ok) { await res.body?.cancel(); return { error: 'HTTP ' + res.status } }
     return await res.json()
   } catch (e) { return { error: String(e).slice(0, 80) } }
@@ -40,6 +42,23 @@ async function coinUsd(chain: Chain): Promise<number> {
   return good((await get('https://api.coingecko.com/api/v3/simple/price?ids=' + id + '&vs_currencies=usd'))?.[id]?.usd)
     || good((await get('https://api.coinbase.com/v2/prices/' + symbol + '-USD/spot'))?.data?.amount)
     || (chain === 'ton' ? good((await get('https://tonapi.io/v2/rates?tokens=ton&currencies=usd'))?.rates?.TON?.prices?.USD) : 0)
+}
+// Cours des deux monnaies et variation sur 24 h : CoinGecko, sinon la bourse Coinbase (GRAM, ou TON la ou l'ancien nom reste).
+type Coin = { usd: number; pct: number } | null
+async function coins(): Promise<{ sol: Coin; gram: Coin }> {
+  const key = Deno.env.get('COINGECKO_API_KEY')
+  const d = await get('https://api.coingecko.com/api/v3/simple/price?ids=' + IDS.solana[0] + ',' + IDS.ton[0] + '&vs_currencies=usd&include_24hr_change=true', undefined, key ? { 'x-cg-demo-api-key': key } : {})
+  const read = async (id: string, names: string[]): Promise<Coin> => {
+    const usd = good(d?.[id]?.usd), pct = d?.[id]?.usd_24h_change
+    if (usd && typeof pct === 'number' && isFinite(pct)) return { usd, pct }
+    for (const name of names) {
+      const s = await get('https://api.exchange.coinbase.com/products/' + name + '-USD/stats'), last = good(s?.last), open = good(s?.open)
+      if (last && open) return { usd: last, pct: (last / open - 1) * 100 }
+    }
+    return null
+  }
+  const [sol, gram] = await Promise.all([read(IDS.solana[0], ['SOL']), read(IDS.ton[0], ['GRAM', 'TON'])])
+  return { sol, gram }
 }
 // Interroge le contrat du jeton TON (lecture seule). Rend les nombres de la reponse, null aux places qui n'en sont pas.
 // toncenter sans cle : une demande par seconde ; sinon tonapi.
@@ -143,6 +162,7 @@ async function collect(): Promise<Record<string, string>> {
 }
 
 let memory: { at: number; body: unknown } | null = null
+let market: { at: number; body: { ok: true; sol: Coin; gram: Coin } } | null = null
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method === 'POST') {
@@ -155,6 +175,14 @@ Deno.serve(async (req: Request) => {
     return Response.json({ ok: true, ...done })
   }
   if (req.method !== 'GET') return Response.json({ ok: false, error: 'method' }, { status: 405, headers: CORS })
+  if (new URL(req.url).searchParams.has('coins')) {
+    if (!market || Date.now() - market.at > 300000) {
+      const now = await coins(), old = market && Date.now() - market.at < 3600000 ? market.body : null
+      // Une source muette : le dernier cours connu, une heure au plus.
+      if (now.sol && now.gram || !old) market = { at: now.sol && now.gram ? Date.now() : 0, body: { ok: true, ...now } }
+    }
+    return Response.json(market!.body, { headers: { ...CORS, 'Cache-Control': 'public, max-age=300' } })
+  }
   if (!memory || Date.now() - memory.at > 300000) {
     const res = await db('rpc/franc_price_series', { method: 'POST', body: '{}' })
     const series: Record<string, [number, number][]> | null = res ? await res.json() : null
