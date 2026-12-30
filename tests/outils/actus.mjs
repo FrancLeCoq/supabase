@@ -3,7 +3,7 @@ export const env={BOT_TOKEN:'1:T',SUPABASE_URL:'http://sb',SUPABASE_SERVICE_ROLE
 let H; globalThis.Deno={env:{get:k=>env[k]},serve:h=>{H=h}}; let bg=[]; globalThis.EdgeRuntime={waitUntil:p=>bg.push(p)};
 export const st=globalThis.setTimeout; // attentes courtes
 export let ko=0; export const ok=(n,c,x)=>{if(!c)ko++;console.log(c?'ok ':'KO ',n,c?'':JSON.stringify(x)?.slice(0,900))};
-export const w={}, reset=(o={})=>Object.assign(w,{log:[],drafts:[],tg:[],relay:[],posted:[],prompts:[],judges:[],checks:[],check:undefined,search:()=>'NONE',judge:()=>'NEW',news:()=>'THEME: T\nHEAD: Big event happens\nSUMMARY: It is big.',x:()=>'ACCROCHE: Une grande nouvelle\nTEXTE: Elle change tout.',en:()=>'🚨 Big news\n\nIt changes everything.',trends:true,pages:{}},o);
+export const w={}, reset=(o={})=>Object.assign(w,{chars:0,log:[],drafts:[],tg:[],relay:[],posted:[],prompts:[],judges:[],checks:[],check:undefined,search:()=>'NONE',judge:()=>'NEW',news:()=>'THEME: T\nHEAD: Big event happens\nSUMMARY: It is big.',x:()=>'ACCROCHE: Une grande nouvelle\nTEXTE: Elle change tout.',en:()=>'🚨 Big news\n\nIt changes everything.',trends:true,pages:{}},o);
 export const iso=h=>new Date(Date.now()-h*3600e3).toISOString();
 export const abc=(p,r)=>r===null?null:/^[A-Z] /m.test(r)&&!/^(NEW|VAGUE|OLD|REPEAT|UPDATE)/.test(r)?r:[...p.matchAll(/^--- ([A-Z]) ---$/gm)].map(m=>m[1]+' '+r).join('\n');
 export const gem=t=>Response.json({candidates:[{content:{parts:[{text:t}]},groundingMetadata:{groundingChunks:[]}}]});
@@ -15,6 +15,7 @@ globalThis.fetch=async(u,o={})=>{u=String(u);const b=o.body&&typeof o.body==='st
   if(p.startsWith('social_queue')){(w.queue=w.queue||[]).push(b);return Response.json([])}
   if(p.startsWith('rpc/social_account'))return Response.json(w.social?{token:'t',id:'1',ig:{id:'IG'}}:null);
   if(p.startsWith('news_focus')){const area=p.match(/area=eq\.(\w+)/)?.[1];return Response.json((w.focus||[]).filter(f=>!area||f.area===area))}
+  if(p.startsWith('bot_setting'))return Response.json(w.chars?[{value:w.chars}]:[]);
   if(p.startsWith('news_jobs'))return Response.json(o.method==='POST'?[{id:5}]:[{id:5}]);
   if(p.startsWith('rpc/start_long_search'))return Response.json(0);
   return Response.json([])}

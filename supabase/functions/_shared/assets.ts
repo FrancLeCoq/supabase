@@ -1,5 +1,5 @@
 // ================================================================
-//  racing/assets.ts — police et drapeaux des visuels F1 et MotoGP (fichier fabrique, ne pas modifier a la main).
+//  _shared/assets.ts — police des images, et drapeaux des visuels F1 et MotoGP (fichier fabrique, ne pas modifier a la main).
 //  Embarques ici : le dessin ne depend d'aucun site exterieur et demarre plus vite.
 //  Police : Barlow Condensed, reduite au latin. Copyright 2017 The Barlow Project Authors
 //  (https://github.com/jpt/barlow), SIL Open Font License 1.1 (https://openfontlicense.org).

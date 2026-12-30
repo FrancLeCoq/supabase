@@ -1,7 +1,7 @@
 // ================================================================
 //  _shared/publish.ts — envois Telegram, journal et brouillons.
 // ================================================================
-import { type Source, stripTags, tfetch } from './ai.ts'
+import { esc, type Source, stripTags, tfetch } from './ai.ts'
 import { isAdult } from './topics.ts'
 
 export const COOP_CHAT_ID = Number(Deno.env.get('FACT_CHAT_ID') ?? '-1003842240104')
@@ -148,6 +148,7 @@ export interface Draft {
   note?: string                           // remarque pour le owner, dans l'apercu seulement
   xPost?: boolean                         // post X : le francais d'abord dans l'apercu
   sources?: Source[]                      // pages trouvees, pour chercher une image ensuite
+  tag?: { en: string; fr: string }        // titre a ecrire sur la photo (photo-title.ts), au choix de l'image
 }
 // Boutons sous l'apercu d'une actu ; la suite est dans bot-handler/draft.ts.
 export const newsRows = (id: number): any[][] => [[{ text: '🖼️ Publier avec image', callback_data: 'nw:img:' + id }], [{ text: '📝 Publier sans image', callback_data: 'nw:txt:' + id }], [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }]]
@@ -160,7 +161,7 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
   const found = html && sent.fileId ? [{ photo: sent.fileId, credit: d.fr.slice(fr.length).trim(), used: d.photo && 'url' in d.photo ? d.photo.url : '' }] : [], sources = [...(d.sources || []).slice(0, 12), ...found]
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({
     en, fr, html, home: d.home || 'en', thread_id: d.threadId, photo_file_id: html ? null : sent.fileId || null,
-    pin: !!d.pin, log_slot: d.logSlot || null, log_text: d.logText || null, sources: sources.length ? sources : null,
+    pin: !!d.pin, log_slot: d.logSlot || null, log_text: d.logText || null, sources: sources.length ? sources : null, title: html && d.tag?.fr ? d.tag : null,
   }) }, 'return=representation')
   const id = res ? (await res.json())?.[0]?.id : 0
   if (!id) { await dmOwner(token, '⚠️ ' + d.label + ' : brouillon non enregistré, réessaie.'); return false }
@@ -169,7 +170,7 @@ export async function sendDraft(token: string, d: Draft): Promise<boolean> {
     ...(!sent.fileId || !d.visual ? [[{ text: '📝 Publier sans image', callback_data: 'pd:txt:' + id }]] : []),
     xRow(stripTags(en)), [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }]]
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-  const note = d.note ? '\n\n<i>' + d.note.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</i>' : ''
+  const note = (html && d.tag?.fr ? '\n\n🏷️ Titre sur la photo : « ' + esc(d.tag.fr) + ' »' : '') + (d.note ? '\n\n<i>' + d.note.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</i>' : '')
   const body = d.xPost ? plain(fr) + (en ? '\n\n———\n\n🇬🇧 Version pour Telegram :\n' + plain(en) : '') : '🇬🇧 ' + plain(en) + '\n\n———\n\n🇫🇷 ' + plain(fr)
   const ok = await tg(token, 'sendMessage', { chat_id: OWNER_ID, parse_mode: 'HTML', disable_web_page_preview: true,
     text: '<b>Aperçu — ' + d.label + '</b>\n\n' + body + note, reply_markup: { inline_keyboard: kb } })

@@ -1,0 +1,84 @@
+// Actus de 280 caracteres au plus (reglable), et leur titre ecrit sur la photo : redaction, dessin, publication, apercu du owner.
+import { bg, btn, calls, cb, clear, db, F, fin, last, msg, O, ok, pend, said, tg } from './outils/complet.mjs'
+
+const A = await import('./.build/ai.mjs'), S = await import('./.build/social.mjs'), T = await import('./.build/tag.mjs'), PT = await import('./.build/titled.mjs')
+const size = (html) => A.xSize(A.stripTags(html))
+
+// -- La redaction : l'IA, puis le dessin, sont remplaces ici
+let ai = () => null, asked = [], drawn = [], draw = () => 200
+const f0 = globalThis.fetch
+globalThis.fetch = async (u, o = {}) => {
+  u = String(u)
+  if (u.includes('googleapis')) { const p = JSON.parse(o.body).contents[0].parts[0].text, r = ai(p); asked.push(p); if (r !== null) return Response.json({ candidates: [{ content: { parts: [{ text: r }] } }] }) }
+  if (u.endsWith('/functions/v1/photo-title')) {
+    const json = /json/.test(o.headers['Content-Type']), b = json ? JSON.parse(o.body) : { ...JSON.parse(decodeURIComponent(o.headers['x-title'])), bytes: o.body.length }
+    drawn.push({ ...b, secret: o.headers['x-cron-secret'] }); const s = draw(b)
+    return s === 200 ? new Response(new Uint8Array(9)) : new Response('', { status: s })
+  }
+  return f0(u, o)
+}
+const EN = 'THEME: War\nHEAD: Russia strikes Kyiv during the truce\nSUMMARY: At least 12 people were killed overnight, hours after the ceasefire began, city officials said.\nTAG: 🚨 "Strikes on Kyiv during the truce."'
+const FR = 'HEAD: La Russie frappe Kiev en pleine trêve\nSUMMARY: Au moins 12 personnes ont été tuées dans la nuit, quelques heures après le début du cessez-le-feu, selon la mairie.\nTAG: Frappes sur Kiev durant la trêve'
+const model = (over = {}) => (p) => { for (const [k, v] of Object.entries({ 'You are a reliable news editor': EN, 'Translate this news item': FR, 'You are the fact-checker': 'OK', 'You are a proofreader': 'OK', 'Rewrite the post below': 'NONE', ...over })) if (p.startsWith(k)) return typeof v === 'function' ? v(p, asked.filter((a) => a.startsWith(k)).length) : v; return null }
+const FACTS = 'Russia struck Kyiv overnight. 12 people were killed.'
+ai = model(); asked = []; let n = await A.writeNews('general news', FACTS)
+ok('titre de la photo dans les deux langues, sans sirene, guillemets ni point', n.tag.en === 'Strikes on Kyiv during the truce' && n.tag.fr === 'Frappes sur Kiev durant la trêve', n)
+ok('280 par defaut : consigne plus courte en anglais, le francais tient', /HEAD and SUMMARY together: at most 224 characters/.test(asked[0]) && /at most 270 characters/.test(asked[1]) && size(n.en) <= 280 && size(n.fr) <= 280 && asked.length === 4, asked[0], asked[1])
+ok('le titre est controle avec l\'actu, puis relu', /TITLE ON THE PHOTO: Strikes on Kyiv during the truce\n🚨 Russia/.test(asked[2]) && /TITLE ON THE PHOTO: Frappes sur Kiev/.test(asked[2]) && /TEXT 6 ---\nFrappes sur Kiev/.test(asked[3]), asked.slice(2))
+asked = []; await A.writeNews('general news', FACTS, [], 400); ok('400 : consignes a la mesure', /at most 320 characters/.test(asked[0]) && /at most 390 characters/.test(asked[1]), asked.slice(0, 2))
+const LONG = EN.replace('city officials said.', 'city officials said, while diplomats in Geneva called an emergency meeting to save an agreement that took nine months to negotiate and was signed on Sunday.')
+ai = model({ 'You are a reliable news editor': (p, i) => i ? EN : LONG }); asked = []; n = await A.writeNews('general news', FACTS)
+ok('anglais trop long : reecrit plus court', /far too long: 202 at most/.test(asked[1]) && !/Geneva/.test(n.en) && size(n.en) <= 280, asked[1], n)
+const LONGFR = FR.replace('selon la mairie.', 'selon la mairie, tandis que les diplomates réunis à Genève convoquent une réunion d\'urgence pour sauver un accord négocié pendant neuf mois et signé dimanche.')
+ai = model({ 'Translate this news item': LONGFR, 'Rewrite the post below': '🚨 La Russie frappe Kiev en pleine trêve\n\nAu moins 12 morts dans la nuit, selon la mairie.' }); asked = []; n = await A.writeNews('general news', FACTS)
+ok('francais encore trop long apres trois essais : resserre, jamais coupe', asked.filter((a) => a.startsWith('Translate')).length === 3 && n.fr === '🚨 La Russie frappe Kiev en pleine trêve\n\nAu moins 12 morts dans la nuit, selon la mairie.' && size(n.fr) <= 280, asked.length, n)
+ai = model({ 'Translate this news item': LONGFR }); n = await A.writeNews('general news', FACTS); ok('resserrage impossible : l\'accroche seule, toujours 280 au plus', n.fr === '🚨 La Russie frappe Kiev en pleine trêve', n)
+ok('titre absent : l\'accroche si elle est courte, sinon aucun titre', A.cleanTag('', 'Kiev frappée en pleine trêve.') === 'Kiev frappée en pleine trêve' && A.cleanTag('', 'x'.repeat(61)) === '' && A.cleanTag('y '.repeat(40), 'z'.repeat(70)) === '' && A.cleanTag('**Le « oui » l\'emporte**') === 'Le « oui » l\'emporte')
+
+// -- Le dessin
+const jpeg = (w, h, parts = 3, turn = 0) => { const exif = turn ? [0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0, 0x4d, 0x4d, 0, 0x2a, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0] : []
+  return new Uint8Array([0xff, 0xd8, ...exif, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, parts, ...Array(40).fill(0)]) }
+ok('taille lue : JPEG droit seulement', JSON.stringify([jpeg(1200, 630), jpeg(1200, 630, 3, 1), jpeg(1200, 630, 3, 6), jpeg(1200, 630, 4), new Uint8Array([82, 73, 70, 70, 0, 0, 0, 0, 87, 69, 66, 80])].map(T.sizeOf)) === '[{"h":630,"w":1200},{"h":630,"w":1200},null,null,null]')
+let d = T.tagSvg({ href: 'data:x', w: 640, h: 427 }, '🚨 Frappes sur Kiev durant la trêve', 'Photo : Jeanne <b>'); ok('image de 1280, titre sur une ligne, auteur en petit', d.width === 1280 && (d.svg.match(/<text/g) || []).length === 2 && d.svg.includes('>Frappes sur Kiev durant la trêve</text>') && d.svg.includes('Jeanne &lt;b&gt;'), d.svg)
+d = T.tagSvg({ href: 'data:x', w: 720, h: 1280 }, 'Greffe de rétine : une première mondiale réussie à Paris'); ok('photo haute : deux lignes, aucun petit mot seul en bout de ligne', d.width === 720 && (d.svg.match(/<text/g) || []).length === 2 && !/ (de|une|à)<\/text>/.test(d.svg), d.svg)
+const P = async (body, h) => (await F['photo-title'](new Request('http://x', { method: 'POST', body, headers: { 'x-cron-secret': 'cs', ...h } }))).status, head = { 'content-type': 'image/jpeg', 'x-title': encodeURIComponent('{"title":"T"}') }
+ok('fonction : secret, demande vide, photo illisible, dessin manque', [await P('x', { ...head, 'x-cron-secret': 'non' }), await P(new Uint8Array(), head), await P(jpeg(9, 9, 4), head), await P(jpeg(900, 600), head)].join() === '403,400,415,502')
+
+// -- La publication automatique
+let up = 0; const f1 = globalThis.fetch   // chaque photo envoyee a son propre numero
+globalThis.fetch = async (u, o) => { const r = await f1(u, o); if (!/\/sendPhoto$/.test(String(u))) return r; const j = await r.json(), b = o.body instanceof FormData ? null : JSON.parse(o.body); return Response.json({ ...j, result: { ...j.result, message_id: 70, photo: [{ file_id: b?.photo || 'IMG' + ++up }] } }) }
+const CREDIT = '📷 <a href="https://c.example/p">Jeanne, CC BY 4.0</a>', en = '🚨 Head\n\nBody.', fr = '🚨 Titre\n\nTexte.', photo = { url: 'https://img.example/z.jpg', bytes: jpeg(1200, 630), mime: 'image/jpeg', credit: CREDIT }, tag = { en: 'Strikes on Kyiv', fr: 'Frappes sur Kiev' }
+const auto = async (o = {}) => { clear(); db.social_queue = []; db.feed_switch = o.cut ? [{ key: 'world', stopped: false, nets: o.cut }] : []; drawn = []; tg.length = 0; await S.publishNews('1:T', 'world', { threadId: 1489, home: 'en', photo, tag, credit: CREDIT, en: en + '\n\n' + CREDIT, fr: fr + '\n\n' + CREDIT, ...o }) }
+const q = (name) => db.social_queue.find((r) => (r.body.to || r.fn) === name)?.body, mine = () => tg.filter((t) => t[0] === 'sendPhoto' && String(t[1].chat_id) === String(O))
+await auto(); ok('World Roost : titre anglais sur Telegram, francais sur les reseaux', drawn.map((x) => x.title).join() === 'Strikes on Kyiv,Frappes sur Kiev' && drawn.every((x) => x.credit === 'Photo : Jeanne, CC BY 4.0' && x.secret === 'cs' && x.bytes) && mine().length === 1 && tg.some((t) => t[0] === 'deleteMessage'), drawn, tg)
+ok('auteur deja sur l\'image : X garde ses 280 caracteres, les autres le citent aussi', q('buffer').text === fr && q('facebook').text.endsWith(CREDIT) && q('instagram').text.endsWith(CREDIT), db.social_queue)
+await auto({ home: 'fr' }); ok('French Coop : une seule image, en francais', drawn.length === 1 && drawn[0].title === 'Frappes sur Kiev' && !mine().length && q('buffer').text === fr, drawn, tg)
+await auto({ cut: ['threads', 'x', 'facebook', 'instagram'] }); ok('Telegram seul : une seule image', drawn.length === 1 && drawn[0].title === 'Strikes on Kyiv' && !mine().length, drawn, tg)
+await auto({ cut: ['tg'] }); ok('reseaux seuls : une seule image, en francais', drawn.length === 1 && drawn[0].title === 'Frappes sur Kiev' && mine().length === 1, drawn, tg)
+draw = () => 502; await auto(); ok('dessin impossible : l\'actu part avec sa photo, l\'auteur cite partout', tg.filter((t) => t[0] === 'sendPhoto').length === 1 && q('buffer').text.endsWith(CREDIT) && !!q('buffer').fileId, tg, db.social_queue)
+draw = (b) => b.bytes ? 415 : 200; await auto({ home: 'fr' }); ok('photo WebP : convertie par Telegram, puis dessinee', drawn.length === 2 && drawn[1].file && drawn[1].title === 'Frappes sur Kiev' && q('buffer').text === fr, drawn)
+draw = () => 200; await auto({ photo: null }); ok('sans photo : rien a dessiner', !drawn.length && q('buffer').text)
+ok('video ou GIF : jamais de titre', (await PT.titled('1:T', { url: 'video:V' }, ['T'])).join() === '' && !drawn.length, drawn)
+
+// -- L'apercu du owner : la photo choisie recoit son titre
+const FULL = { sources: [{ photo: 'TROUVEE', credit: CREDIT, used: 'https://img.example/z.jpg' }], title: tag }, D = () => db.publish_drafts[0]
+const draft = (o = {}) => { clear(); drawn = []; db.publish_drafts = [{ id: 9, en, fr, home: 'en', html: true, thread_id: 1631, photo_file_id: null, log_slot: 'racing_f1_news', log_text: 'x', claimed_at: null, ...FULL, ...o }] }
+up = 0; draft(); await cb('nw:keep:9', O, { text: '📎 Envoie-moi' })
+ok('titre ecrit dans les deux langues, montre au owner avec un bouton', drawn.map((x) => x.title + x.file).join() === 'Frappes sur KievTROUVEE,Strikes on KyivTROUVEE' && D().photo_file_id === 'IMG1' && D().title.bare === 'TROUVEE' && D().title.enPhoto === 'IMG2' && tg.some((t) => t[0] === 'sendPhoto' && /nw:bare:9/.test(JSON.stringify(t[1].reply_markup))) && /Où veux-tu publier/.test(last().text), D(), drawn, tg)
+const F1 = 1 | 5 << 8, media = () => tg.find((t) => t[0].startsWith('send') && t[1].message_thread_id !== undefined)?.[1].photo, net = (name) => calls.filter((c) => c[0] === 'call_fn').map((c) => c[1]).find((j) => (j.p_body.to || j.p_fn) === name)?.p_body
+await cb('nw:bare:9', O, { photo: [{}] }); let e = tg.find((t) => t[0] === 'editMessageMedia')?.[1]; ok('« Enlever le titre » : la photo d\'origine revient, sur place', D().photo_file_id === 'TROUVEE' && e?.media.media === 'TROUVEE' && /nw:tag:9/.test(JSON.stringify(e.reply_markup)), D(), tg)
+await cb('nw:tag:9', O, { photo: [{}] }); ok('« Remettre le titre »', D().photo_file_id === 'IMG1' && tg.some((t) => t[0] === 'editMessageMedia' && t[1].media.media === 'IMG1'), D(), tg)
+await cb('nw:bare:9', 42, { photo: [{}] }); ok('un autre que le owner : rien', D().photo_file_id === 'IMG1')
+await cb('prgo:9:' + (F1 | 4 | 8), O, { text: 'x' }); ok('publiee : titre anglais dans le sujet anglais, francais sur les reseaux, X sans l\'auteur', media() === 'IMG2' && net('buffer')?.fileId === 'IMG1' && net('buffer').text === fr && Object.values(calls.filter((c) => c[0] === 'call_fn')).some((c) => c[1].p_body.text.endsWith(CREDIT)), tg, calls)
+draft({ photo_file_id: 'IMG1', title: { ...tag, bare: 'TROUVEE', frPhoto: 'IMG1', enPhoto: 'IMG2' } }); await cb('prgo:9:' + (1 | 1 << 8), O, { text: 'x' }); ok('dans French Coop : titre francais', media() === 'IMG1', tg)
+draw = () => 0; draft(); draw = () => 502; await cb('nw:keep:9', O, { text: '📎 Envoie-moi' }); ok('dessin impossible : la photo telle quelle, le dialogue continue', D().photo_file_id === 'TROUVEE' && /Où veux-tu publier/.test(said() + JSON.stringify(tg)), D(), tg)
+draw = () => 200; draft({ title: null }); await cb('nw:keep:9', O, { text: '📎 Envoie-moi' }); ok('post fun ou ancien brouillon : aucun titre', !drawn.length && D().photo_file_id === 'TROUVEE', drawn)
+
+// -- « Nb de caractères »
+clear(); db.bot_setting = [{ key: 'news_chars', value: 280 }]; const edit = () => tg.find((t) => t[0] === 'editMessageText')?.[1], keys = () => edit()?.reply_markup.inline_keyboard.flat().map((b) => b.text).join()
+await cb('bn:do:size', O, { text: 'x' }); ok('le reglage : valeur du moment cochee', /Nb de caractères des actus : 280/.test(edit()?.text) && keys() === '200,240,✅ 280,320,360,400,↩️ Retour' && /crypto evening/.test(edit().text) && pend() === 'size', tg)
+await cb('bn:size:320', O, { text: 'x' }); ok('un bouton : regle, X gratuit signale', db.bot_setting[0].value === 320 && /: 320/.test(edit().text) && /X gratuit s'arrête à 280/.test(edit().text) && !pend(), db.bot_setting, tg)
+await cb('bn:do:size', O, { text: 'x' }); await msg({ text: '9000' }); ok('nombre hors limites : refuse, toujours attendu', db.bot_setting[0].value === 320 && /entre 160 et 480/.test(said()) && pend() === 'size', said())
+await msg({ text: '300 caractères' }); ok('nombre ecrit a la main', db.bot_setting[0].value === 300 && /: 300/.test(said()) && !pend(), said(), db.bot_setting)
+await cb('bn:size:200', 42, { text: 'x' }); ok('un autre que le owner : rien', db.bot_setting[0].value === 300)
+fin()

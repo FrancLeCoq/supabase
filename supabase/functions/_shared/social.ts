@@ -8,7 +8,8 @@
 // ================================================================
 import { tfetch } from './ai.ts'
 import { copyTag, openOn } from './feeds.ts'
-import { db, dmOwner, type Lang, type Photo, postI18n, quietPhoto } from './publish.ts'
+import { type Tag, titled } from './photo-title.ts'
+import { db, dmOwner, type Lang, noCredit, type Photo, postI18n, quietPhoto } from './publish.ts'
 import { getUpload, readLink, uploadOf } from './uploads.ts'
 
 export type Network = 'threads' | 'facebook' | 'buffer'
@@ -87,18 +88,23 @@ export async function deliver(token: string, name: string, body: any, run: () =>
 // change rien), partout ou /stop laisse la rubrique ouverte. false : rien n'est parti.
 // nets : textes propres aux reseaux, si leur mise en page differe. Avec X payant (/reseaux), X recoit full, le texte entier.
 // Instagram ne recoit que les actus avec photo.
-export async function publishNews(token: string, feed: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string }, nets: { fr?: string; x?: string; threads?: string; full?: string } = {}): Promise<boolean> {
+export async function publishNews(token: string, feed: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; tag?: Tag; credit?: string }, nets: { fr?: string; x?: string; threads?: string; full?: string } = {}): Promise<boolean> {
   const on = await openOn(feed), fr = nets.fr || o.fr
   if (!on.size) return false
+  // Titre sur la photo : dans la langue du sujet sur Telegram, en francais sur les reseaux. solo : une seule image pour tous.
+  const tg = on.has('tg'), home = o.home || 'en', solo = tg && home === 'fr', abroad = on.size > (tg ? 1 : 0)
+  const [here, french] = o.photo && o.tag ? await titled(token, o.photo, [tg ? o.tag[home] : '', abroad && !solo ? o.tag.fr : ''], o.credit) : []
   let fileId = ''
-  if (on.has('tg')) {
-    const sent = await postI18n(token, o)
+  if (tg) {
+    const sent = await postI18n(token, { ...o, photo: here || o.photo })
     if (!sent.id) return false
     fileId = sent.fileId
-  } else if (o.photo) fileId = await quietPhoto(token, o.photo)
+    if (fileId && abroad && !solo && (here || french)) fileId = await quietPhoto(token, french || o.photo) || fileId
+  } else if (o.photo) fileId = await quietPhoto(token, french || o.photo)
+  const signed = solo ? here : french   // l'auteur de la photo est deja cite sur l'image : X garde ses caracteres pour l'actu
   const copy = async (net: string, fn: Network, text: string, to?: string) => { if (on.has(net)) await queuePost(fn, text, fileId, undefined, to, copyTag(feed, net)) }
   await copy('threads', 'threads', nets.threads || fr)
-  await copy('x', 'buffer', (await loadAccount('buffer'))?.paid ? nets.full || fr : nets.x || fr)
+  await copy('x', 'buffer', (await loadAccount('buffer'))?.paid ? nets.full || fr : nets.x || (signed ? noCredit(fr) : fr))
   await copy('facebook', 'facebook', fr)
   if (fileId && await hasInstagram()) await copy('instagram', 'buffer', fr, 'instagram')
   return true

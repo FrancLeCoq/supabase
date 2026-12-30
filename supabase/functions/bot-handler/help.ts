@@ -45,7 +45,7 @@ const HOURS =
   `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
   `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
   `22h30 — 🌙 Bonne nuit\n\n` +
-  `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou dans /reseaux).\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement les vidéos que tu envoies toi-même\n\n` +
+  `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou dans /reseaux).\nLongueur des actus : /postauto, « 🔢 Nb de caractères ». Leur titre est écrit sur la photo.\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement les vidéos que tu envoies toi-même\n\n` +
   `<b>2️⃣ Golden Rooster 🔞</b>\n<i>Hot News : +1 à 15 min, au hasard chaque jour</i>\n` +
   `10h10 — 🌶️ Hot News · Matin\n` +
   `13h10 — 🌶️ Hot News · Midi\n` +

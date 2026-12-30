@@ -74,13 +74,13 @@ function searchPromptWorld(directive: string): string {
 }
 
 const areaOf = (slot: string) => slot.startsWith('fr_') ? 'fr' : 'world'   // rubrique de /stop et /focus
-interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: string; logText: string; reason: string; trace: string[]; next?: Next; job?: number; review?: boolean; credit?: string }
+interface Post { ok: boolean; en: string; fr: string; photo: Photo; imageUrl: string; logText: string; reason: string; trace: string[]; next?: Next; job?: number; review?: boolean; credit?: string; tag?: { en: string; fr: string } }
 const fail = (reason: string, trace: string[] = []): Post => ({ ok: false, en: '', fr: '', photo: null, imageUrl: '', logText: '', reason, trace })
 
 async function generateNews(slot: string, carry: Carry, dry: boolean): Promise<Post> {
   const s = await findStory({ carry, job: dry ? undefined : { fn: 'daily-world', body: { kind: slot } }, mode: 'scheduled', topic: 'general news', covered: await published('news'), prompt: searchPromptWorld(SLOTS[slot].directive), press: { beat: SLOTS[slot].beat, brief: SLOTS[slot].directive, focus: await focusOn(areaOf(slot)), focusBeat: areaOf(slot) === 'fr' ? 'france' : 'world' } })
   if (!s.ok) return { ...fail(s.reason, s.trace), next: s.next }
-  return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review, credit: s.picture?.credit || '' }
+  return { ok: true, en: s.en, fr: s.fr, photo: s.picture, imageUrl: s.picture?.url || '', logText: s.logText, reason: '', trace: s.trace, job: s.job, review: s.review, credit: s.picture?.credit || '', tag: s.tag }
 }
 
 // -- Point d'entree --------------------------------------------
@@ -118,11 +118,11 @@ Deno.serve(async (req: Request) => {
       if (!await closeJob(r.job)) return   // deja publie par une autre execution
       const threadId = french ? FRENCH_COOP_THREAD : WORLD_THREAD
       if (r.review) {
-        await sendDraft(token, { en: r.en, fr: r.fr, threadId, home: french ? 'fr' : 'en', photo: r.photo, logSlot: kind, logText: r.logText, label: '⚠️ ' + (french ? 'French Coop' : 'World Roost') + ' — aucun article retrouvé, à toi de valider' })
+        await sendDraft(token, { en: r.en, fr: r.fr, threadId, home: french ? 'fr' : 'en', photo: r.photo, tag: r.tag, logSlot: kind, logText: r.logText, label: '⚠️ ' + (french ? 'French Coop' : 'World Roost') + ' — aucun article retrouvé, à toi de valider' })
         console.log('daily-world[' + kind + '] a valider par le owner', r.trace.join(' / ')); return
       }
       // Les reseaux : 5 a 40 min plus tard.
-      if (!await publishNews(token, areaOf(kind), { threadId, home: french ? 'fr' : 'en', photo: r.photo, en: r.en, fr: r.fr })) { console.error('daily-world[' + kind + '] envoi Telegram refuse, ou rubrique arretee'); return }
+      if (!await publishNews(token, areaOf(kind), { threadId, home: french ? 'fr' : 'en', photo: r.photo, tag: r.tag, credit: r.credit, en: r.en, fr: r.fr })) { console.error('daily-world[' + kind + '] envoi Telegram refuse, ou rubrique arretee'); return }
       await logTopic(kind, r.logText, r.imageUrl, r.credit)
       await markSent(SLOTS[kind].job)
       console.log('daily-world[' + kind + '] poste, photo:', !!r.photo, r.trace.join(' / '))

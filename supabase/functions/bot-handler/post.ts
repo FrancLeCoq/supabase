@@ -122,8 +122,9 @@ export async function sendClip(token: string, file: Blob, gif: boolean, caption:
 
 const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', 'YouTube']
 // home : langue du texte du owner. L'autre langue ne sert qu'a Telegram (vide = pas de bouton).
+// photoEn : meme photo, titre en anglais, pour un sujet Telegram en anglais ; x : texte pour X, sans l'auteur de la photo s'il est ecrit dessus.
 // net : texte des reseaux, si ce n'est pas celui de home ; log : journal d'une actu, a la place de celui des posts.
-export interface Ready { home: Lang; en: string; fr: string; net?: string; log?: { slot: string; text: string } }
+export interface Ready { home: Lang; en: string; fr: string; net?: string; x?: string; photoEn?: string; log?: { slot: string; text: string } }
 // Verifie le texte, et le traduit si Telegram est choisi. Textes rendus en HTML.
 export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
   const no = (error: string) => ({ home: 'fr' as Lang, en: '', fr: '', error })
@@ -140,13 +141,14 @@ export async function send(token: string, r: Ready, media: string, mask: number,
   if (up) await patchUpload('id=eq.' + up, inAnHour())   // puis la video est effacee de Supabase
   let telegram: { name: string; link: string } | null = null, fileId = media
   if (to.includes('Telegram')) {
-    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home: t.home && r[t.home] ? t.home : r.home, photo: media ? { url: media } : null, photoOnly: !!media, en: r.en, fr: r.fr })
+    const home = t.home && r[t.home] ? t.home : r.home, own = home === 'en' && r.photoEn ? r.photoEn : media
+    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home, photo: media ? { url: own } : null, photoOnly: !!media, en: r.en, fr: r.fr })
     if (!sent.id) return 'Telegram a refusé la publication.'
-    telegram = { name: t.name, link: t.link + sent.id }; fileId = sent.fileId || media
+    telegram = { name: t.name, link: t.link + sent.id }; fileId = own === media && sent.fileId || media
   }
   // Les actus automatiques ne reprendront pas ce sujet.
   if (r.log) { if (r.log.slot && r.log.text) await logTopic(r.log.slot, r.log.text) } else if (r.en || r.fr) await logPost(r.en || r.fr, mask)
-  await publishEverywhere(token, { title, telegram, fr: r.net || r[r.home], fileId, only: to })
+  await publishEverywhere(token, { title, telegram, fr: r.net || r[r.home], x: r.x, fileId, only: to })
   return ''
 }
 export async function publishPost(token: string, text: string, media: string, mask: number): Promise<boolean> {

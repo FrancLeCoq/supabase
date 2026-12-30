@@ -8,7 +8,9 @@
 import { formatCall, isNone, type NewsItem, type SearchMode, type SearchResult, tfetch, quickSearch, readLongSearch, startLongSearch, writeNews } from './ai.ts'
 import { checkSources, keywords, overlap, type Picture } from './article-image.ts'
 import { FOLLOW, type Press, pressEvents } from './press.ts'
+import type { Tag } from './photo-title.ts'
 import { db, MEMORY_DAYS, ownerPosts, recentTopics, REFUSED, withCredit } from './publish.ts'
+import { newsChars } from './settings.ts'
 
 const NL = String.fromCharCode(10)
 // Meme histoire si l'essentiel des mots forts des deux titres coincide.
@@ -161,7 +163,7 @@ export async function relay(fn: string, body: Record<string, unknown>, next?: Ne
   return false
 }
 
-export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean; doubt?: string; sources?: SearchResult['sources'] }   // doubt : erreurs relevees par le controle final (a la demande seulement)
+export interface Story { ok: boolean; reason: string; facts: string; en: string; fr: string; tag: Tag; item: NewsItem; logText: string; picture: Picture | null; trace: string[]; next?: Next; job?: number; review?: boolean; wide?: boolean; doubt?: string; sources?: SearchResult['sources'] }   // doubt : erreurs relevees par le controle final (a la demande seulement)
 export const PRESS_RULES = [
   '- The facts are press articles about the event given on the first line. That line is only a label: the articles prevail. Ignore anything they say about other events, and write in your own words.',
   '- Use the newest state of the facts. If the articles give different figures, use the one of the most recent article, or "at least". A claim or an accusation stays attributed to its author.',
@@ -175,7 +177,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
   const start = o.carry || { retry: 0 }, maxAge = o.maxAge ?? 1
   const trace: string[] = [], rejected: string[] = [...(start.rejected || [])]
   let wide = start.wide === true, unverified = start.unverified === true, dry = start.dry || 0, leads = start.leads, held = start.found, job = start.job
-  const fail = (reason: string, next?: Next): Story => ({ ok: false, reason, facts: '', en: '', fr: '', item: { theme: '', head: '', summary: '' }, logText: '', picture: null, trace, next })
+  const fail = (reason: string, next?: Next): Story => ({ ok: false, reason, facts: '', en: '', fr: '', tag: { en: '', fr: '' }, item: { theme: '', head: '', summary: '' }, logText: '', picture: null, trace, next })
   const state = () => ({ rejected: rejected.slice(-16), wide, unverified, dry, leads })
   const again = (): Next => ({ carry: { retry: start.retry + 1, ...state() }, waitMs: freshWait() })
   const refuse = (why: string, head: string) => { trace.push(why + ': ' + head); rejected.push(head) }
@@ -223,7 +225,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       const { e, known } = good[n], rest = good.slice(n), one: SearchResult = { ...found, text: e.text, sources: found.sources.filter((s) => !s.head || s.head === e.head) }, last = n === good.length - 1
       // Plus le temps de rediger et de verifier : les evenements restants partent en relais, sans nouvelle recherche.
       if (n && left() < 75000) return fail('evenement suivant en relais', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: freshWait() })
-      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(e.text.includes(FOLLOW) ? ['- This is a follow-up: HEAD gives the new fact of the EVENT line and nothing older. SUMMARY explains it, and recalls the background in a few words for readers who missed it.'] : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 400) + '". HEAD must give what has happened SINCE.'] : [])])
+      const news = await writeNews(o.topic, e.text, [...(o.extra || []), ...(found.model === 'presse' ? PRESS_RULES : []), ...(e.text.includes(FOLLOW) ? ['- This is a follow-up: HEAD gives the new fact of the EVENT line and nothing older. SUMMARY explains it, and recalls the background in a few words for readers who missed it.'] : []), ...(known ? ['- Readers already know this: "' + known.slice(6, 400) + '". HEAD must give what has happened SINCE.'] : [])], await newsChars())
       if (!news || (news.unchecked && o.mode === 'scheduled')) return fail(news ? 'controle final indisponible' : 'redaction: structure vide', { carry: { retry: start.retry + 1, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job }, waitMs: 60000 })
       const { theme, head } = news.item, before = found.trace.length
       if (news.fixed) trace.push('CORRIGE: ' + news.fixed)
@@ -239,7 +241,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
       if (!verified && busy && strict) return fail('verification en attente', { carry: { retry: start.retry, ...state(), found: { ...found, text: rest.map((g) => g.e.text).join(NL + NL) }, job: step.job, checks: checks + 1 }, waitMs: 60000 })
       if (!verified && !busy && o.mode === 'scheduled' && !(unverified && last)) { refuse('NON VERIFIE', head); if (last) unverified = true; continue }
       if (known) trace.push('SUITE DE (' + known.slice(0, 60) + ')')
-      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, doubt: news.errors, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), item: news.item, sources: one.sources, logText: (theme ? theme + ' — ' : '') + head + ' ' + news.item.summary, picture, trace }
+      return { ok: true, reason: '', facts: e.text, job: step.job, review: !verified, wide, doubt: news.errors, en: withCredit(news.en, picture?.credit), fr: withCredit(news.fr, picture?.credit), tag: news.tag, item: news.item, sources: one.sources, logText: (theme ? theme + ' — ' : '') + head + ' ' + news.item.summary, picture, trace }
     }
     wide = true; dry++
     await closeJob(step.job)
