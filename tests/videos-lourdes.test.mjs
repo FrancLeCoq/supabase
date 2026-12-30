@@ -9,7 +9,8 @@ r=await page({initData:init(42),id:n1,size:26*M,type:'video/mp4'});ok('page : un
 r=await page({id:n1,size:1,type:'video/mp4'});ok('page hors Telegram refusee',r[0]===403&&/dans Telegram/.test(r[1].error),r);r=await page({initData:init(O),id:n1,size:51*M,type:'video/mp4'});ok('page : 51 Mo refuses',r[0]===413,r)
 r=await page({initData:init(O),id:n1,size:M,type:'image/png'});ok('page : pas une video',r[0]===415,r);r=await page({initData:init(O),id:999,size:M,type:'video/mp4'});ok('page : envoi inconnu',r[0]===410,r)
 etat.files[n1+'.mp4']=26*M;await cb('up:ok:'+n1,42);ok('bouton par un autre : rien',!U().done&&!db.publish_drafts.length)
-await cb('up:ok:'+n1);const d=db.publish_drafts[0];ok('charge : choix des reseaux',/Où veux-tu publier/.test(said())&&d?.photo_file_id==='video:BIG|up:'+n1&&/^Coucou les amis/.test(d.en)&&['TikTok','YouTube','Threads','X','Facebook'].every(n=>btn().some(b=>b.text.includes(n)))&&!pend(),said(),d,btn())
+await cb('up:ok:'+n1);const d=db.publish_drafts[0];ok('charge : par IA ou non ?',/est-elle faite par IA/.test(said())&&d?.photo_file_id==='video:BIG|up:'+n1&&/^Coucou les amis/.test(d.en)&&!pend(),said(),d,btn())
+await cb('prback:'+d.id+':0');const e=tg.filter(t=>t[0]==='editMessageText').at(-1)?.[1];ok('puis choix des reseaux',/Où veux-tu publier/.test(e?.text)&&['TikTok','YouTube','Threads','X','Facebook'].every(n=>e.reply_markup.inline_keyboard.flat().some(b=>b.text.includes(n)))&&!pend(),e)
 await cb('up:ok:'+n1);ok('deuxieme appui : rien de plus',/déjà traité/.test(said())&&db.publish_drafts.length===1,said());r=await page({initData:init(O),id:n1,size:M,type:'video/mp4'});ok('page : lien use refuse',r[0]===410,r)
 // -- publication partout : General (bit 0) + tous
 U().keep_until='vieux';await cb('prgo:'+d.id+':127');const v=tg.find(t=>t[0]==='sendVideo')?.[1];ok('Telegram : video d origine, sans la renvoyer',v?.video==='BIG'&&/Coucou/.test(v.caption),tg);
