@@ -11,7 +11,7 @@
 // ================================================================
 import { esc, stripTags } from '../_shared/ai.ts'
 import { db, dmOwner, newsRows, noCredit, OWNER_ID, quietPhoto, sendPhoto, tg, withCredit } from '../_shared/publish.ts'
-import { frTitle, titled } from '../_shared/photo-title.ts'
+import { enTitle, frTitle, titled } from '../_shared/photo-title.ts'
 import { isClip, isGif } from '../_shared/social.ts'
 import { TOPICS } from '../_shared/topics.ts'
 import { UP_MAX } from '../_shared/uploads.ts'
@@ -60,7 +60,7 @@ const WITH = '🏷️ La photo, avec son titre.', WITHOUT = '🖼️ La photo, s
 const titleRow = (id: number, on: boolean) => ({ inline_keyboard: [[on ? { text: '🚫 Enlever le titre', callback_data: 'nw:bare:' + id } : { text: '🏷️ Remettre le titre', callback_data: 'nw:tag:' + id }]] })
 // Prepare la photo choisie, avec et sans titre, et la montre au owner. Rend ses versions, ou null : la photo reste telle quelle.
 async function putTitle(token: string, d: Row, media: string, credit: string): Promise<Title | null> {
-  const t = d.title!, [fr, en, plain] = await titled(token, { url: media }, [frTitle(t), t.en, ''], credit), bare = fr && plain ? await quietPhoto(token, plain) : ''
+  const t = d.title!, [fr, en, plain] = await titled(token, { url: media }, [frTitle(t), enTitle(t), ''], credit), bare = fr && plain ? await quietPhoto(token, plain) : ''
   const sent = bare ? await sendPhoto(token, OWNER_ID, fr, WITH, { reply_markup: titleRow(d.id, true) }) : null
   if (!sent?.fileId) return null
   return { en: t.en, fr: t.fr, bare, frPhoto: sent.fileId, enPhoto: en ? await quietPhoto(token, en) : '' }

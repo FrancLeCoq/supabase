@@ -7,8 +7,10 @@ import { type Photo, quietPhoto } from './publish.ts'
 
 // Titre de la photo, dans les deux langues.
 export interface Tag { en: string; fr: string }
-// Titre francais, et sa traduction anglaise sur une seconde ligne : elle est dessinee dessous, plus petite et en italique.
-export const frTitle = (t?: Tag | null) => !t?.fr ? '' : t.en && t.en !== t.fr ? t.fr + '\n' + t.en : t.fr
+// Titre dans la langue de l'image, et sa traduction dans l'autre langue sur une seconde ligne : elle est dessinee dessous,
+// plus petite et en italique.
+const both = (main = '', other = '') => main && other && other !== main ? main + '\n' + other : main
+export const frTitle = (t?: Tag | null) => both(t?.fr, t?.en), enTitle = (t?: Tag | null) => both(t?.en, t?.fr)
 
 // « 📷 <a href="https://www.flickr.com/…">Jean Dupont, CC BY-SA 4.0</a> » -> « Photo : Jean Dupont, CC BY-SA 4.0, Flickr ».
 // Le lien disparait avec le texte : la source se lit donc sur l'image.
