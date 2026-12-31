@@ -9,7 +9,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 
 import { FRANCIS_COOLDOWN_MS, FRANCIS_DM_COOLDOWN_MS, FRANCIS_REPLY_DELAY_MS, askFrancisAI, buildBatchedReply, claimReplySlot, fetchChatMemory, isUserPaused, lastFrancisReplyByChat, releaseReplySlot, saveChatMemory } from './francis-ai.ts'
 
-import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_MENU_TEXT, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, gameRules, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
+import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_MENU_TEXT, SITE_URL, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, gameRules, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
 import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
 import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
@@ -1728,10 +1728,18 @@ Deno.serve(async (req) => {
       return new Response('ok')
     }
 
+    if (btnIs(text, 'site')) {
+      await sendMessage(token, chatId,
+        tr(`🌐 <b>Le site de Francis</b>\nL'actu en continu, les 17 jeux et $FRANC, gratuitement et sans inscription.`,
+           `🌐 <b>Francis' website</b>\nLive news, all 17 games and $FRANC, free and with no sign-up.`),
+        { reply_markup: { inline_keyboard: [[{ text: tr('🌐 Site web', '🌐 Website'), url: SITE_URL }]] } })
+      return new Response('ok')
+    }
+
     // The Chicken Coop = le groupe bilingue UNIQUE (le Poulailler a été supprimé).
     // On garde le handler 'poulailler' pour rattraper les anciens boutons en cache
     // et rediriger tout le monde vers The Chicken Coop.
-    if (btnIs(text, 'coop') || btnIs(text, 'poulailler')) {
+    if (btnIs(text, 'coop') || btnIs(text, 'coopWide') || btnIs(text, 'poulailler')) {
       await sendMessage(token, chatId,
         tr(`🐓 <b>The Chicken Coop 🇬🇧🇫🇷</b>\nLe groupe bilingue de la communauté $FRANC — tout le monde est le bienvenu !`,
            `🐓 <b>The Chicken Coop 🇬🇧🇫🇷</b>\nThe bilingual $FRANC community group — everyone's welcome!`),

@@ -7,7 +7,7 @@ import type { Picture } from '../_shared/article-image.ts'
 import { focusOn, stopped } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay } from '../_shared/news.ts'
 import { RACING_BRIEF, RACING_DAYS } from '../_shared/press.ts'
-import { type Tag, titled } from '../_shared/photo-title.ts'
+import { frTitle, type Tag, titled } from '../_shared/photo-title.ts'
 import { logTopic, markSent, noCredit, postI18n, quietPhoto, sendDraft } from '../_shared/publish.ts'
 
 const NL = String.fromCharCode(10)
@@ -49,7 +49,7 @@ export async function publishDailyRacingNews(token: string, carry: Carry): Promi
     return
   }
   // La version francaise de la photo est pour le site web.
-  const [photo, french] = await titled(token, n.picture, [n.tag.en, n.tag.fr || null], n.picture?.credit), fr = french ? await quietPhoto(token, french) : ''
+  const [photo, french] = await titled(token, n.picture, [n.tag.en, frTitle(n.tag) || null], n.picture?.credit), fr = french ? await quietPhoto(token, french) : ''
   const { id } = await postI18n(token, { threadId: racingThread(n.isF1), photo: photo || n.picture, ...(fr ? { photos: { fr } } : {}), en: photo ? noCredit(n.en) : n.en, fr: photo ? noCredit(n.fr) : n.fr })
   if (!id) { console.error('racing-news 14h20: envoi Telegram refuse'); return }
   await logTopic(newsSlot(n.isF1), n.logText, n.picture?.url || '', n.picture?.credit || '')
