@@ -32,17 +32,18 @@ const seed = () => {
   rows = [A(day(1), 'visiteurs', 12), A(day(1), 'vues', 45), A(day(1), 'page:actu', 30), A(day(1), 'joue:tamagotchi', 4), A(day(1), 'joue:ormuz', 1), A(day(1), 'de:x', 5), A(day(1), 'de:direct', 6), A(day(1), 'de:recherche', 1), A(day(0), 'visiteurs', 3), A(day(2), 'visiteurs', 99)]
 }
 const text = () => tg.filter((t) => /^(sendMessage|editMessageText)$/.test(t[0])).at(-1)?.[1].text || '', keys = () => tg.filter((t) => /^(sendMessage|editMessageText)$/.test(t[0])).at(-1)?.[1].reply_markup?.inline_keyboard.flat() || []
-const plain = () => text().replace(/<[^>]+>/g, ''), part = (n) => plain().split('\n\n').find((p) => p.split('\n')[0].includes(n)) || '', RealDate = Date
+const plain = () => text().replace(/<[^>]+>/g, ''), part = (n) => plain().split('\n\n').flatMap((p) => p.startsWith('🌐') ? [p] : p.split('\n')).find((p) => p.split(' : ')[0].includes(n)) || '', RealDate = Date
 // Toujours le meme jour, a 12 h a Paris, heure d'hiver : apres la pose du compteur du site.
 const shift = Date.parse('2027-01-20T11:00:00Z') - RealDate.now(); globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])) } static now() { return RealDate.now() + shift } }
 
 seed(); await send(msg({ text: '/audience' })); let s = plain()
 ok('releve annonce, puis affiche au meme endroit', tg[0][0] === 'sendMessage' && /Je relève/.test(tg[0][1].text) && tg.at(-1)[0] === 'editMessageText', tg)
-ok('site : visiteurs, pages, jeux, provenance, et aujourd\'hui', part('Site internet') === '🌐 Site internet\n👥 12 visiteurs · 👁 45 pages vues\n🎮 5 parties lancées : Tamagotchi 4, Ormuz 1\n↗️ Venus de : accès direct 6, X 5, moteurs de recherche 1\n⏳ Aujourd\'hui, pour l\'instant : 3 visiteurs', part('Site internet'))
-ok('Threads : la journee de Meta qui finit ce matin', part('Threads') === '🧵 Threads\n👤 4 visites de ton profil · 👥 2 abonnés', part('Threads'))
-ok('premier jour : les vues des posts de la veille', part('𝕏') === '𝕏\n👁 737 vues sur 14 posts d\'hier' && part('TikTok') === '🎵 TikTok\n👁 0 vue sur 1 vidéo d\'hier' && part('YouTube') === '▶️ YouTube\n👁 Rien publié hier', s)
-ok('Telegram : les membres', part('Coop') === '💬 The Chicken Coop\n👥 51 membres', part('Coop'))
-ok('Facebook et Instagram ne donnent rien : pas montres', !/Facebook\n|Instagram\n|permission/.test(s), s)
+ok('site : visiteurs, pages, jeux, provenance, de la veille seulement', part('Site internet') === '🌐 Site internet : 12 visiteurs, 45 pages vues\n🎮 5 parties lancées : Tamagotchi 4, Ormuz 1\n↗️ Venus de : accès direct 6, X 5, moteurs de recherche 1', part('Site internet'))
+ok('la journee est dite, le site passe en premier, puis l\'ordre demande', /^📊 Audience d'hier · mardi 19 janvier\n🕛 De 00h00 à 23h59\n\n🌐/.test(s) && ['🌐', '𝕏', '🎵', '▶️', '🧵', '💬'].every((e, i, all) => !i || s.indexOf('\n' + e) > s.indexOf('\n' + all[i - 1])), s)
+ok('Threads : la journee de Meta qui finit ce matin', part('Threads') === '🧵 Threads : 4 visites de ton profil (9h à 9h), 2 abonnés', part('Threads'))
+ok('premier jour : les vues des posts de la veille', part('𝕏') === '𝕏 : 737 vues sur 14 posts' && part('TikTok') === '🎵 TikTok : 0 vue sur 1 vidéo' && part('YouTube') === '▶️ YouTube : rien publié', s)
+ok('Telegram : les membres', part('Coop') === '💬 The Chicken Coop : 51 membres', part('Coop'))
+ok('Facebook et Instagram ne donnent rien : pas montres', !/Facebook :|Instagram :|permission/.test(s), s)
 ok('deux boutons', keys().map((b) => b.callback_data || b.url).join() === 'au:go,https://franclecoq.github.io/mentions.html#compteur', keys())
 ok('aucun jeton affiche', !JSON.stringify(tg).includes('SECRET'), tg)
 ok('Buffer : la veille a l\'heure de Paris', asked.filter((a) => /^(buffer|total)$/.test(a)).length === 2 && paris(Date.parse(buf.asked.x0.startDateTime)) === day(1) && paris(Date.parse(buf.asked.x0.endDateTime)) === day(1) && paris(Date.parse(buf.asked.x0.startDateTime) - 1) === day(2) && buf.asked.tiktok0.channelIds[0] === 'TT', buf.asked)
@@ -55,16 +56,16 @@ ok('ecart avec minuit', kept(day(1), 'ecart:x') === 571 && kept(day(1), 'ecart:y
 seed(); rows.push(A(day(1), 'ecart:x', 65), A(day(1), 'total:x:' + day(29), 22000), A(day(1), 'ecart:tiktok', 600)); await cb('au:go', O)
 ok('un releve plus loin de minuit ne remplace pas le meilleur', kept(day(1), 'total:x:' + day(29)) === 22000 && kept(day(1), 'ecart:x') === 65 && kept(day(1), 'total:tiktok:' + day(29)) === 4925 && kept(day(1), 'ecart:tiktok') === 183, rows)
 seed(); rows.push(A(day(2), 'total:x:' + day(31), 9), A(day(2), 'total:x:' + day(30), 99), A(day(2), 'total:x:' + day(29), 21000), A(day(2), 'total:youtube:' + day(28), 130), A(day(1), 'abonnes:telegram', 50), A(day(2), 'abonnes:telegram', 47)); await cb('au:go', O)
-ok('ensuite : les vues gagnees par tous les posts', part('𝕏') === '𝕏\n👁 ' + (1675).toLocaleString('fr-FR').replace(/\s/g, ' ') + ' vues · 14 posts' && part('YouTube') === '▶️ YouTube\n👁 0 vue', plain())
-ok('nouveaux membres', part('Coop').endsWith('51 membres (+3 hier)'), part('Coop'))
+ok('ensuite : les vues gagnees par tous les posts', part('𝕏') === '𝕏 : ' + (1675).toLocaleString('fr-FR').replace(/\s/g, ' ') + ' vues, 14 posts publiés' && part('YouTube') === '▶️ YouTube : 0 vue', plain())
+ok('nouveaux membres', part('Coop').endsWith('51 membres (+3)'), part('Coop'))
 
 seed(); Object.assign(meta, { 'fb page_views_total': M([{ value: 7, end_time: end(0) }]), 'fb page_media_view': M([{ value: 80, end_time: end(0) }]), 'ig views': T(90), 'ig reach': T(40), 'ig profile_views': T(3), 'ig followers_count': { followers_count: 0 } }); await cb('au:go', O)
-ok('Facebook et Instagram : montres des qu\'ils repondent', part('Facebook') === '📘 Facebook\n👁 80 vues · 👤 7 visites de ton profil · 👥 1 abonné' && part('Instagram') === '📸 Instagram\n👁 90 vues · 📣 40 personnes touchées · 👤 3 visites de ton profil · 👥 0 abonné', plain())
+ok('Facebook et Instagram : montres des qu\'ils repondent', part('Facebook') === '📘 Facebook : 80 vues, 7 visites de ton profil, 1 abonné' && part('Instagram') === '📸 Instagram : 90 vues, 40 personnes touchées, 3 visites de ton profil, 0 abonné', plain())
 
 seed(); meta['th views'] = 'mort'; buf.no = 'Buffer <dort>'; rows = []; await cb('au:go', O)
-ok('jeton mort, Buffer en panne : dit en clair', /⚠️ jeton expiré/.test(part('Threads')) && /Buffer &lt;dort&gt;/.test(text()) && /0 visiteur · 👁 0 page vue/.test(part('Site')), plain())
+ok('jeton mort, Buffer en panne : dit en clair', /⚠️ jeton expiré/.test(part('Threads')) && /Buffer &lt;dort&gt;/.test(text()) && /0 visiteur, 0 page vue/.test(part('Site')), plain())
 seed(); buf.noAll = 'periode refusee'; await cb('au:go', O); ok('total refuse par Buffer : les vues de la veille restent', /737 vues/.test(part('𝕏')) && !rows.some((r) => /^total/.test(r.what)), plain())
-seed(); down = true; await cb('au:go', O); ok('base injoignable : les reseaux restent', /Base injoignable/.test(plain()) && /4 visites/.test(plain()), plain())
+seed(); down = true; await cb('au:go', O); ok('base injoignable : les reseaux restent', /base injoignable/.test(plain()) && /4 visites/.test(plain()), plain())
 seed(); accounts = {}; members = 'x'; await cb('au:go', O); ok('aucun reseau relie : le site seul', /12 visiteurs/.test(plain()) && !/Threads|Coop/.test(plain()), plain())
 seed(); await send(msg({ text: '/audience' }, 42)); await cb('au:go', 42); ok('un autre que le owner : rien', !tg.some((t) => /Audience/.test(t[1]?.text || '')) && !asked.length, tg)
 fin()

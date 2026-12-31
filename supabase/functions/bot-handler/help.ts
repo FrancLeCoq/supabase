@@ -36,7 +36,7 @@ const HOURS =
   `11h35 — 🇫🇷 Le Coq de Midi\n` +
   `12h30 — 🌞 Crypto Midday\n` +
   `13h25 — 🌍 World Roost · Midi\n` +
-  `14h20 — 🏁 Actu F1 ou MotoGP (sans redite sur 7 jours)\n` +
+  `14h20 — 🏁 Actu F1 ou MotoGP (sans redite sur 7 jours, sauf complément)\n` +
   `15h15 — 🇪🇺 Le Cocorico Express\n` +
   `16h10 — 🌍 World Roost · Tech\n` +
   `17h05 — 🚀 Plus forte hausse crypto (Top 500)\n` +

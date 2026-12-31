@@ -58,7 +58,9 @@ export function readEvents(text: string): Event[] {
 // known = suite d'un sujet deja publie ; old = plus vieux que maxAge jours (0 = sans limite) ;
 // vague = fourre-tout sans evenement precis.
 export interface Verdict { dup: string; known: string; old: boolean; vague: boolean }
-export async function judge(events: Event[], covered: string[], maxAge = 0): Promise<Verdict[]> {
+// racing : un complement compte aussi comme une suite, l'actu y avance par petites etapes.
+const COMPLEMENT = 'This channel covers Formula 1 and MotoGP, where a story grows step by step. So a COMPLEMENT is also an UPDATE: a published item tells the story, and the candidate brings a solid new fact that none of them tells and that a fan would want to know: the official confirmation of a rumour or of talks, the signature, the length or the terms of a contract, the name of the replacement, a medical report or a return date, the real reason of a decision, a penalty, an appeal, a sale price, a new technical fact. A driver, rider or team boss who only comments on the published fact, a recap or the same news in another outlet stays a REPEAT.'
+export async function judge(events: Event[], covered: string[], maxAge = 0, racing = false): Promise<Verdict[]> {
   const limit = maxAge ? parisDay(maxAge) : '', late = (e: Event) => !!limit && !!e.date && e.date < limit
   const letter = (i: number) => String.fromCharCode(65 + i), ask = events.map((e, i) => ({ e, i })).filter(({ e }) => !late(e))
   const out = ask.length ? await formatCall([
@@ -73,6 +75,7 @@ export async function judge(events: Event[], covered: string[], maxAge = 0): Pro
     'REPEAT = the same fact as a published item: same event, decision, death, attack, deal, launch, fine or report, told with other words, another angle, a comment, or a minor detail (a toll that barely moves).',
     'UPDATE = the same story as a published item, but something important has happened SINCE: a truce taking effect, a vote, a verdict, an appeal, an arrest, a claim of responsibility, a resignation, a much heavier toll, a new poll or new official figures, the author or the cause officially identified (a mystery drone turns out to be a Russian missile), an ambassador summoned, sanctions or military action in response. If any published item already reports that development, it is a REPEAT of that item, not an UPDATE.',
     'NEW = another event, even if it shares the theme, country, company or person of a published item. Two different polls or two different reports are always two different events, and so are two disasters, attacks or accidents in two different places (floods in Kinshasa, a storm in Texas).',
+    ...(racing ? [COMPLEMENT] : []),
     ...(ask.some(({ e }) => e.text.includes(FOLLOW)) ? ['A candidate marked FOLLOW-UP continues a story you already covered: compare ONLY the fact of its EVENT line. It is a REPEAT only if a published item already tells this very fact. A retaliation, a new strike, a toll, a decision, an emergency meeting or the official reaction of a government or an international body is an UPDATE.'] : []),
     'VAGUE = not one precise event but a round-up of several topics or a general mood ("tensions rise", "global crises").',
     'Answer with one line per candidate and nothing else: <letter> ' + (limit ? 'OLD, or <letter> ' : '') + 'REPEAT <number of the published item>, or <letter> UPDATE <number of the published item>, or <letter> NEW, or <letter> VAGUE.',
@@ -174,14 +177,14 @@ const MAX_DRY = 5   // recherches de suite sans rien de publiable : le creneau e
 // press : lire d'abord la presse ; Google ne sert que si elle ne donne rien de publiable.
 // single : un seul evenement demande (tendance X). Le reste de la consigne est complete ici.
 export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMode; topic: string; covered: string[]; prompt: string; extra?: string[]; carry?: Carry; maxAge?: number; single?: boolean; press?: Press }): Promise<Story> {
-  const start = o.carry || { retry: 0 }, maxAge = o.maxAge ?? 1
+  const start = o.carry || { retry: 0 }, maxAge = o.maxAge ?? 1, racing = /^(f1|motogp|racing)$/.test(o.press?.beat || '')
   const trace: string[] = [], rejected: string[] = [...(start.rejected || [])]
   let wide = start.wide === true, unverified = start.unverified === true, dry = start.dry || 0, leads = start.leads, held = start.found, job = start.job
   const fail = (reason: string, next?: Next): Story => ({ ok: false, reason, facts: '', en: '', fr: '', tag: { en: '', fr: '' }, item: { theme: '', head: '', summary: '' }, logText: '', picture: null, trace, next })
   const state = () => ({ rejected: rejected.slice(-16), wide, unverified, dry, leads })
   const again = (): Next => ({ carry: { retry: start.retry + 1, ...state() }, waitMs: freshWait() })
   const refuse = (why: string, head: string) => { trace.push(why + ': ' + head); rejected.push(head) }
-  const rules = (o.covered.length ? NL + NL + 'ALREADY PUBLISHED (day/month). Never report the same fact again, even from another angle or in other words. A story of this list is acceptable ONLY if something important has happened since (vote, verdict, arrest, truce taking effect, much heavier toll, new poll, new official figures): then report that new fact.' + NL + o.covered.slice(-70).map((c) => '- ' + brief(c)).join(NL) : '')
+  const rules = (o.covered.length ? NL + NL + 'ALREADY PUBLISHED (day/month). Never report the same fact again, even from another angle or in other words. A story of this list is acceptable ONLY if ' + (racing ? 'there is a solid new fact since (official confirmation, signature, contract terms, replacement, medical report, return date, penalty, appeal)' : 'something important has happened since (vote, verdict, arrest, truce taking effect, much heavier toll, new poll, new official figures)') + ': then report that new fact.' + NL + o.covered.slice(-70).map((c) => '- ' + brief(c)).join(NL) : '')
     + (maxAge ? NL + NL + 'FRESHNESS: the event ITSELF must have happened between ' + parisDay(maxAge) + ' and ' + parisDay() + '. A recent article about an older decision, fine, launch, attack or death is NOT acceptable. A smaller story of today is always better than a big story of last week.' : '')
     + NL + NL + (o.single ? 'Report ONE single precise event, with its date. Never a round-up of several topics, never a general overview or mood.' : [
       'OUTPUT FORMAT (it replaces any instruction above about choosing a single story): give 4 DIFFERENT events, the most important first, each one exactly like this:',
@@ -210,7 +213,7 @@ export async function findStory(o: { job?: Job; photo?: boolean; mode: SearchMod
     if (!found) return fail(step.next?.waitMs ? 'recherche: modeles indisponibles' : 'recherche longue, suite en relais', step.next)
     if (isNone(found.text)) { trace.push('reponse NONE'); wide = true; dry++; continue }
     const events = o.single ? [{ ...readEvents(found.text)[0], text: found.text }] : readEvents(found.text)
-    const verdicts = await judge(events, o.covered, maxAge), hadRefusals = rejected.length > 0
+    const verdicts = await judge(events, o.covered, maxAge, racing), hadRefusals = rejected.length > 0
     const good: { e: Event; known: string }[] = [], blurry: typeof good = []
     events.forEach((e, i) => {
       const v = verdicts[i]

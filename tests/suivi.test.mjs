@@ -68,6 +68,12 @@ const race = (m) => '1. [' + nums(m, /Verstappen/) + '] IMPACT 8: Verstappen win
 const R = (o, body = { action: 'daily_news' }) => go('racing', body, { pages: RACE, ranking: race, log: [], judge: () => 'NEW', ...o }), said = () => w.tg.filter((t) => t[0] === 'sendMessage' || t[0] === 'sendPhoto').map((t) => JSON.stringify(t[1])).join('')
 await R({ focus: [{ id: 2, area: 'motogp', subject: 'Trackhouse', until: '2100' }], follow: (p) => '1. [' + desk(p, /Trackhouse/) + '] IMPACT 6: Trackhouse signs Gonzalez for 2027' }); ok('/focus MotoGP : l\'actu de 14h20 le suit, dans le bon sujet', w.posted[0]?.slot === 'racing_gp_news', w.posted, w.tg)
 
+// Un complement (contrat signe apres une rumeur) passe, en F1 et MotoGP seulement ; la vraie redite, non.
+const RUMOUR = [{ slot: 'racing_gp_news', summary: 'Trackhouse in talks with Gonzalez', created_at: new Date(Date.now() - 2 * 86400000).toISOString() }], only = (m) => '1. [' + nums(m, /Trackhouse/) + '] IMPACT 6: Trackhouse signs Gonzalez for 2027'
+await R({ log: RUMOUR, ranking: only, judge: () => 'A UPDATE 1' }); ok('MotoGP : le complement d\'une actu deja publiee part', w.posted[0]?.slot === 'racing_gp_news' && /COMPLEMENT is also an UPDATE/.test(w.judges[0]) && /solid new fact about it/.test(w.rank[0]), [w.posted, w.judges[0]?.slice(-900)])
+await R({ log: RUMOUR, ranking: only, judge: () => 'A REPEAT 1', search: () => 'NONE' }); ok('MotoGP : la redite reste ecartee', !w.posted.length, w.posted)
+x = await N({}); ok('ailleurs : la regle du complement ne s\'applique pas', w.judges.length > 0 && !/COMPLEMENT/.test(w.judges[0]) && /something important has happened since/.test(w.rank[0]), w.judges[0]?.slice(-600))
+
 // -- /stop
 x = await go('daily-world', { kind: 'wr_midday' }, { stopped: ['world'] }); ok('World Roost arrete : rien n\'est lu ni publie', x.r === 'stopped' && !w.read.length && !w.tg.length && !w.posted.length, x)
 x = await go('daily-world', { kind: 'wr_midday', carry: { retry: 2, job: 5 } }, { stopped: ['world'] }); ok('recherche en cours : abandonnee, pas reprise', x.r === 'stopped' && w.closed.some((u) => /id=eq\.5/.test(u)) && !w.relay.length, [x, w.closed])
