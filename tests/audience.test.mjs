@@ -33,9 +33,8 @@ const seed = () => {
 }
 const text = () => tg.filter((t) => /^(sendMessage|editMessageText)$/.test(t[0])).at(-1)?.[1].text || '', keys = () => tg.filter((t) => /^(sendMessage|editMessageText)$/.test(t[0])).at(-1)?.[1].reply_markup?.inline_keyboard.flat() || []
 const plain = () => text().replace(/<[^>]+>/g, ''), part = (n) => plain().split('\n\n').find((p) => p.split('\n')[0].includes(n)) || '', RealDate = Date
-// Le compteur du site n'existe que depuis le 31 decembre 2026 : les essais se passent apres.
-const later = Date.parse('2027-01-20T12:00:00Z') > RealDate.now()
-if (later) { const shift = Date.parse('2027-01-20T11:00:00Z') - RealDate.now(); globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])) } static now() { return RealDate.now() + shift } } }
+// Toujours le meme jour, a 12 h a Paris, heure d'hiver : apres la pose du compteur du site.
+const shift = Date.parse('2027-01-20T11:00:00Z') - RealDate.now(); globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])) } static now() { return RealDate.now() + shift } }
 
 seed(); await send(msg({ text: '/audience' })); let s = plain()
 ok('releve annonce, puis affiche au meme endroit', tg[0][0] === 'sendMessage' && /Je relève/.test(tg[0][1].text) && tg.at(-1)[0] === 'editMessageText', tg)
@@ -51,6 +50,10 @@ ok('totaux : dans les 31 jours de Buffer, depuis trois jours de suite', [0, 1, 2
 const kept = (d, w) => rows.find((r) => r.day === d && r.what === w)?.n
 ok('releves gardes au bon jour', kept(day(1), 'total:x:' + day(29)) === 22675 && kept(day(1), 'total:x:' + day(27)) === 22655 && kept(day(1), 'total:tiktok:' + day(29)) === 4925 && kept(day(1), 'total:youtube:' + day(29)) === 122 && kept(day(0), 'abonnes:telegram') === 51 && kept(day(0), 'abonnes:threads') === 2, rows)
 
+// L'essai se passe a 12 h a Paris : X relu a 9h31 est a 571 minutes de minuit.
+ok('ecart avec minuit', kept(day(1), 'ecart:x') === 571 && kept(day(1), 'ecart:youtube') === 61, rows)
+seed(); rows.push(A(day(1), 'ecart:x', 65), A(day(1), 'total:x:' + day(29), 22000), A(day(1), 'ecart:tiktok', 600)); await cb('au:go', O)
+ok('un releve plus loin de minuit ne remplace pas le meilleur', kept(day(1), 'total:x:' + day(29)) === 22000 && kept(day(1), 'ecart:x') === 65 && kept(day(1), 'total:tiktok:' + day(29)) === 4925 && kept(day(1), 'ecart:tiktok') === 183, rows)
 seed(); rows.push(A(day(2), 'total:x:' + day(31), 9), A(day(2), 'total:x:' + day(30), 99), A(day(2), 'total:x:' + day(29), 21000), A(day(2), 'total:youtube:' + day(28), 130), A(day(1), 'abonnes:telegram', 50), A(day(2), 'abonnes:telegram', 47)); await cb('au:go', O)
 ok('ensuite : les vues gagnees par tous les posts', part('𝕏') === '𝕏\n👁 ' + (1675).toLocaleString('fr-FR').replace(/\s/g, ' ') + ' vues · 14 posts' && part('YouTube') === '▶️ YouTube\n👁 0 vue', plain())
 ok('nouveaux membres', part('Coop').endsWith('51 membres (+3 hier)'), part('Coop'))
