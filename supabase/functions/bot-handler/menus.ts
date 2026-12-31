@@ -46,6 +46,7 @@ export const BUY_FRANC_SOL_URL = 'https://pump.fun/coin/AacckLUizxHFpSGdcN9ppEfv
 export const BUY_FRANC_TON_URL = 'https://t.me/blum/app?startapp=memepadjetton_FRANC_Frudn-ref_E0h3KDx1jH'
 
 export const CHICKEN_COOP_URL = 'https://t.me/LeCoqFrancis'   // groupe international (anglophone)
+export const SITE_URL = 'https://franclecoq.github.io/'
 
 export const POULAILLER_URL   = 'https://t.me/FrancisLeCoq'   // groupe francophone « Le Poulailler »
 
@@ -460,7 +461,9 @@ export const RULES_MENU_TEXT =
 // Les handlers reconnaissent FR ET EN via btnIs().
 
 export const BTN = {
-  coop:      { fr: '🇬🇧 The Chicken Coop 🇫🇷',  en: '🇬🇧 The Chicken Coop 🇫🇷' },  // groupe bilingue (unique)
+  coop:      { fr: '🐔 The Chicken Coop',      en: '🐔 The Chicken Coop' },      // groupe bilingue (unique)
+  coopWide:  { fr: '🇬🇧 The Chicken Coop 🇫🇷',  en: '🇬🇧 The Chicken Coop 🇫🇷' },  // ancien libelle, trop long a deux par ligne : garde pour les claviers deja affiches
+  site:      { fr: '🌐 Site web',              en: '🌐 Website' },
   poulailler:{ fr: '🐓 Le Poulailler 🇫🇷',      en: '🐓 Le Poulailler 🇫🇷' },      // ⚠️ supprimé — gardé pour reconnaître les anciens clics en cache
   tamagotchi:{ fr: '🐓 Tamagotchi',           en: '🐓 Tamagotchi' },
   mastermind:{ fr: '🎯 Mastermind',           en: '🎯 Mastermind' },
@@ -511,7 +514,7 @@ export function buildKeyboard(isFR: boolean) {
   const L = (k: keyof typeof BTN) => ({ text: isFR ? BTN[k].fr : BTN[k].en })
   return {
     keyboard: [
-      [L('coop')],
+      [L('coop'), L('site')],
       [L('tamagotchi'), L('eggclicker')],
       [L('chickenblast'), L('eggsponential')],
       [L('mastermind'), L('chickenmemory')],
@@ -538,7 +541,7 @@ export function buildKeyboard(isFR: boolean) {
 export function buildInlineMenu(isFR: boolean) {
   const L = (k: keyof typeof BTN) => (isFR ? BTN[k].fr : BTN[k].en)
   return { inline_keyboard: [
-    [{ text: L('coop'), url: CHICKEN_COOP_URL }],
+    [{ text: L('coop'), url: CHICKEN_COOP_URL }, { text: L('site'), url: SITE_URL }],
     [{ text: L('tamagotchi'), url: TAMAGOTCHI_URL }, { text: L('eggclicker'), url: EGGCLICKER_URL }],
     [{ text: L('chickenblast'), url: CHICKENBLAST_URL }, { text: L('eggsponential'), url: EGGSPONENTIAL_URL }],
     [{ text: L('mastermind'), url: MASTERMIND_URL }, { text: L('chickenmemory'), url: CHICKENMEMORY_URL }],

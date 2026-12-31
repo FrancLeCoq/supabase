@@ -25,6 +25,7 @@ seed();saveOk=false;r=await postSetup('T',SETUPS.games);ok('base en panne : anci
 seed();edit=id=>id===101?'Bad Request: message to edit not found':id===102?'Bad Request: message is not modified: x':'';rows=rows.filter(x=>x.thread_id!==1488);r=await refreshSetups('T')
 ok('maj sur place',r.length===7&&r.filter(x=>x.startsWith('✅')).length===5&&r.some(x=>/❌ Wallet : message introuvable, fais « Republier »/.test(x))&&r.some(x=>/➖ Hot Wings/.test(x))&&!calls.some(c=>/send|pin|DEL/.test(c)),r,calls)
 ok('traductions a jour',rows.find(x=>x.thread_id===1300).en_text===SETUPS.games.en&&rows.find(x=>x.thread_id===405).en_text===undefined)
+ok('site web : dernier bouton du General, sous $Franc, dans les deux langues',['en','fr'].every(l=>{const k=SETUPS.coop[l+'Kb'],[b,...rest]=k.at(-1);return !rest.length&&b.url==='https://franclecoq.github.io/'&&/Franc (on|sur) SOL/.test(k.at(-2)[0].text)&&/TON/.test(k.at(-2)[1].text)})&&SETUPS.coop.frKb.at(-1)[0].text==='🌐 Site web')
 // -- Panneau
 const kb=()=>last.reply_markup.inline_keyboard,press=(d)=>setupButton('T',d,{message_id:77})
 seed();await setupMenu('T');ok('/setup : les sept sujets, puis tout mettre a jour',/Quel sujet/.test(last.text)&&kb().flat().map(b=>b.callback_data).join()===[...Object.keys(SETUPS).map(k=>'su:pick:'+k),'su:all'].join()&&String(last.chat_id)==='6593812300'&&!calls.some(c=>/pin|DEL/.test(c)),last)

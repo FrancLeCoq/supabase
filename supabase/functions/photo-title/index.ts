@@ -3,6 +3,7 @@
 //  l'essentiel du temps de calcul permis a une execution.
 //    POST <photo JPEG ou PNG>, en-tete x-title : JSON encode { title, credit }, chacun facultatif
 //    POST { file, title, credit }, file = photo deja chez Telegram
+//  title : le titre, et sa traduction apres un retour a la ligne si elle doit figurer dessous.
 //  Reponse : l'image PNG. 415 : photo illisible telle quelle (WebP, CMJN, a tourner) ; 502 : dessin impossible.
 //  Appelee par _shared/photo-title.ts, qui garde la photo d'origine au moindre refus.
 //

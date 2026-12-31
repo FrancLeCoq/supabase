@@ -8,7 +8,7 @@
 // ================================================================
 import { tfetch } from './ai.ts'
 import { copyTag, openOn } from './feeds.ts'
-import { type Tag, titled } from './photo-title.ts'
+import { frTitle, type Tag, titled } from './photo-title.ts'
 import { db, dmOwner, type Lang, noCredit, type Photo, postI18n, quietPhoto } from './publish.ts'
 import { getUpload, readLink, uploadOf } from './uploads.ts'
 
@@ -101,7 +101,7 @@ export async function publishNews(token: string, feed: string, o: { threadId: nu
   // L'auteur est ecrit dessus : il quitte alors le texte.
   const tg = on.has('tg'), home = o.home || 'en', solo = tg && home === 'fr', abroad = on.size > (tg ? 1 : 0)
   // La version francaise sert aux reseaux, et au site web quand le sujet Telegram est en anglais.
-  const [here, french] = o.photo ? await titled(token, o.photo, [tg ? o.tag?.[home] || '' : null, !solo && (abroad || o.tag?.fr) ? o.tag?.fr || '' : null], o.credit) : []
+  const [here, french] = o.photo ? await titled(token, o.photo, [tg ? home === 'fr' ? frTitle(o.tag) : o.tag?.en || '' : null, !solo && (abroad || o.tag?.fr) ? frTitle(o.tag) : null], o.credit) : []
   const apart = o.photo && !solo && (french || abroad && (here || !tg)) ? await quietPhoto(token, french || o.photo) : ''
   let fileId = apart
   if (tg) {

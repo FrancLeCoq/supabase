@@ -11,7 +11,7 @@ import { db, OWNER_ID, tg } from '../_shared/publish.ts'
 import {
   BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CASHBACK_DEEPLINK, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL,
   CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL,
-  ORMUZ_URL, RULES_DEEPLINK, SNAKE_URL, SOLITAIRE_URL, SPICY_DEEPLINK, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL,
+  ORMUZ_URL, RULES_DEEPLINK, SITE_URL, SNAKE_URL, SOLITAIRE_URL, SPICY_DEEPLINK, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL,
 } from './menus.ts'
 import { CHICKEN_COOP } from './telegram.ts'
 
@@ -22,6 +22,7 @@ const MENU_EN = [{ text: '🐔 All games & Rooster Universe', url: MENU_DEEPLINK
 const MENU_FR = [{ text: '🐔 Tous les jeux & univers Francis', url: MENU_DEEPLINK }]
 const BUY_EN = [{ text: '💰 $Franc on SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc on TON', url: BUY_FRANC_TON_URL }]
 const BUY_FR = [{ text: '💰 $Franc sur SOL', url: BUY_FRANC_SOL_URL }, { text: '💰 $Franc sur TON', url: BUY_FRANC_TON_URL }]
+const SITE_EN = [{ text: '🌐 Website', url: SITE_URL }], SITE_FR = [{ text: '🌐 Site web', url: SITE_URL }]
 const WALLET = [{ text: '🔗 Wallet', url: WALLET_URL }, { text: '🔓 Cashback⭐', url: CASHBACK_DEEPLINK }]
 const GAMES: Rows = [
   [{ text: '🐓 Tamagotchi', url: TAMAGOTCHI_URL }, { text: '🥚 EggClicker', url: EGGCLICKER_URL }],
@@ -53,7 +54,7 @@ export const SETUPS: Record<string, Setup> = {
       `💲 Not a holder yet? Unlock everything with ⭐ Stars and get $FRANC cashback!\n\n` +
       `Have fun, be kind, and enjoy the coop! 🐔\n` +
       `🌐 Bilingual group: 🇬🇧🇫🇷 — write in English or French!`,
-    enKb: [MENU_EN, [{ text: '📜 Game Rules', url: RULES_DEEPLINK }, { text: '🔗 Wallet', url: WALLET_URL }], BUY_EN],
+    enKb: [MENU_EN, [{ text: '📜 Game Rules', url: RULES_DEEPLINK }, { text: '🔗 Wallet', url: WALLET_URL }], BUY_EN, SITE_EN],
     fr: `🐓 <b>Bienvenue dans The Chicken Coop !</b>\n\n` +
       `La maison officielle de <b>$FRANC by Francis le coq</b> — un memecoin communautaire bilingue 🇬🇧🇫🇷 avec tout un univers de jeux. 🎮\n\n` +
       `Repère-toi facilement :\n` +
@@ -69,7 +70,7 @@ export const SETUPS: Record<string, Setup> = {
       `💲 Pas encore holder ? Débloque tout avec des ⭐ Stars et reçois du cashback $FRANC !\n\n` +
       `Amuse-toi, sois sympa, et profite du groupe ! 🐔\n` +
       `🌐 Groupe bilingue : 🇬🇧🇫🇷 — écris en français ou en anglais !`,
-    frKb: [MENU_FR, [{ text: '📜 Règles des jeux', url: RULES_DEEPLINK }, { text: '🔗 Wallet', url: WALLET_URL }], BUY_FR],
+    frKb: [MENU_FR, [{ text: '📜 Règles des jeux', url: RULES_DEEPLINK }, { text: '🔗 Wallet', url: WALLET_URL }], BUY_FR, SITE_FR],
   },
   wallet: {
     emoji: '🔗', name: 'Wallet', thread: 405,
