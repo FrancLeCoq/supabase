@@ -97,15 +97,15 @@ export async function deliver(token: string, name: string, body: any, run: () =>
 export async function publishNews(token: string, feed: string, o: { threadId: number; photo: Photo; home?: Lang; en: string; fr: string; tag?: Tag; credit?: string }, nets: { fr?: string; x?: string; threads?: string; full?: string } = {}): Promise<boolean> {
   const on = await openOn(feed), fr = nets.fr || o.fr
   if (!on.size) return false
-  // Titre sur la photo : dans la langue du sujet sur Telegram, en francais sur les reseaux. solo : une seule image pour tous.
+  // Titre sur la photo : dans la langue du sujet sur Telegram, en francais sur les reseaux. solo : la meme image pour les deux.
   // L'auteur est ecrit dessus : il quitte alors le texte.
   const tg = on.has('tg'), home = o.home || 'en', solo = tg && home === 'fr', abroad = on.size > (tg ? 1 : 0)
-  // La version francaise sert aux reseaux, et au site web quand le sujet Telegram est en anglais.
-  const [here, french] = o.photo ? await titled(token, o.photo, [tg ? home === 'fr' ? frTitle(o.tag) : enTitle(o.tag) : null, !solo && (abroad || o.tag?.fr) ? frTitle(o.tag) : null], o.credit) : []
-  const apart = o.photo && !solo && (french || abroad && (here || !tg)) ? await quietPhoto(token, french || o.photo) : ''
+  // La version francaise sert aux reseaux ; le site web montre chaque langue a ses visiteurs, d'ou l'anglaise pour un sujet francais.
+  const [here, french, english] = o.photo ? await titled(token, o.photo, [tg ? home === 'fr' ? frTitle(o.tag) : enTitle(o.tag) : null, !solo && (abroad || o.tag?.fr) ? frTitle(o.tag) : null, solo && o.tag?.en ? enTitle(o.tag) : null], o.credit) : []
+  const apart = o.photo && !solo && (french || abroad && (here || !tg)) ? await quietPhoto(token, french || o.photo) : '', ours = english ? await quietPhoto(token, english) : ''
   let fileId = apart
   if (tg) {
-    const sent = await postI18n(token, { ...o, photo: here || o.photo, ...(here ? { en: noCredit(o.en), fr: noCredit(o.fr) } : {}), ...(french && apart ? { photos: { fr: apart } } : {}) })
+    const sent = await postI18n(token, { ...o, photo: here || o.photo, ...(here ? { en: noCredit(o.en), fr: noCredit(o.fr) } : {}), ...(french && apart || ours ? { photos: { ...(french && apart ? { fr: apart } : {}), ...(ours ? { en: ours } : {}) } } : {}) })
     if (!sent.id) return false
     fileId = sent.fileId && (apart || sent.fileId)
   }

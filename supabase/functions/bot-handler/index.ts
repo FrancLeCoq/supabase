@@ -22,6 +22,8 @@ import { askPlaces, maxText, placesText, readMedia } from './post.ts'
 import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
 import { attach, draftButton, forget, isDraft, places, placesKeyboard, publishDraft } from './draft.ts'
 import { deleteButton, deleteStatus, isDelete, remover } from './delete.ts'
+import { probe } from '../_shared/audience.ts'
+import { retitre } from './retitre.ts'
 import { help, helpButton, isHelp, setCommands } from './help.ts'
 import { holdsKey, isNet, netButton, networks, readKey } from './networks.ts'
 import { focus, focusSubject, isPanel, panelButton, pauseUser, stop } from './panels.ts'
@@ -272,7 +274,7 @@ Deno.serve(async (req) => {
   try {
     const update = await req.json()
     const cron = Deno.env.get('CRON_SECRET')
-    if (cron && req.headers.get('x-cron-secret') === cron) return update?.commands === 'refresh' ? Response.json({ ok: await setCommands(Deno.env.get('BOT_TOKEN') || '') }) : update?.delete === 'status' ? Response.json(await deleteStatus()) : update?.setups === 'refresh' ? Response.json(await refreshSetups(Deno.env.get('BOT_TOKEN') || '')) : await webhookAdmin(String(update?.webhook || ''))
+    if (cron && req.headers.get('x-cron-secret') === cron) return update?.commands === 'refresh' ? Response.json({ ok: await setCommands(Deno.env.get('BOT_TOKEN') || '') }) : update?.delete === 'status' ? Response.json(await deleteStatus()) : update?.audience === 'probe' ? Response.json(await probe(Deno.env.get('BOT_TOKEN') || '')) : Array.isArray(update?.retitre) ? Response.json(await retitre(Deno.env.get('BOT_TOKEN') || '', update.retitre)) : update?.setups === 'refresh' ? Response.json(await refreshSetups(Deno.env.get('BOT_TOKEN') || '')) : await webhookAdmin(String(update?.webhook || ''))
     // Verrou : seuls les messages venus de Telegram sont lus.
     if (!await fromTelegram(req)) { console.warn('verrou: refuse'); return new Response('forbidden', { status: 403 }) }
 
