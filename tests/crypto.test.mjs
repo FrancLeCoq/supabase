@@ -34,7 +34,7 @@ for(const [kind,carry] of [['evening'],['morning',{found:{...F,sources:src}}],['
 photo=true;
 for(const kind of ['morning','midday']){await run('daily-crypto',{kind,carry:{found:{...F,sources:src}}});const pub=tgs.filter(([m,b])=>Number(b.message_thread_id)===1490);
  ok(kind+' : photo de l\'article avec son titre, un seul message dans Crypto Coop',pub.length===1&&pub[0][0]==='sendPhoto'&&pub[0][1].photo instanceof Blob&&/Bitcoin/.test(pub[0][1].caption)&&titles.length===2,tgs,titles,E);
- ok(kind+' : la photo part aussi sur les 3 reseaux, et reste au journal pour le site',q.length===3&&q.every(z=>z.body.fileId)&&!q.some(z=>z.body.to==='instagram')&&log[0]?.slot===kind&&JSON.stringify(log[0]).includes('press.example/photo.jpg'),q,log)}
+ ok(kind+' : la photo part aussi sur les 4 reseaux, Instagram compris, et reste au journal pour le site',q.length===4&&q.every(z=>z.body.fileId)&&q.filter(z=>z.body.to==='instagram'&&z.body.copy==='crypto-instagram').length===1&&log[0]?.slot===kind&&JSON.stringify(log[0]).includes('press.example/photo.jpg'),q,log)}
 await run('daily-crypto',{kind:'evening'});ok('evening : toujours sans photo',tgs.filter(([,b])=>b.message_thread_id===1490)[0]?.[0]==='sendMessage'&&!titles.length,tgs,titles);photo=false;
 await run('daily-crypto',{kind:'morning',carry:{unverified:true,checks:4,found:{...F,sources:[]}}});const kb=dm().at(-1)?.[1];
 ok('a valider : apercu sans image',tgs.length===1&&drafts[0]?.photo_file_id===null&&kb?.reply_markup.inline_keyboard.flat().map(b=>b.callback_data).join()==='nw:img:4,nw:txt:4,pd:no:4',tgs,E,drafts)

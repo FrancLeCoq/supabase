@@ -11,7 +11,7 @@ import { db } from './publish.ts'
 // Plateformes, dans l'ordre des cases de /stop. TikTok et YouTube ne recoivent jamais rien d'automatique.
 export const PLATFORMS = [{ key: 'tg', name: 'Telegram' }, { key: 'x', name: 'X' }, { key: 'threads', name: 'Threads' }, { key: 'facebook', name: 'Facebook' }, { key: 'instagram', name: 'Instagram' }]
 const TELEGRAM = ['tg'], EVERYWHERE = PLATFORMS.map((p) => p.key)
-// on : plateformes ou la rubrique publie. Instagram demande une photo : jamais pour la crypto.
+// on : plateformes ou la rubrique publie. Instagram demande une photo : pour la crypto, seulement Morning et Midday.
 export interface Feed { key: string; name: string; what: string; on: string[] }
 // Meme ordre que les sujets Telegram du groupe.
 export const COOP_FEEDS: Feed[] = [
@@ -19,7 +19,7 @@ export const COOP_FEEDS: Feed[] = [
   { key: 'fr', name: '🇫🇷 French Coop', what: '3 actus par jour', on: EVERYWHERE },
   { key: 'hotwings', name: '🔥 Hot Wings', what: '2 photos par jour', on: TELEGRAM },
   { key: 'world', name: '🌍 World Roost', what: '5 actus par jour', on: EVERYWHERE },
-  { key: 'crypto', name: '💲 Crypto Coop', what: '3 actus, 1 hausse et 1 baisse par jour', on: EVERYWHERE.filter((p) => p !== 'instagram') },
+  { key: 'crypto', name: '💲 Crypto Coop', what: '3 actus, 1 hausse et 1 baisse par jour', on: EVERYWHERE },
   { key: 'f1', name: '🏎️ Formula 1', what: 'actu de 14h20', on: TELEGRAM },
   { key: 'motogp', name: '🏍️ MotoGP', what: 'actu de 14h20', on: TELEGRAM },
 ]
