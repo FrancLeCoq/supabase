@@ -14,7 +14,7 @@ import { accessError, meta } from './social.ts'
 import { account, API as THREADS } from './threads.ts'
 
 // followers : abonnes ou membres, maintenant. posts : publies la veille. error : le reseau aurait du repondre.
-export interface Stat { net: Net; views?: number; reach?: number; visits?: number; followers?: number; posts?: number; own?: boolean; total?: { day: string; n: Record<string, number> }; error?: string }   // own : vues des seuls posts de la veille ; total : par date de debut
+export interface Stat { net: Net; views?: number; reach?: number; visits?: number; followers?: number; posts?: number; own?: boolean; total?: { day: string; gap: number; n: Record<string, number> }; error?: string }   // own : vues des seuls posts de la veille ; total : par date de debut, a gap minutes de minuit
 export type Net = 'telegram' | 'threads' | 'x' | 'facebook' | 'instagram' | 'tiktok' | 'youtube'
 export type Days = Record<string, Record<string, number>>
 
@@ -58,6 +58,8 @@ async function insta(): Promise<Stat | null> {
 // Buffer gratuit s'arrete a 31 jours : trois totaux, depuis trois jours de suite, pour que deux releves voisins en aient toujours un
 // qui compte les memes posts.
 const FROM = [29, 28, 27]
+// Buffer relit les vues a des heures variables : un releve compte pour la journee dont la fin est la plus proche.
+const closed = (at: number) => { const day = paris(at - 12 * HOUR); return { day, gap: Math.round(Math.abs(at - midnight(paris(midnight(day) + 36 * HOUR))) / 60000) } }
 async function buffer(): Promise<Stat[]> {
   const x = await xAccount()
   if (!x) return []
@@ -72,8 +74,7 @@ async function buffer(): Promise<Stat[]> {
     if (!day.data) return { net, error: day.error }
     const get = (o: any, types: string[]): number | undefined => types.map((t) => o?.metrics?.find((m: any) => m.type === t)?.value).find((v) => typeof v === 'number')
     const d = day.data[net + '0'], at = Date.parse(all.data?.[net + '0']?.metricsUpdatedAt || ''), n = Object.fromEntries(FROM.map((ago, i) => [dayOf(ago), get(all.data?.[net + i], ['views', 'impressions'])]).filter(([, v]) => v !== undefined))
-    // Buffer relit entre 23 h et 10 h : ce releve clot la journee d'avant.
-    return { net, posts: get(d, ['postCount']) || 0, views: get(d, ['views', 'impressions']) || 0, own: true, ...(at ? { total: { day: paris(at - 12 * HOUR), n } } : {}) }
+    return { net, posts: get(d, ['postCount']) || 0, views: get(d, ['views', 'impressions']) || 0, own: true, ...(at ? { total: { ...closed(at), n } } : {}) }
   })
 }
 async function telegram(token: string): Promise<Stat | null> {
@@ -89,9 +90,10 @@ export async function days(): Promise<Days | null> {
   for (const r of await res.json()) (out[r.day] ||= {})[r.what] = Number(r.n)
   return out
 }
-// Note abonnes et totaux de vues. Le dernier releve du jour l'emporte.
-async function keep(stats: Stat[]): Promise<void> {
-  const rows = stats.flatMap((s) => [...(typeof s.followers === 'number' ? [{ day: dayOf(0), what: 'abonnes:' + s.net, n: s.followers }] : []), ...Object.entries(s.total?.n || {}).map(([from, n]) => ({ day: s.total!.day, what: 'total:' + s.net + ':' + from, n: Math.round(n) }))])
+// Note abonnes (le dernier releve du jour l'emporte) et totaux de vues (le plus proche de minuit l'emporte).
+async function keep(stats: Stat[], kept: Days): Promise<void> {
+  const best = ({ net, total: t }: Stat) => t && !(kept[t.day]?.['ecart:' + net] < t.gap) ? [{ day: t.day, what: 'ecart:' + net, n: t.gap }, ...Object.entries(t.n).map(([from, n]) => ({ day: t.day, what: 'total:' + net + ':' + from, n: Math.round(n) }))] : []
+  const rows = stats.flatMap((s) => [...(typeof s.followers === 'number' ? [{ day: dayOf(0), what: 'abonnes:' + s.net, n: s.followers }] : []), ...best(s)])
   if (rows.length) await db('audience?on_conflict=day,what', { method: 'POST', body: JSON.stringify(rows) }, 'resolution=merge-duplicates,return=minimal')
 }
 // Tout ce que les reseaux disent de la veille ; ce releve est garde pour les ecarts des jours suivants.
@@ -99,12 +101,12 @@ export async function readNets(token: string): Promise<Stat[]> {
   const safe = <T>(p: Promise<T>, none: T) => p.catch((e) => { console.error('audience', String(e).slice(0, 200)); return none })
   const [t, th, bu, fb, ig] = await Promise.all([safe(telegram(token), null), safe(threads(), null), safe(buffer(), []), safe(facebook(), null), safe(insta(), null)])
   const by = (n: Net) => bu.find((s) => s.net === n) || null, stats = [t, th, by('x'), fb, ig, by('tiktok'), by('youtube')].filter((s): s is Stat => !!s)
-  await keep(stats)
+  await keep(stats, await days() || {})
   return stats
 }
 // Vues gagnees et nouveaux abonnes de la veille, d'apres les releves gardes.
 export function compare(s: Stat, kept: Days): Stat & { gain?: number } {
-  const last = kept[dayOf(1)] || {}, before = kept[dayOf(2)] || {}, fans = 'abonnes:' + s.net, total = Object.keys(last).filter((k) => k.startsWith('total:' + s.net + ':') && before[k] !== undefined).sort()[0]
+  const last = kept[dayOf(1)] || {}, before = kept[dayOf(2)] || {}, fans = 'abonnes:' + s.net, total = Object.keys(last).filter((k) => k.startsWith('total:' + s.net + ':') && before[k] !== undefined).sort().at(-1)
   const seen = total ? { views: Math.max(0, last[total] - before[total]), own: false } : {}
   return { ...s, ...seen, ...(last[fans] !== undefined && before[fans] !== undefined ? { gain: last[fans] - before[fans] } : {}) }
 }
