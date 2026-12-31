@@ -16,6 +16,7 @@
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 
+import { readNets } from '../_shared/audience.ts'
 import { bufferReport } from '../_shared/buffer.ts'
 import { accessUntil, facebookReport } from '../_shared/facebook.ts'
 import { slotOff, SLOTS, stopped } from '../_shared/feeds.ts'
@@ -106,6 +107,8 @@ async function watch(token: string): Promise<string[]> {
     const res = await db('automation_sent?job_key=eq.backup&day=gte.' + new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10) + '&select=day&limit=1')
     if (res && !(await res.json()).length) await alert('backup', '🚨 Aucune sauvegarde cette semaine' + NL + NL + 'Vérifie que le conteneur reddit-feed tourne sur le NAS, avec le dernier feed.py.')
   }
+  // 13 h, en plus du rapport de 22h55 : un releve de l'audience, pour les ecarts d'un jour a l'autre (/audience).
+  if (now >= 780 && now < 790) await readNets(token)
   // 10 h : acces a Facebook et Instagram bientot fini ? Rappel a 14 et 7 jours, puis chaque jour de J-3 au lendemain.
   if (now >= 600 && now < 610) {
     const end = await accessUntil(), day = (t: number) => Date.parse(new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })), days = (day(end) - day(Date.now())) / 86400000
@@ -144,5 +147,6 @@ Deno.serve(async (req: Request) => {
   }
 
   const ok = await sendDM(botToken, text)
+  await readNets(botToken)   // releve de l'audience, pour /audience
   return new Response(JSON.stringify({ sent: ok, parisHour: h }), { status: 200, headers: { 'Content-Type': 'application/json' } })
 })

@@ -1,46 +1,102 @@
 // ================================================================
-//  _shared/audience.ts — ce que chaque plateforme sait dire de l'audience.
+//  _shared/audience.ts — l'audience de la veille : site web et comptes relies, pour /audience.
+//
+//  Site : table audience, remplie par site-visit. Threads (et Facebook, Instagram des qu'ils repondent) : leurs statistiques.
+//  X, TikTok, YouTube : Buffer, qui relit chaque nuit les vues de tous les posts. Il ne connait que des totaux : les vues de la
+//  veille sont l'ecart entre deux releves, d'ou keep(), appele aussi par daily-report. Pas encore d'ecart : les vues des posts du jour.
+//  Un reseau qui ne donne pas ces chiffres (autorisation absente, page trop petite) n'est pas montre.
 // ================================================================
-import { xAccount } from './buffer.ts'
+import { gql, xAccount } from './buffer.ts'
 import { API as FACEBOOK, facebookPage } from './facebook.ts'
 import { instagram } from './instagram.ts'
-import { COOP_CHAT_ID, tg } from './publish.ts'
-import { meta } from './social.ts'
-import { API as THREADS, account } from './threads.ts'
-import { gql } from './buffer.ts'
-import { TOPICS } from './topics.ts'
+import { COOP_CHAT_ID, db, tg } from './publish.ts'
+import { accessError, meta } from './social.ts'
+import { account, API as THREADS } from './threads.ts'
 
-// Essai (x-cron-secret) : les reponses brutes, sans jamais les adresses de pagination, qui portent le jeton.
-export async function probe(token: string): Promise<unknown> {
-  const day = (n: number) => { const d = new Date(Date.now() - n * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }); return Math.floor(Date.parse(d + 'T00:00:00+01:00') / 1000) }
-  const since = String(day(1)), until = String(day(0)), out: Record<string, unknown> = {}
-  const ask = async (name: string, url: string, params: Record<string, string>) => {
-    const r = await meta(url, params)
-    out[name] = r.error || (Array.isArray(r.data?.data) ? r.data.data.map((d: any) => ({ ...d, description: undefined, title: undefined, id: undefined })) : (({ paging: _p, ...rest }) => rest)(r.data || {}))
-  }
-  const [t, f, i, x] = await Promise.all([account(), facebookPage(), instagram(), xAccount()]), jobs: Promise<void>[] = []
-  if (t) {
-    const url = THREADS + 'v1.0/' + t.id + '/threads_insights', a = { access_token: t.token }
-    jobs.push(ask('th views', url, { metric: 'views', ...a }), ask('th views hier', url, { metric: 'views', since, until, ...a }), ask('th abonnes', url, { metric: 'followers_count', ...a }), ask('th reste', url, { metric: 'likes,replies,reposts,quotes,clicks', since, until, ...a }))
-  }
-  if (f) {
-    const a = { access_token: f.token }
-    jobs.push(ask('fb page', FACEBOOK + f.id, { fields: 'followers_count,fan_count', ...a }))
-    for (const m of ['page_media_view', 'page_total_media_view_unique', 'page_views_total', 'page_daily_follows_unique']) jobs.push(ask('fb ' + m, FACEBOOK + f.id + '/insights', { metric: m, period: 'day', since, until, ...a }))
-  }
-  if (i) {
-    const a = { access_token: i.token }
-    jobs.push(ask('ig compte', FACEBOOK + i.id, { fields: 'followers_count,media_count', ...a }), ask('ig media', FACEBOOK + i.id + '/media', { fields: 'timestamp,view_count,media_product_type', limit: '4', ...a }))
-    for (const m of ['views', 'reach', 'profile_views']) jobs.push(ask('ig ' + m, FACEBOOK + i.id + '/insights', { metric: m, period: 'day', metric_type: 'total_value', since, until, ...a }))
-  }
-  if (x) {
-    const nets = Object.entries({ x: x.id, ig: x.ig?.id, tt: x.tt?.id, yt: x.yt?.id }).filter(([, id]) => id) as [string, string][]
-    const buffer = async (name: string, query: string, variables: unknown = {}) => { const r = await gql(x.token, query, variables); out[name] = r.error || r.data }
-    for (const [n, id] of nets) for (const [name, from] of [['hier', day(1)], ['7 jours', day(7)]] as const) jobs.push(buffer('buffer ' + n + ' ' + name, 'query($i: AggregatedPostMetricsInput!) { aggregatedPostMetrics(input: $i) { metrics { type value } metricsUpdatedAt } }',
-      { i: { organizationId: x.org, channelIds: [id], startDateTime: new Date(from * 1000).toISOString(), endDateTime: new Date(day(0) * 1000 - 1).toISOString() } }))
-    jobs.push(buffer('buffer schema', '{ q: __type(name: "Query") { fields { name args { name type { name ofType { name } } } } } c: __type(name: "Channel") { fields { name } } a: __type(name: "AggregatedPostMetrics") { fields { name } } }'))
-  }
-  for (const [name, chat] of [['coop', COOP_CHAT_ID], ['golden', TOPICS.find((t) => t.chatId)!.chatId!]] as const) jobs.push(tg(token, 'getChatMemberCount', { chat_id: chat }).then((n) => { out['tg ' + name] = n }))
-  await Promise.all(jobs)
+// followers : abonnes ou membres, maintenant. posts : publies la veille. error : le reseau aurait du repondre.
+export interface Stat { net: Net; views?: number; reach?: number; visits?: number; followers?: number; posts?: number; own?: boolean; total?: { day: string; n: number }; error?: string }   // own : vues des seuls posts de la veille
+export type Net = 'telegram' | 'threads' | 'x' | 'facebook' | 'instagram' | 'tiktok' | 'youtube'
+export type Days = Record<string, Record<string, number>>
+
+const HOUR = 3600000, paris = (t: number) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
+export const dayOf = (ago = 0) => new Date(Date.parse(paris(Date.now()) + 'T12:00:00Z') - ago * 24 * HOUR).toISOString().slice(0, 10)
+const midnight = (day: string) => [2, 1].map((h) => Date.parse(day + 'T00:00:00Z') - h * HOUR).find((t) => paris(t) === day && paris(t - 1) !== day)!
+const unix = (day: string) => String(midnight(day) / 1000)
+
+// Meta arrete ses journees vers 9 h du matin a Paris : celle de la veille se termine aujourd'hui.
+const metaDay = (data: any): number | undefined => (data?.data?.[0]?.values || []).find((v: any) => paris(Date.parse(v.end_time)) === dayOf(0))?.value
+const denied = (error: string) => /permission|\(#10\)|\(#100\)|\(#200\)/i.test(error)
+const failed = (r: { error: string; expired: boolean }, site: string) => r.expired ? accessError(r.error, site) : r.error && !denied(r.error) ? r.error : ''
+
+async function threads(): Promise<Stat | null> {
+  const a = await account()
+  if (!a) return null
+  const ask = (metric: string) => meta(THREADS + 'v1.0/' + a.id + '/threads_insights', { metric, access_token: a.token })
+  const [v, f] = await Promise.all([ask('views'), ask('followers_count')]), error = failed(v, 'threads.com')
+  return error ? { net: 'threads', error } : v.data ? { net: 'threads', visits: metaDay(v.data), followers: f.data?.data?.[0]?.total_value?.value } : null
+}
+async function facebook(): Promise<Stat | null> {
+  const p = await facebookPage()
+  if (!p) return null
+  const ask = (metric: string) => meta(FACEBOOK + p.id + '/insights', { metric, period: 'day', since: unix(dayOf(2)), until: unix(dayOf(-1)), access_token: p.token })
+  const [visits, views, who] = await Promise.all([ask('page_views_total'), ask('page_media_view'), meta(FACEBOOK + p.id, { fields: 'followers_count', access_token: p.token })])
+  const error = failed(visits, 'facebook.com'), s: Stat = { net: 'facebook', visits: metaDay(visits.data), views: metaDay(views.data), followers: who.data?.followers_count }
+  return error ? { net: 'facebook', error } : s.visits === undefined && s.views === undefined ? null : s   // Meta ne dit rien d'une page de moins de 100 abonnes
+}
+async function insta(): Promise<Stat | null> {
+  const a = await instagram()
+  if (!a) return null
+  const ask = (metric: string) => meta(FACEBOOK + a.id + '/insights', { metric, period: 'day', metric_type: 'total_value', since: unix(dayOf(1)), until: unix(dayOf(0)), access_token: a.token })
+  const [views, reach, visits, who] = await Promise.all([ask('views'), ask('reach'), ask('profile_views'), meta(FACEBOOK + a.id, { fields: 'followers_count', access_token: a.token })])
+  const n = (r: { data: any }) => r.data?.data?.[0]?.total_value?.value as number | undefined, error = failed(views, 'instagram.com')
+  return error ? { net: 'instagram', error } : n(views) === undefined ? null : { net: 'instagram', views: n(views), reach: n(reach), visits: n(visits), followers: who.data?.followers_count }
+}
+// Un seul appel pour les trois : posts de la veille, et total sur un an.
+async function buffer(): Promise<Stat[]> {
+  const x = await xAccount()
+  if (!x) return []
+  const nets = ([['x', x.id], ['tiktok', x.tt?.id], ['youtube', x.yt?.id]] as [Net, string | undefined][]).filter(([, id]) => id)
+  const input = (id: string | undefined, from: number, to: number) => ({ organizationId: x.org, channelIds: [id], startDateTime: new Date(from).toISOString(), endDateTime: new Date(to).toISOString() })
+  const part = (name: string) => name + ': aggregatedPostMetrics(input: $' + name + ') { metrics { type value } metricsUpdatedAt }', names = nets.flatMap(([n]) => [n, n + 'All'])
+  const r = await gql(x.token, 'query(' + names.map((n) => '$' + n + ': AggregatedPostMetricsInput!').join(', ') + ') { ' + names.map(part).join(' ') + ' }',
+    Object.fromEntries(nets.flatMap(([n, id]) => [[n, input(id, midnight(dayOf(1)), midnight(dayOf(0)) - 1)], [n + 'All', input(id, midnight(dayOf(360)), Date.now())]])))
+  if (!r.data) return /scope|permission|insight/i.test(r.error) ? [] : nets.map(([net]) => ({ net, error: r.error }))
+  return nets.map(([net]) => {
+    const get = (o: any, types: string[]): number | undefined => types.map((t) => o?.metrics?.find((m: any) => m.type === t)?.value).find((v) => typeof v === 'number')
+    const day = r.data[net], all = r.data[net + 'All'], n = get(all, ['views', 'impressions']), at = Date.parse(all?.metricsUpdatedAt || '')
+    // Buffer relit entre 23 h et 10 h : ce releve clot la journee d'avant.
+    return { net, posts: get(day, ['postCount']) || 0, views: get(day, ['views', 'impressions']) || 0, own: true, ...(at && n !== undefined ? { total: { day: paris(at - 12 * HOUR), n } } : {}) }
+  })
+}
+async function telegram(token: string): Promise<Stat | null> {
+  const n = await tg(token, 'getChatMemberCount', { chat_id: COOP_CHAT_ID })
+  return typeof n === 'number' ? { net: 'telegram', followers: n } : null
+}
+
+// Les compteurs des derniers jours. null : base injoignable.
+export async function days(): Promise<Days | null> {
+  const res = await db('audience?day=gte.' + dayOf(3) + '&select=day,what,n')
+  if (!res) return null
+  const out: Days = {}
+  for (const r of await res.json()) (out[r.day] ||= {})[r.what] = Number(r.n)
   return out
+}
+// Note abonnes et totaux de vues. Le dernier releve du jour l'emporte.
+async function keep(stats: Stat[]): Promise<void> {
+  const rows = stats.flatMap((s) => [...(typeof s.followers === 'number' ? [{ day: dayOf(0), what: 'abonnes:' + s.net, n: s.followers }] : []), ...(s.total ? [{ day: s.total.day, what: 'total:' + s.net, n: Math.round(s.total.n) }] : [])])
+  if (rows.length) await db('audience?on_conflict=day,what', { method: 'POST', body: JSON.stringify(rows) }, 'resolution=merge-duplicates,return=minimal')
+}
+// Tout ce que les reseaux disent de la veille ; ce releve est garde pour les ecarts des jours suivants.
+export async function readNets(token: string): Promise<Stat[]> {
+  const safe = <T>(p: Promise<T>, none: T) => p.catch((e) => { console.error('audience', String(e).slice(0, 200)); return none })
+  const [t, th, bu, fb, ig] = await Promise.all([safe(telegram(token), null), safe(threads(), null), safe(buffer(), []), safe(facebook(), null), safe(insta(), null)])
+  const by = (n: Net) => bu.find((s) => s.net === n) || null, stats = [t, th, by('x'), fb, ig, by('tiktok'), by('youtube')].filter((s): s is Stat => !!s)
+  await keep(stats)
+  return stats
+}
+// Vues gagnees et nouveaux abonnes de la veille, d'apres les releves gardes.
+export function compare(s: Stat, kept: Days): Stat & { gain?: number } {
+  const last = kept[dayOf(1)] || {}, before = kept[dayOf(2)] || {}, total = 'total:' + s.net, fans = 'abonnes:' + s.net
+  const seen = last[total] !== undefined && before[total] !== undefined ? { views: Math.max(0, last[total] - before[total]), own: false } : {}
+  return { ...s, ...seen, ...(last[fans] !== undefined && before[fans] !== undefined ? { gain: last[fans] - before[fans] } : {}) }
 }
