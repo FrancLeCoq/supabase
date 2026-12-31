@@ -21,7 +21,7 @@ async function call(url: string, token: string, body: unknown, headers: Record<s
     return { data: error ? null : data, error: String(error).slice(0, 200), lost: res.status >= 500 }
   } catch (_) { return { data: null, error: 'Buffer ne répond pas', lost: true } }
 }
-const gql = async (token: string, query: string, variables: unknown = {}) => {
+export const gql = async (token: string, query: string, variables: unknown = {}) => {
   const r = await call('https://api.buffer.com', token, { query, variables })
   return { ...r, data: r.data?.data ?? null }
 }
