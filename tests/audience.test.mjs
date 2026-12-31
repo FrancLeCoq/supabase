@@ -17,7 +17,8 @@ globalThis.fetch = async (u, o = {}) => {
     const r = meta[net + ' ' + what]
     return r === undefined ? J({ data: [] }) : typeof r === 'string' ? J({ error: { message: r, code: r === 'mort' ? 190 : 10 } }, 400) : J(r)
   }
-  if (u.includes('api.buffer.com')) { const b = JSON.parse(o.body); asked.push('buffer'); buf.asked = b; return typeof buf.reply === 'string' ? J({ errors: [{ message: buf.reply }] }) : J({ data: buf.reply }) }
+  if (u.includes('api.buffer.com')) { const b = JSON.parse(o.body); const all = Date.parse(b.variables.x.endDateTime) - Date.parse(b.variables.x.startDateTime) > 40 * 86400000; asked.push(all ? 'total' : 'buffer'); if (!all) buf.asked = b
+    const no = buf.no || (all && buf.noAll); return no ? J({ errors: [{ message: no }] }) : J({ data: Object.fromEntries(['x', 'tiktok', 'youtube'].map((n) => [n, buf.reply[n + (all ? 'All' : '')]])) }) }
   if (u.endsWith('/getChatMemberCount')) return J({ ok: true, result: members })
   return f0(u, o)
 }
@@ -45,7 +46,7 @@ ok('Telegram : les membres', part('Coop') === '💬 The Chicken Coop\n👥 51 me
 ok('Facebook et Instagram ne donnent rien : pas montres', !/Facebook\n|Instagram\n|permission/.test(s), s)
 ok('deux boutons', keys().map((b) => b.callback_data || b.url).join() === 'au:go,https://franclecoq.github.io/mentions.html#compteur', keys())
 ok('aucun jeton affiche', !JSON.stringify(tg).includes('SECRET'), tg)
-ok('Buffer : un seul appel, la veille a l\'heure de Paris', asked.filter((a) => a === 'buffer').length === 1 && paris(Date.parse(buf.asked.variables.x.startDateTime)) === day(1) && paris(Date.parse(buf.asked.variables.x.endDateTime)) === day(1) && paris(Date.parse(buf.asked.variables.x.startDateTime) - 1) === day(2) && buf.asked.variables.tiktokAll.channelIds[0] === 'TT', buf.asked)
+ok('Buffer : la veille a l\'heure de Paris', asked.filter((a) => /^(buffer|total)$/.test(a)).length === 2 && paris(Date.parse(buf.asked.variables.x.startDateTime)) === day(1) && paris(Date.parse(buf.asked.variables.x.endDateTime)) === day(1) && paris(Date.parse(buf.asked.variables.x.startDateTime) - 1) === day(2) && buf.asked.variables.tiktok.channelIds[0] === 'TT', buf.asked)
 const kept = (d, w) => rows.find((r) => r.day === d && r.what === w)?.n
 ok('releves gardes au bon jour', kept(day(1), 'total:x') === 22675 && kept(day(1), 'total:tiktok') === 4925 && kept(day(1), 'total:youtube') === 122 && kept(day(0), 'abonnes:telegram') === 51 && kept(day(0), 'abonnes:threads') === 2, rows)
 
@@ -56,9 +57,9 @@ ok('nouveaux membres', part('Coop').endsWith('51 membres (+3 hier)'), part('Coop
 seed(); Object.assign(meta, { 'fb page_views_total': M([{ value: 7, end_time: end(0) }]), 'fb page_media_view': M([{ value: 80, end_time: end(0) }]), 'ig views': T(90), 'ig reach': T(40), 'ig profile_views': T(3), 'ig followers_count': { followers_count: 0 } }); await cb('au:go', O)
 ok('Facebook et Instagram : montres des qu\'ils repondent', part('Facebook') === '📘 Facebook\n👁 80 vues · 👤 7 visites de ton profil · 👥 1 abonné' && part('Instagram') === '📸 Instagram\n👁 90 vues · 📣 40 personnes touchées · 👤 3 visites de ton profil · 👥 0 abonné', plain())
 
-seed(); meta['th views'] = 'mort'; buf.reply = 'Buffer <dort>'; rows = []; await cb('au:go', O)
+seed(); meta['th views'] = 'mort'; buf.no = 'Buffer <dort>'; rows = []; await cb('au:go', O)
 ok('jeton mort, Buffer en panne : dit en clair', /⚠️ jeton expiré/.test(part('Threads')) && /Buffer &lt;dort&gt;/.test(text()) && /0 visiteur · 👁 0 page vue/.test(part('Site')), plain())
-seed(); buf.reply = 'INSUFFICIENT_SCOPE insights:read'; await cb('au:go', O); ok('cle Buffer sans statistiques : X, TikTok et YouTube pas montres', !/𝕏|TikTok|YouTube/.test(plain().replace(/Venus de.*/, '')), plain())
+seed(); buf.noAll = 'periode refusee'; await cb('au:go', O); ok('total refuse par Buffer : les vues de la veille restent', /737 vues/.test(part('𝕏')) && kept(day(1), 'total:x') === undefined, plain())
 seed(); down = true; await cb('au:go', O); ok('base injoignable : les reseaux restent', /Base injoignable/.test(plain()) && /4 visites/.test(plain()), plain())
 seed(); accounts = {}; members = 'x'; await cb('au:go', O); ok('aucun reseau relie : le site seul', /12 visiteurs/.test(plain()) && !/Threads|Coop/.test(plain()), plain())
 seed(); await send(msg({ text: '/audience' }, 42)); await cb('au:go', 42); ok('un autre que le owner : rien', !tg.some((t) => /Audience/.test(t[1]?.text || '')) && !asked.length, tg)
