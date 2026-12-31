@@ -18,7 +18,7 @@ function site(kept: Days): string {
   const d = kept[dayOf(1)] || {}, now = kept[dayOf(0)]?.visiteurs || 0
   const top = (kind: string, names: Record<string, string>) => Object.entries(d).filter(([k]) => k.startsWith(kind + ':')).sort((a, b) => b[1] - a[1]).map(([k, n]) => ({ n, name: names[k.slice(kind.length + 1)] || k })), games = top('joue', SITE_GAMES), from = top('de', FROM)
   return '🌐 <b>Site internet</b>\n' + [
-    dayOf(1) < SINCE ? '🆕 Compteur posé aujourd\'hui : le premier bilan complet arrive demain.' : '👥 ' + many(d.visiteurs || 0, 'visiteur') + ' · 👁 ' + many(d.vues || 0, 'page vue', 'pages vues'),
+    dayOf(1) < SINCE ? '🆕 Compteur posé aujourd\'hui : le premier bilan arrive demain.' : dayOf(1) === SINCE ? '👥 ' + many(d.visiteurs || 0, 'visiteur') + ' · 👁 ' + many(d.vues || 0, 'page vue', 'pages vues') + ' (compteur posé à 14 h 45)' : '👥 ' + many(d.visiteurs || 0, 'visiteur') + ' · 👁 ' + many(d.vues || 0, 'page vue', 'pages vues'),
     games.length ? '🎮 ' + many(games.reduce((s, g) => s + g.n, 0), 'partie lancée', 'parties lancées') + ' : ' + games.slice(0, 3).map((g) => g.name + ' ' + num(g.n)).join(', ') : '',
     from.length ? '↗️ Venus de : ' + from.slice(0, 4).map((f) => f.name + ' ' + num(f.n)).join(', ') : '',
     now ? '⏳ Aujourd\'hui, pour l\'instant : ' + many(now, 'visiteur') : '',

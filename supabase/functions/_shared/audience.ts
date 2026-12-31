@@ -26,7 +26,10 @@ const unix = (day: string) => String(midnight(day) / 1000)
 // Meta arrete ses journees vers 9 h du matin a Paris : celle de la veille se termine aujourd'hui.
 const metaDay = (data: any): number | undefined => (data?.data?.[0]?.values || []).find((v: any) => paris(Date.parse(v.end_time)) === dayOf(0))?.value
 const denied = (error: string) => /permission|\(#10\)|\(#100\)|\(#200\)/i.test(error)
-const failed = (r: { error: string; expired: boolean }, site: string) => r.expired ? accessError(r.error, site) : r.error && !denied(r.error) ? r.error : ''
+const failed = (r: { error: string; expired: boolean }, site: string) => {
+  if (r.error) console.error('audience:', site, r.error)   // un refus n'est pas affiche : il reste au journal
+  return r.expired ? accessError(r.error, site) : denied(r.error) ? '' : r.error
+}
 
 async function threads(): Promise<Stat | null> {
   const a = await account()
@@ -51,21 +54,21 @@ async function insta(): Promise<Stat | null> {
   const n = (r: { data: any }) => r.data?.data?.[0]?.total_value?.value as number | undefined, error = failed(views, 'instagram.com')
   return error ? { net: 'instagram', error } : n(views) === undefined ? null : { net: 'instagram', views: n(views), reach: n(reach), visits: n(visits), followers: who.data?.followers_count }
 }
-// Un seul appel pour les trois : posts de la veille, et total sur un an.
+// Deux appels pour les trois : posts de la veille, et total sur un an. Sans le second, les vues de la veille restent.
 async function buffer(): Promise<Stat[]> {
   const x = await xAccount()
   if (!x) return []
   const nets = ([['x', x.id], ['tiktok', x.tt?.id], ['youtube', x.yt?.id]] as [Net, string | undefined][]).filter(([, id]) => id)
-  const input = (id: string | undefined, from: number, to: number) => ({ organizationId: x.org, channelIds: [id], startDateTime: new Date(from).toISOString(), endDateTime: new Date(to).toISOString() })
-  const part = (name: string) => name + ': aggregatedPostMetrics(input: $' + name + ') { metrics { type value } metricsUpdatedAt }', names = nets.flatMap(([n]) => [n, n + 'All'])
-  const r = await gql(x.token, 'query(' + names.map((n) => '$' + n + ': AggregatedPostMetricsInput!').join(', ') + ') { ' + names.map(part).join(' ') + ' }',
-    Object.fromEntries(nets.flatMap(([n, id]) => [[n, input(id, midnight(dayOf(1)), midnight(dayOf(0)) - 1)], [n + 'All', input(id, midnight(dayOf(360)), Date.now())]])))
-  if (!r.data) return /scope|permission|insight/i.test(r.error) ? [] : nets.map(([net]) => ({ net, error: r.error }))
+  const ask = (from: number, to: number) => gql(x.token, 'query(' + nets.map(([n]) => '$' + n + ': AggregatedPostMetricsInput!').join(', ') + ') { ' + nets.map(([n]) => n + ': aggregatedPostMetrics(input: $' + n + ') { metrics { type value } metricsUpdatedAt }').join(' ') + ' }',
+    Object.fromEntries(nets.map(([n, id]) => [n, { organizationId: x.org, channelIds: [id], startDateTime: new Date(from).toISOString(), endDateTime: new Date(to).toISOString() }])))
+  const [day, all] = await Promise.all([ask(midnight(dayOf(1)), midnight(dayOf(0)) - 1), ask(midnight(dayOf(360)), Date.now())])
+  if (all.error) console.error('audience: total Buffer', all.error)
   return nets.map(([net]) => {
+    if (!day.data) return { net, error: day.error }
     const get = (o: any, types: string[]): number | undefined => types.map((t) => o?.metrics?.find((m: any) => m.type === t)?.value).find((v) => typeof v === 'number')
-    const day = r.data[net], all = r.data[net + 'All'], n = get(all, ['views', 'impressions']), at = Date.parse(all?.metricsUpdatedAt || '')
+    const d = day.data[net], a = all.data?.[net], n = get(a, ['views', 'impressions']), at = Date.parse(a?.metricsUpdatedAt || '')
     // Buffer relit entre 23 h et 10 h : ce releve clot la journee d'avant.
-    return { net, posts: get(day, ['postCount']) || 0, views: get(day, ['views', 'impressions']) || 0, own: true, ...(at && n !== undefined ? { total: { day: paris(at - 12 * HOUR), n } } : {}) }
+    return { net, posts: get(d, ['postCount']) || 0, views: get(d, ['views', 'impressions']) || 0, own: true, ...(at && n !== undefined ? { total: { day: paris(at - 12 * HOUR), n } } : {}) }
   })
 }
 async function telegram(token: string): Promise<Stat | null> {
