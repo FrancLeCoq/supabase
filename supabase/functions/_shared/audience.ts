@@ -14,7 +14,7 @@ import { accessError, meta } from './social.ts'
 import { account, API as THREADS } from './threads.ts'
 
 // followers : abonnes ou membres, maintenant. posts : publies la veille. error : le reseau aurait du repondre.
-export interface Stat { net: Net; views?: number; reach?: number; visits?: number; followers?: number; posts?: number; own?: boolean; total?: { day: string; n: number }; error?: string }   // own : vues des seuls posts de la veille
+export interface Stat { net: Net; views?: number; reach?: number; visits?: number; followers?: number; posts?: number; own?: boolean; total?: { day: string; n: Record<string, number> }; error?: string }   // own : vues des seuls posts de la veille ; total : par date de debut
 export type Net = 'telegram' | 'threads' | 'x' | 'facebook' | 'instagram' | 'tiktok' | 'youtube'
 export type Days = Record<string, Record<string, number>>
 
@@ -54,21 +54,26 @@ async function insta(): Promise<Stat | null> {
   const n = (r: { data: any }) => r.data?.data?.[0]?.total_value?.value as number | undefined, error = failed(views, 'instagram.com')
   return error ? { net: 'instagram', error } : n(views) === undefined ? null : { net: 'instagram', views: n(views), reach: n(reach), visits: n(visits), followers: who.data?.followers_count }
 }
-// Deux appels pour les trois : posts de la veille, et total sur un an. Sans le second, les vues de la veille restent.
+// Deux appels pour les trois : posts de la veille, et totaux. Sans le second, les vues de la veille restent.
+// Buffer gratuit s'arrete a 31 jours : trois totaux, depuis trois jours de suite, pour que deux releves voisins en aient toujours un
+// qui compte les memes posts.
+const FROM = [29, 28, 27]
 async function buffer(): Promise<Stat[]> {
   const x = await xAccount()
   if (!x) return []
   const nets = ([['x', x.id], ['tiktok', x.tt?.id], ['youtube', x.yt?.id]] as [Net, string | undefined][]).filter(([, id]) => id)
-  const ask = (from: number, to: number) => gql(x.token, 'query(' + nets.map(([n]) => '$' + n + ': AggregatedPostMetricsInput!').join(', ') + ') { ' + nets.map(([n]) => n + ': aggregatedPostMetrics(input: $' + n + ') { metrics { type value } metricsUpdatedAt }').join(' ') + ' }',
-    Object.fromEntries(nets.map(([n, id]) => [n, { organizationId: x.org, channelIds: [id], startDateTime: new Date(from).toISOString(), endDateTime: new Date(to).toISOString() }])))
-  const [day, all] = await Promise.all([ask(midnight(dayOf(1)), midnight(dayOf(0)) - 1), ask(midnight(dayOf(360)), Date.now())])
+  const ask = (froms: number[], to: number) => {
+    const all = nets.flatMap(([n, id]) => froms.map((from, i) => [n + i, { organizationId: x.org, channelIds: [id], startDateTime: new Date(from).toISOString(), endDateTime: new Date(to).toISOString() }] as const))
+    return gql(x.token, 'query(' + all.map(([n]) => '$' + n + ': AggregatedPostMetricsInput!').join(', ') + ') { ' + all.map(([n]) => n + ': aggregatedPostMetrics(input: $' + n + ') { metrics { type value } metricsUpdatedAt }').join(' ') + ' }', Object.fromEntries(all))
+  }
+  const [day, all] = await Promise.all([ask([midnight(dayOf(1))], midnight(dayOf(0)) - 1), ask(FROM.map((ago) => midnight(dayOf(ago))), Date.now())])
   if (all.error) console.error('audience: total Buffer', all.error)
   return nets.map(([net]) => {
     if (!day.data) return { net, error: day.error }
     const get = (o: any, types: string[]): number | undefined => types.map((t) => o?.metrics?.find((m: any) => m.type === t)?.value).find((v) => typeof v === 'number')
-    const d = day.data[net], a = all.data?.[net], n = get(a, ['views', 'impressions']), at = Date.parse(a?.metricsUpdatedAt || '')
+    const d = day.data[net + '0'], at = Date.parse(all.data?.[net + '0']?.metricsUpdatedAt || ''), n = Object.fromEntries(FROM.map((ago, i) => [dayOf(ago), get(all.data?.[net + i], ['views', 'impressions'])]).filter(([, v]) => v !== undefined))
     // Buffer relit entre 23 h et 10 h : ce releve clot la journee d'avant.
-    return { net, posts: get(d, ['postCount']) || 0, views: get(d, ['views', 'impressions']) || 0, own: true, ...(at && n !== undefined ? { total: { day: paris(at - 12 * HOUR), n } } : {}) }
+    return { net, posts: get(d, ['postCount']) || 0, views: get(d, ['views', 'impressions']) || 0, own: true, ...(at ? { total: { day: paris(at - 12 * HOUR), n } } : {}) }
   })
 }
 async function telegram(token: string): Promise<Stat | null> {
@@ -86,7 +91,7 @@ export async function days(): Promise<Days | null> {
 }
 // Note abonnes et totaux de vues. Le dernier releve du jour l'emporte.
 async function keep(stats: Stat[]): Promise<void> {
-  const rows = stats.flatMap((s) => [...(typeof s.followers === 'number' ? [{ day: dayOf(0), what: 'abonnes:' + s.net, n: s.followers }] : []), ...(s.total ? [{ day: s.total.day, what: 'total:' + s.net, n: Math.round(s.total.n) }] : [])])
+  const rows = stats.flatMap((s) => [...(typeof s.followers === 'number' ? [{ day: dayOf(0), what: 'abonnes:' + s.net, n: s.followers }] : []), ...Object.entries(s.total?.n || {}).map(([from, n]) => ({ day: s.total!.day, what: 'total:' + s.net + ':' + from, n: Math.round(n) }))])
   if (rows.length) await db('audience?on_conflict=day,what', { method: 'POST', body: JSON.stringify(rows) }, 'resolution=merge-duplicates,return=minimal')
 }
 // Tout ce que les reseaux disent de la veille ; ce releve est garde pour les ecarts des jours suivants.
@@ -99,7 +104,7 @@ export async function readNets(token: string): Promise<Stat[]> {
 }
 // Vues gagnees et nouveaux abonnes de la veille, d'apres les releves gardes.
 export function compare(s: Stat, kept: Days): Stat & { gain?: number } {
-  const last = kept[dayOf(1)] || {}, before = kept[dayOf(2)] || {}, total = 'total:' + s.net, fans = 'abonnes:' + s.net
-  const seen = last[total] !== undefined && before[total] !== undefined ? { views: Math.max(0, last[total] - before[total]), own: false } : {}
+  const last = kept[dayOf(1)] || {}, before = kept[dayOf(2)] || {}, fans = 'abonnes:' + s.net, total = Object.keys(last).filter((k) => k.startsWith('total:' + s.net + ':') && before[k] !== undefined).sort()[0]
+  const seen = total ? { views: Math.max(0, last[total] - before[total]), own: false } : {}
   return { ...s, ...seen, ...(last[fans] !== undefined && before[fans] !== undefined ? { gain: last[fans] - before[fans] } : {}) }
 }

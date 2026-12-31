@@ -1,6 +1,6 @@
 -- Audience du site et des comptes, pour /audience. Que des totaux par jour (heure de Paris) : aucune ligne par visiteur, aucune adresse IP.
 --   vues, visiteurs, page:<nom>, jeu:<nom>, joue:<nom>, langue:<fr|en>, de:<provenance>   site web (fonction site-visit)
---   abonnes:<reseau>, total:<reseau>                                                      releves de 13 h et 22h55 (daily-report) et de /audience
+--   abonnes:<reseau>, total:<reseau>:<posts depuis le>                                    releves de 13 h et 22h55 (daily-report) et de /audience
 create table if not exists public.audience (
   day date not null default (timezone('Europe/Paris', now()))::date,
   what text not null check (length(what) <= 40),
