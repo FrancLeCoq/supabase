@@ -1,7 +1,7 @@
 // ================================================================
 //  news.ts — actu F1 / MotoGP de 14h20 (cron) : la plus forte des deux, publiee directement.
 //  A la demande : « Actu auto » de /postauto, fonction « breaking-news ». Les deux partagent la meme
-//  memoire (daily_news_log) : une actu publiee ces 7 derniers jours n'est jamais reprise.
+//  memoire (daily_news_log) : une actu publiee ces 7 derniers jours ne revient que par un vrai complement (news.ts, COMPLEMENT).
 // ================================================================
 import type { Picture } from '../_shared/article-image.ts'
 import { focusOn, stopped } from '../_shared/feeds.ts'

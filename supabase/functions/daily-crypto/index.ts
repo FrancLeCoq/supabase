@@ -26,7 +26,8 @@
 import { esc, formatCall, isNone, proofread, stripTags } from '../_shared/ai.ts'
 import { focusOn, off } from '../_shared/feeds.ts'
 import { type Carry, closeJob, findStory, type Job, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
-import { logTopic, markSent, sendDraft } from '../_shared/publish.ts'
+import { logTopic, markSent, type Photo, sendDraft } from '../_shared/publish.ts'
+import type { Tag } from '../_shared/photo-title.ts'
 import { publishNews } from '../_shared/social.ts'
 import { size } from '../_shared/threads.ts'
 
@@ -85,12 +86,12 @@ async function extraFacts(prompt: string, carry: Carry): Promise<{ facts: string
   return { facts: step.found?.text || '' }
 }
 
-// Crypto Morning / Midday : format epure (accroche + explication). Le titre est
-// deja dans le bandeau image de la rubrique.
-async function generateNews(carry: Carry, job?: Job): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; next?: Next; job?: number; review?: boolean }> {
-  const s = await findStory({ carry, job, photo: false, mode: 'scheduled', topic: 'crypto news', covered: await published('news'), prompt: searchPromptNews(), press: { beat: 'crypto', brief: CRYPTO_BRIEF, focus: await focusOn('crypto') }, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
+// Crypto Morning / Midday : accroche + explication, et la photo de l'actu avec son titre, comme le World Roost.
+// Aucune photo convaincante : le texte part seul.
+async function generateNews(carry: Carry, job?: Job): Promise<{ ok: boolean; en: string; fr: string; logText: string; reason: string; photo: Photo; tag: Tag; credit: string; imageUrl: string; trace: string[]; next?: Next; job?: number; review?: boolean }> {
+  const s = await findStory({ carry, job, mode: 'scheduled', topic: 'crypto news', covered: await published('news'), prompt: searchPromptNews(), press: { beat: 'crypto', brief: CRYPTO_BRIEF, focus: await focusOn('crypto') }, extra: ['- Never say "moon", "pump", "buy" or "sell" as advice.'] })
   if (!s.ok) console.error('daily-crypto news:', s.trace.join(' / '))
-  return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, next: s.next, job: s.job, review: s.review }
+  return { ok: s.ok, en: s.en, fr: s.fr, logText: s.logText, reason: s.reason, photo: s.picture, tag: s.tag, credit: s.picture?.credit || '', imageUrl: s.picture?.url || '', trace: s.trace, next: s.next, job: s.job, review: s.review }
 }
 
 // == CRYPTO EVENING (laius marches + crypto, puis % en direct) ==
@@ -298,7 +299,7 @@ Deno.serve(async (req: Request) => {
   if (dryRun) {
     const r: any = await gen()
     const en = r.en || r.text || ''
-    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr, social: r.social, threads: r.threads, x: r.x }, null, 2),
+    return new Response(JSON.stringify({ kind, ok: r.ok, reason: r.reason, length: en.length, en, fr: r.fr, tag: r.tag, imageUrl: r.imageUrl, trace: r.trace, social: r.social, threads: r.threads, x: r.x }, null, 2),
       { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
@@ -311,14 +312,14 @@ Deno.serve(async (req: Request) => {
       const en = result.en, frText = result.fr
       if (!await closeJob(result.job)) return   // deja publie par une autre execution
       if (result.review) {
-        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: null, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider' })
+        await sendDraft(botToken, { en, fr: frText, threadId: CRYPTO_THREAD_EN, photo: result.photo, tag: result.tag, logSlot: kind, logText: result.logText, label: '⚠️ Crypto — aucun article retrouvé, à toi de valider' })
         return
       }
       // EN (défaut) -> The Chicken Coop, Crypto Coop — bouton 🇬🇧/🇫🇷 pré-enregistré.
-      if (!await publishNews(botToken, 'crypto', { threadId: CRYPTO_THREAD_EN, photo: null, en, fr: frText }, { fr: result.social, x: result.x, threads: result.threads })) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse, ou rubrique arretee'); return }
-      await logTopic(kind, result.logText || stripTags(en))
+      if (!await publishNews(botToken, 'crypto', { threadId: CRYPTO_THREAD_EN, photo: result.photo || null, tag: result.tag, credit: result.credit, en, fr: frText }, { fr: result.social, x: result.x, threads: result.threads })) { console.error('daily-crypto[' + kind + '] envoi Telegram refuse, ou rubrique arretee'); return }
+      await logTopic(kind, result.logText || stripTags(en), result.imageUrl, result.credit)
       await markSent(KIND_JOB[kind] || ('crypto-' + kind))
-      console.log('daily-crypto[' + kind + '] posté:', (result.logText || stripTags(en)).slice(0, 80))
+      console.log('daily-crypto[' + kind + '] posté:', (result.logText || stripTags(en)).slice(0, 80), 'photo:', !!result.photo, (result.trace || []).join(' / '))
     } catch (e) { console.error('daily-crypto[' + kind + '] bg exception:', String(e)) }
   })()
   ;(globalThis as any).EdgeRuntime?.waitUntil?.(bg)

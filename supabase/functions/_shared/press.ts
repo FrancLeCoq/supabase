@@ -167,7 +167,7 @@ export async function pressEvents(o: Press, covered: string[], days: number, tol
   const [chosen, out] = await Promise.all([Promise.all(focus.map((f) => followUp(f, wide, told))), formatCall([
     'You are the news editor of a channel that publishes ONE important and fresh story at a time. It is ' + when(now) + ' in Paris.',
     'WHAT THIS EDITION WANTS: ' + o.brief, '',
-    'ALREADY PUBLISHED (day/month), never again unless something important has happened since:', ...(covered.length ? covered.slice(-70).map((c) => '- ' + c) : ['(nothing yet)']), '',
+    'ALREADY PUBLISHED (day/month), never again unless ' + (/^(f1|motogp|racing)$/.test(o.beat) ? 'the headlines bring a solid new fact about it (official confirmation, signature, contract terms, replacement, medical report, return date, penalty, appeal): then the event is that new fact, told alone:' : 'something important has happened since:'), ...(covered.length ? covered.slice(-70).map((c) => '- ' + c) : ['(nothing yet)']), '',
     'PRESS HEADLINES (number | outlet | published | headline):',
     ...list.map((a, i) => (i + 1) + ' | ' + host(a.url) + ' | ' + when(a.at).slice(5) + ' | ' + a.title.slice(0, 160)), '',
     'Group the headlines that report the SAME precise event, in French or in English, then give the ' + RANKED + ' most important events that fit this edition, the most important first.',
