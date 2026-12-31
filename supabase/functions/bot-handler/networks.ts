@@ -74,8 +74,8 @@ const ASK: Record<Vault, string> = {
   facebook: '📘 <b>Relier la page Facebook</b>\n\nEnvoie-moi, dans <b>un seul message</b> et dans l\'ordre que tu veux :\n• le <b>jeton</b> (developers.facebook.com/tools/explorer : choisis ton application, puis génère-le)\n• l\'<b>identifiant de l\'application</b>\n• sa <b>clé secrète</b> (32 caractères)\n\n♾️ Ou un <b>jeton permanent</b>, tout seul : celui d\'un utilisateur système de Meta Business, créé sans date de fin. Plus rien à refaire tous les 90 jours.\n\nInstagram suit automatiquement.',
   buffer: '𝕏 <b>Relier X par Buffer</b>\n\nEnvoie-moi la <b>clé d\'API</b> de ton compte Buffer. Instagram, TikTok et YouTube suivent automatiquement s\'ils sont dans ce Buffer.',
 }
-// Autorisations a cocher en generant le jeton : celles d'aujourd'hui, plus celles qui manquent. Les dernieres servent a /delete.
-const RIGHTS: Partial<Record<Vault, string[]>> = { threads: ['threads_basic', 'threads_content_publish', 'threads_delete'], facebook: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'instagram_manage_contents'] }
+// Autorisations a cocher en generant le jeton : celles d'aujourd'hui, plus celles qui manquent. Les dernieres servent a /delete et a /audience.
+const RIGHTS: Partial<Record<Vault, string[]>> = { threads: ['threads_basic', 'threads_content_publish', 'threads_delete'], facebook: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish', 'instagram_manage_contents', 'instagram_manage_insights', 'read_insights'] }
 async function ticks(vault: Vault): Promise<string> {
   const need = RIGHTS[vault]
   if (!need) return ''

@@ -1,0 +1,65 @@
+// /audience : les chiffres de la veille, site et reseaux ; ceux qui ne donnent rien ne sont pas montres.
+import { cb, db, msg, O, ok, tg, fin, send, F } from './outils/complet.mjs'
+
+const paris = (t) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }), day = (ago) => new Date(Date.parse(paris(Date.now()) + 'T12:00:00Z') - ago * 86400000).toISOString().slice(0, 10)
+const J = (o, s = 200) => Response.json(o, { status: s }), f0 = globalThis.fetch
+let accounts, meta, buf, asked, rows, down, members
+globalThis.fetch = async (u, o = {}) => {
+  u = String(u); const q = new URL(u).searchParams
+  if (u.includes('/rpc/social_account')) return J(accounts[JSON.parse(o.body).p_name] || null)
+  if (u.includes('/rest/v1/audience')) {
+    if (down) return J({}, 500)
+    if (o.method === 'POST') { for (const r of JSON.parse(o.body)) { rows = rows.filter((x) => x.day !== r.day || x.what !== r.what); rows.push(r) } return new Response(null, { status: 201 }) }
+    return J(rows.filter((r) => r.day >= q.get('day').slice(4)))
+  }
+  if (/graph\.(facebook|threads)/.test(u)) {
+    const net = u.includes('threads.net') ? 'th' : u.includes('/IG') ? 'ig' : 'fb', what = q.get('metric') || q.get('fields'); asked.push(net + ' ' + what)
+    const r = meta[net + ' ' + what]
+    return r === undefined ? J({ data: [] }) : typeof r === 'string' ? J({ error: { message: r, code: r === 'mort' ? 190 : 10 } }, 400) : J(r)
+  }
+  if (u.includes('api.buffer.com')) { const b = JSON.parse(o.body); asked.push('buffer'); buf.asked = b; return typeof buf.reply === 'string' ? J({ errors: [{ message: buf.reply }] }) : J({ data: buf.reply }) }
+  if (u.endsWith('/getChatMemberCount')) return J({ ok: true, result: members })
+  return f0(u, o)
+}
+const end = (ago) => day(ago) + 'T08:00:00+0000', M = (n) => ({ data: [{ name: 'm', values: n }] }), T = (value) => ({ data: [{ total_value: { value } }] }), A = (day, what, n) => ({ day, what, n })
+const B = (posts, views, type = 'views', at = '') => ({ metrics: [{ type: 'postCount', value: posts }, { type, value: views }, { type: 'reactions', value: 9 }], metricsUpdatedAt: at })
+const seed = () => {
+  tg.length = 0; asked = []; down = false; members = 51
+  accounts = { threads: { token: 'SECRET', id: 'TH', username: 'c' }, facebook: { token: 'SECRET', id: 'FB', name: 'P' }, instagram: { token: 'SECRET', id: 'IG', username: 'i' }, buffer: { token: 'SECRET', id: 'XID', org: 'ORG', name: 'x', tt: { id: 'TT' }, yt: { id: 'YT' } } }
+  meta = { 'th views': M([{ value: 13, end_time: end(1) }, { value: 4, end_time: end(0) }]), 'th followers_count': T(2), 'fb followers_count': { followers_count: 1 }, 'ig views': '(#10) Application does not have permission for this action' }
+  buf = { reply: { x: B(14, 737, 'impressions'), xAll: B(136, 22675, 'impressions', day(0) + 'T08:31:16Z'), tiktok: B(1, 0), tiktokAll: B(27, 4925, 'views', day(0) + 'T02:03:19Z'), youtube: B(0, 0), youtubeAll: B(4, 122, 'views', day(1) + 'T21:59:07Z') } }
+  rows = [A(day(1), 'visiteurs', 12), A(day(1), 'vues', 45), A(day(1), 'page:actu', 30), A(day(1), 'joue:tamagotchi', 4), A(day(1), 'joue:ormuz', 1), A(day(1), 'de:x', 5), A(day(1), 'de:direct', 6), A(day(1), 'de:recherche', 1), A(day(0), 'visiteurs', 3), A(day(2), 'visiteurs', 99)]
+}
+const text = () => tg.filter((t) => /^(sendMessage|editMessageText)$/.test(t[0])).at(-1)?.[1].text || '', keys = () => tg.filter((t) => /^(sendMessage|editMessageText)$/.test(t[0])).at(-1)?.[1].reply_markup?.inline_keyboard.flat() || []
+const plain = () => text().replace(/<[^>]+>/g, ''), part = (n) => plain().split('\n\n').find((p) => p.split('\n')[0].includes(n)) || '', RealDate = Date
+// Le compteur du site n'existe que depuis le 31 decembre 2026 : les essais se passent apres.
+const later = Date.parse('2027-01-20T12:00:00Z') > RealDate.now()
+if (later) { const shift = Date.parse('2027-01-20T11:00:00Z') - RealDate.now(); globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])) } static now() { return RealDate.now() + shift } } }
+
+seed(); await send(msg({ text: '/audience' })); let s = plain()
+ok('releve annonce, puis affiche au meme endroit', tg[0][0] === 'sendMessage' && /Je relève/.test(tg[0][1].text) && tg.at(-1)[0] === 'editMessageText', tg)
+ok('site : visiteurs, pages, jeux, provenance, et aujourd\'hui', part('Site internet') === '🌐 Site internet\n👥 12 visiteurs · 👁 45 pages vues\n🎮 5 parties lancées : Tamagotchi 4, Ormuz 1\n↗️ Venus de : accès direct 6, X 5, moteurs de recherche 1\n⏳ Aujourd\'hui, pour l\'instant : 3 visiteurs', part('Site internet'))
+ok('Threads : la journee de Meta qui finit ce matin', part('Threads') === '🧵 Threads\n👤 4 visites de ton profil · 👥 2 abonnés', part('Threads'))
+ok('premier jour : les vues des posts de la veille', part('𝕏') === '𝕏\n👁 737 vues sur 14 posts d\'hier' && part('TikTok') === '🎵 TikTok\n👁 0 vue sur 1 vidéo d\'hier' && part('YouTube') === '▶️ YouTube\n👁 Rien publié hier', s)
+ok('Telegram : les membres', part('Coop') === '💬 The Chicken Coop\n👥 51 membres', part('Coop'))
+ok('Facebook et Instagram ne donnent rien : pas montres', !/Facebook\n|Instagram\n|permission/.test(s), s)
+ok('deux boutons', keys().map((b) => b.callback_data || b.url).join() === 'au:go,https://franclecoq.github.io/mentions.html#compteur', keys())
+ok('aucun jeton affiche', !JSON.stringify(tg).includes('SECRET'), tg)
+ok('Buffer : un seul appel, la veille a l\'heure de Paris', asked.filter((a) => a === 'buffer').length === 1 && paris(Date.parse(buf.asked.variables.x.startDateTime)) === day(1) && paris(Date.parse(buf.asked.variables.x.endDateTime)) === day(1) && paris(Date.parse(buf.asked.variables.x.startDateTime) - 1) === day(2) && buf.asked.variables.tiktokAll.channelIds[0] === 'TT', buf.asked)
+const kept = (d, w) => rows.find((r) => r.day === d && r.what === w)?.n
+ok('releves gardes au bon jour', kept(day(1), 'total:x') === 22675 && kept(day(1), 'total:tiktok') === 4925 && kept(day(1), 'total:youtube') === 122 && kept(day(0), 'abonnes:telegram') === 51 && kept(day(0), 'abonnes:threads') === 2, rows)
+
+seed(); rows.push(A(day(2), 'total:x', 21000), A(day(2), 'total:youtube', 130), A(day(1), 'abonnes:telegram', 50), A(day(2), 'abonnes:telegram', 47)); await cb('au:go', O)
+ok('ensuite : les vues gagnees par tous les posts', part('𝕏') === '𝕏\n👁 ' + (1675).toLocaleString('fr-FR').replace(/\s/g, ' ') + ' vues · 14 posts' && part('YouTube') === '▶️ YouTube\n👁 0 vue', plain())
+ok('nouveaux membres', part('Coop').endsWith('51 membres (+3 hier)'), part('Coop'))
+
+seed(); Object.assign(meta, { 'fb page_views_total': M([{ value: 7, end_time: end(0) }]), 'fb page_media_view': M([{ value: 80, end_time: end(0) }]), 'ig views': T(90), 'ig reach': T(40), 'ig profile_views': T(3), 'ig followers_count': { followers_count: 0 } }); await cb('au:go', O)
+ok('Facebook et Instagram : montres des qu\'ils repondent', part('Facebook') === '📘 Facebook\n👁 80 vues · 👤 7 visites de ton profil · 👥 1 abonné' && part('Instagram') === '📸 Instagram\n👁 90 vues · 📣 40 personnes touchées · 👤 3 visites de ton profil · 👥 0 abonné', plain())
+
+seed(); meta['th views'] = 'mort'; buf.reply = 'Buffer <dort>'; rows = []; await cb('au:go', O)
+ok('jeton mort, Buffer en panne : dit en clair', /⚠️ jeton expiré/.test(part('Threads')) && /Buffer &lt;dort&gt;/.test(text()) && /0 visiteur · 👁 0 page vue/.test(part('Site')), plain())
+seed(); buf.reply = 'INSUFFICIENT_SCOPE insights:read'; await cb('au:go', O); ok('cle Buffer sans statistiques : X, TikTok et YouTube pas montres', !/𝕏|TikTok|YouTube/.test(plain().replace(/Venus de.*/, '')), plain())
+seed(); down = true; await cb('au:go', O); ok('base injoignable : les reseaux restent', /Base injoignable/.test(plain()) && /4 visites/.test(plain()), plain())
+seed(); accounts = {}; members = 'x'; await cb('au:go', O); ok('aucun reseau relie : le site seul', /12 visiteurs/.test(plain()) && !/Threads|Coop/.test(plain()), plain())
+seed(); await send(msg({ text: '/audience' }, 42)); await cb('au:go', 42); ok('un autre que le owner : rien', !tg.some((t) => /Audience/.test(t[1]?.text || '')) && !asked.length, tg)
+fin()

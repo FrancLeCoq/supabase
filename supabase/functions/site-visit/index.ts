@@ -7,10 +7,11 @@
 //  Seuls les noms connus sont comptes ; les robots et les autres sites ne le sont pas.
 // ================================================================
 import { db } from '../_shared/publish.ts'
+import { SITE_GAMES } from '../_shared/site-games.ts'
 
 const SITE = 'https://franclecoq.github.io'
 const PAGES = ['actu', 'franc', 'jeux', 'nous', 'wallet', 'mentions']
-export const GAMES = ['francrun', 'ormuz', 'tamagotchi', 'blast', 'fight', 'solitaire', 'snake', 'eggsponential', 'motus', 'motsmeles', 'hang', 'reflex', 'memory', 'mines', 'eggclicker', 'sudoku', 'mastermind']
+const GAMES = Object.keys(SITE_GAMES)
 const FROM: [RegExp, string][] = [
   [/(^|\.)(t\.co|x\.com|twitter\.com)$/, 'x'], [/(^|\.)(facebook\.com|fb\.me)$/, 'facebook'], [/(^|\.)instagram\.com$/, 'instagram'], [/(^|\.)threads\.(net|com)$/, 'threads'],
   [/(^|\.)tiktok\.com$/, 'tiktok'], [/(^|\.)(youtube\.com|youtu\.be)$/, 'youtube'], [/(^|\.)(t\.me|telegram\.(org|me)|org\.telegram.*)$/, 'telegram'],
