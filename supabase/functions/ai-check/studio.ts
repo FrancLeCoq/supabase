@@ -19,11 +19,12 @@ export async function listen(o: { id: number; mime?: string; ask: string; model?
   const j = await res.json().catch(() => null)
   return { http: res.status, text: j?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || JSON.stringify(j).slice(0, 600), use: j?.usageMetadata }
 }
-// request : corps complet de generateContent. Rend un lien de lecture prive, valable deux heures.
+// request : corps complet de generateContent. Rend le texte du modele, ou un lien de lecture prive, valable deux heures.
 export async function say(o: { model: string; request: unknown }, key: string) {
   const t0 = Date.now(), res = await post(o.model, key, o.request), j = await res.json().catch(() => null)
   const parts = (j?.candidates?.[0]?.content?.parts || []).filter((p: any) => p.inlineData?.data)
-  if (!parts.length) return { http: res.status, error: JSON.stringify(j).slice(0, 900) }
+  const text = (j?.candidates?.[0]?.content?.parts || []).filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join('')
+  if (!parts.length) return text ? { http: res.status, ms: Date.now() - t0, text, use: j.usageMetadata } : { http: res.status, error: JSON.stringify(j).slice(0, 900) }
   const raw = parts.map((p: any) => Uint8Array.from(atob(p.inlineData.data), (c) => c.charCodeAt(0))), all = new Uint8Array(raw.reduce((n: number, b: Uint8Array) => n + b.length, 0))
   let at = 0; for (const b of raw) { all.set(b, at); at += b.length }
   const u = await box(), saved = !!u && await saveFile(u.id, all)
