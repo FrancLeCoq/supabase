@@ -4,22 +4,25 @@
 //         { "id": 12 }        -> etape suivante de cet episode (cron podcast-steps, chaque minute)
 //         { "clean": true }   -> efface les episodes de plus de 4 jours et leurs fichiers
 //         { "kind": …, "now": true } -> visible des qu'il est pret
-//  Une etape par execution : facts (presse), write (dialogue + controle), translate, voice_fr, voice_en.
+//  Etapes : facts (presse), write (dialogue + controle), translate, photo (owner), voice_fr, voice_en. Elles s'enchainent tant que l'execution a le temps.
 //  Un episode du owner s'arrete a « review » (il relit) puis a « listen » (il ecoute). Faits non confirmes : pas d'episode.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { off } from '../_shared/feeds.ts'
 import { addPodcast, dropFiles, filesOf, getPodcast, keepFile, type Kind, LONGEST, patchPodcast, type Podcast, podcasts, POINTS, TARGETS, WORDS_MAX, wordsFor } from '../_shared/podcast.ts'
-import { pressEvents } from '../_shared/press.ts'
-import { COOP_CHAT_ID, db, dmOwner } from '../_shared/publish.ts'
-import { stripTags } from '../_shared/ai.ts'
+import { frTitle, enTitle, titled } from '../_shared/photo-title.ts'
+import { pressEvents, pressPages, readPages } from '../_shared/press.ts'
+import { COOP_CHAT_ID, db, dmOwner, type Photo, quietPhoto, tg } from '../_shared/publish.ts'
+import { quickSearch, type Source, stripTags, tfetch } from '../_shared/ai.ts'
+import { checkSources } from '../_shared/article-image.ts'
+import { showScript, showSound } from '../bot-handler/podcast.ts'
 import { check, repair, tighten, tooLong, translate, turnsOf, wordsOf, write } from './script.ts'
 import { mix, secondsOf, speak, toMp3 } from './sound.ts'
 
 const NL = String.fromCharCode(10), TRIES = 24
 // Le temps se compte depuis le demarrage de l'execution : Supabase la coupe a 150 s.
 const BORN = Date.now(), LIFE = 145000
-const NEED: Record<string, number> = { facts: 75000, write: 100000, translate: 70000, voice_fr: 80000, voice_en: 80000 }
+const NEED: Record<string, number> = { facts: 75000, write: 100000, photo: 90000, translate: 70000, voice_fr: 80000, voice_en: 80000 }
 const parisDay = (d = new Date(Date.now())) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })
 // « 18:30 » a Paris, aujourd'hui.
 function atParis(hour: string): string {
@@ -37,15 +40,42 @@ async function dayFacts(trace: string[]): Promise<string> {
   ])
   trace.push(...world.trace.slice(0, 1), ...france.trace.slice(0, 1))
   const posts: { en: string }[] = ours ? await ours.json() : []
-  const press = [world.found && 'WORLD' + NL + world.found.text, france.found && 'FRANCE' + NL + france.found.text].filter(Boolean)
+  const short = (t: string) => t.split(NL).map((l) => l.slice(0, 1200)).join(NL)   // l'essentiel d'un article est dans ses premieres lignes
+  const press = [world.found && 'WORLD' + NL + short(world.found.text), france.found && 'FRANCE' + NL + short(france.found.text)].filter(Boolean)
   if (!press.length) return ''
-  return [...press, 'OTHER STORIES OF THE DAY, ALREADY VERIFIED:', ...posts.map((p) => '- ' + stripTags(p.en).replace(/\n+/g, ' ').slice(0, 420))].join(NL + NL).slice(0, 42000)
+  return [...press, 'OTHER STORIES OF THE DAY, ALREADY VERIFIED:', ...posts.map((p) => '- ' + stripTags(p.en).replace(/\n+/g, ' ').slice(0, 320))].join(NL + NL).slice(0, 30000)
+}
+
+// Sujet du owner : ses liens et ses notes d'abord, puis la presse et Google. La premiere ligne garde les articles, pour la photo.
+const LINKS = /https?:\/\/[^\s<>"]+/g
+async function subjectFacts(subject: string, trace: string[]): Promise<string> {
+  const links = (subject.match(LINKS) || []).slice(0, 4), words = subject.replace(LINKS, '').trim(), head = words.slice(0, 300) || 'the linked articles'
+  const ask = 'Collect the verified facts a three-minute radio segment needs on this subject: ' + head + NL + 'Give 12 to 18 short factual lines: what, who, where, exact dates and figures, causes, consequences, what comes next, and who says it. Prefer the newest state of the facts. If the sources hold nothing reliable, reply exactly: NONE'
+  const [own, near, web] = await Promise.all([links.length ? readPages(head, links) : null, links.length || words.length < 12 ? [] : pressPages(words, trace), links.length && words.length < 12 ? null : quickSearch(ask, 'demand', 0.3, 0, false, 55000, trace)])
+  const press = near.length ? await readPages(head, near.slice(0, 5).map((n) => n.uri)) : null, found = web && !/^\W*NONE/.test(web.text) ? web : null
+  const sources = [...(own?.sources || []), ...(press?.sources || []), ...(found?.sources || [])].map((s: Source) => s.uri).slice(0, 8)
+  const text = [own?.text, found && 'FACTS FOUND BY GOOGLE SEARCH:' + NL + found.text, press && 'PRESS ARTICLES, some may be about something else (ignore those):' + NL + press.text, words.length > 250 && 'NOTES FROM THE EDITOR (to be trusted):' + NL + words].filter(Boolean)
+  return own || found || words.length > 250 ? ['SOURCES ' + sources.join(' '), ...text].join(NL + NL).slice(0, 36000) : ''
+}
+// Image du podcast : celle d'un article, sinon une photo libre, avec le titre dans chaque langue. Sans photo, le podcast part quand meme.
+async function picture(p: Podcast, trace: string[]): Promise<{ fr: string; en: string }> {
+  const token = Deno.env.get('BOT_TOKEN') || '', none = { fr: '', en: '' }, title = p.fr.title || '', summary = p.fr.summary || ''
+  const sources = (p.facts.match(/^SOURCES (.*)/)?.[1] || '').split(' ').filter(Boolean).map((uri) => ({ uri, title: '' }))
+  const shot = (await checkSources({ text: p.facts.slice(0, 3000), sources, model: 'podcast', trace }, { en: '', fr: title + ' ' + summary, item: { head: title, summary } }, BORN + LIFE - 30000 - Date.now(), true, false, 400)).picture
+  if (!shot) return none
+  const keep = async (photo: Photo, lang: string) => {   // Telegram en fait un JPEG leger
+    const file = photo ? await quietPhoto(token, photo) : '', found = file ? await tg(token, 'getFile', { file_id: file }) : null
+    const res = found?.file_path ? await tfetch('https://api.telegram.org/file/bot' + token + '/' + found.file_path, {}, 20000).catch(() => null) : null
+    return res?.ok ? await keepFile(p.id, lang, 'jpg', new Uint8Array(await res.arrayBuffer())) : ''
+  }
+  const tag = { fr: title, en: p.en.title || '' }, [fr, en] = await titled(token, shot, [frTitle(tag), enTitle(tag)], shot.credit || '')
+  return { fr: await keep(fr || shot, 'fr'), en: await keep(en || shot, 'en') }
 }
 
 type Patch = Partial<Podcast>
 async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
   const until = BORN + LIFE - 8000
-  if (p.status === 'facts') { const facts = await dayFacts(trace); return facts ? { facts, status: 'write' } : null }
+  if (p.status === 'facts') { const facts = p.kind === 'special' ? await subjectFacts(p.subject, trace) : await dayFacts(trace); return facts ? { facts, status: 'write' } : null }
   if (p.status === 'write') {
     const before = p.kind === 'special' ? [] : (await podcasts('kind=neq.special&status=eq.ready&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 30 * 3600000).toISOString()) + '&order=id.desc&limit=3')).map((x) => x.fr.title + '. ' + x.fr.summary)
     let s = p.fr.script && !p.note ? p.fr as { title: string; summary: string; script: string } : await write(p, before, until - 20000, trace, p.note)
@@ -54,13 +84,15 @@ async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
     if (wordsOf(s.script) > most) s = await tighten(s, most - 10, until - 15000, trace)
     trace.push(wordsOf(s.script) + ' mots')
     if (wordsOf(s.script) > WORDS_MAX) return { note: 'dialogue trop long, ' + wordsOf(s.script) + ' mots', fr: {} }
+    if (until - Date.now() < 30000) return { fr: { ...p.fr, ...s }, note: '' }   // le controle aura une execution neuve
     let errors = await check(s, p.facts, until, trace)
     if (errors) { trace.push('a corriger : ' + errors); const fixed = await repair(s, errors, until - 10000, trace); if (!fixed) return { note: errors, fr: {} }; s = fixed; errors = await check(s, p.facts, until, trace) }
     if (errors) { trace.push('encore : ' + errors); return { note: errors, fr: {} } }
-    if (errors === null) return { fr: s, note: '' }   // ecrit, pas encore controle : l'etape recommence au controle
+    if (errors === null) return { fr: { ...p.fr, ...s }, note: '' }   // ecrit, pas encore controle : l'etape recommence au controle
     return { fr: { ...p.fr, ...s }, note: '', status: p.kind === 'special' ? 'review' : 'translate' }
   }
-  if (p.status === 'translate') { const en = await translate(p.fr, until, trace); return en ? { en: { ...p.en, ...en }, status: 'voice_fr' } : null }
+  if (p.status === 'translate') { const en = await translate(p.fr, until, trace); return en ? { en: { ...p.en, ...en }, status: p.kind === 'special' && !p.fr.photo ? 'photo' : 'voice_fr' } : null }
+  if (p.status === 'photo') { const photo = await picture(p, trace).catch((e) => { trace.push('photo ' + String(e).slice(0, 80)); return { fr: '', en: '' } }); return { fr: { ...p.fr, photo: photo.fr }, en: { ...p.en, photo: photo.en }, status: 'voice_fr' } }
   const lang = p.status === 'voice_fr' ? 'fr' : 'en', side = p[lang], turns = turnsOf(side.script || '')
   let voice = await speak(turns, lang, trace); if (!voice) return null
   let sound = mix(voice)
@@ -70,11 +102,12 @@ async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
   return { [lang]: { ...side, audio, seconds: secondsOf(sound) }, status: lang === 'fr' ? 'voice_en' : p.kind === 'special' ? 'listen' : 'ready' }
 }
 
-async function run(id: number): Promise<void> {
-  const p = await getPodcast(id); if (!p || !NEED[p.status]) return
-  if (BORN + LIFE - Date.now() < NEED[p.status]) return   // execution deja entamee : la minute suivante en ouvre une neuve
+async function run(id: number): Promise<void> { while (await next(id)) { /* etape suivante, dans la meme execution */ } }
+async function next(id: number): Promise<boolean> {
+  const p = await getPodcast(id); if (!p || !NEED[p.status]) return false
+  if (BORN + LIFE - Date.now() < NEED[p.status]) return false   // execution deja entamee : la minute suivante en ouvre une neuve
   const free = 'id=eq.' + id + '&status=eq.' + p.status + '&tries=eq.' + p.tries   // deux executions ne prennent pas la meme etape
-  if (!await patchPodcast(free, { claimed_at: new Date().toISOString(), tries: p.tries + 1 })) return
+  if (!await patchPodcast(free, { claimed_at: new Date().toISOString(), tries: p.tries + 1 })) return false
   const trace: string[] = []; let patch: Patch | null = null
   try { patch = await step(p, trace) } catch (e) { trace.push('exception ' + String(e).slice(0, 160)) }
   console.log('podcast', id, p.kind, p.status, '->', patch?.status || 'a reprendre', trace.join(' / '))
@@ -82,12 +115,9 @@ async function run(id: number): Promise<void> {
   const done = await patchPodcast('id=eq.' + id + '&status=eq.' + p.status, over ? { status: 'failed', note: trace.join(' / ').slice(0, 500) } : { ...patch, claimed_at: null })
   const token = Deno.env.get('BOT_TOKEN') || ''
   if (over) await dmOwner(token, '⚠️ Podcast non produit (' + (p.kind === 'special' ? p.subject.slice(0, 80) : POINTS[p.kind].fr) + ') : ' + (p.status === 'facts' ? 'la presse ne répond pas.' : p.status === 'write' ? 'les faits n’ont pas pu être confirmés.' : 'les voix de Google sont saturées.'))
-  else if (done && (done.status === 'review' || done.status === 'listen')) await ownerStep(done)
-}
-// Le bot montre le texte ou le son au owner.
-async function ownerStep(p: Podcast): Promise<void> {
-  const res = await fetch(Deno.env.get('SUPABASE_URL') + '/functions/v1/bot-handler', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': Deno.env.get('CRON_SECRET') || '' }, body: JSON.stringify({ podcast: p.id }) }).catch(() => null)
-  await res?.body?.cancel()
+  else if (done?.status === 'review' && p.status !== 'review') await showScript(token, done)
+  else if (done?.status === 'listen') await showSound(token, done)
+  return !!patch?.status && !!done
 }
 
 Deno.serve(async (req: Request) => {

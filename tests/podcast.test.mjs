@@ -5,7 +5,7 @@ const st=setTimeout;globalThis.setTimeout=(f,ms,...a)=>st(f,Math.min(ms||0,ms>50
 globalThis.Deno={env:{get:k=>({SUPABASE_URL:'http://db',SUPABASE_SERVICE_ROLE_KEY:'k',CRON_SECRET:'cs',BOT_TOKEN:'1:T',GEMINI_API_KEY:'g'})[k]},serve:f=>{H=f}};globalThis.EdgeRuntime={waitUntil:p=>bg.push(p)};console.error=()=>{};console.warn=()=>{}
 const J=(o,s=200)=>Response.json(o,{status:s}),mots=n=>Array.from({length:n},()=>'mot').join(' ')
 const script=(n=40,l='TITRE|RESUME')=>{const[a,b]=l.split('|');return `${a}: Le fait du jour\n${b}: De quoi on parle.\nFRANCIS: Bonsoir, c’est le point du soir.\nPAULINE: ${mots(n)}\nFRANCIS: Et ensuite ?\nPAULINE: **${mots(n)}**\nFRANCIS: Et chez nous ?\nPAULINE: ${mots(n)}\nFRANCIS: À demain.`}
-let IA={},secondes=80;const pcm=s=>{const b=new Int16Array(24000*s);for(let i=24000;i<b.length-24000;i++)b[i]=6000*Math.sin(i/20);return Buffer.from(b.buffer).toString('base64')}
+let IA={},secondes=80,sons=0;const pcm=s=>{const b=new Int16Array(24000*s);for(let i=24000;i<b.length-24000;i++)b[i]=6000*Math.sin(i/20);return Buffer.from(b.buffer).toString('base64')}
 const rss='<rss><channel>'+Array.from({length:9},(_,i)=>`<item><title>Une decision importante numero ${i} au parlement</title><link>https://m${i}.fr/a${i}</link><pubDate>${new Date(clock-3600000).toUTCString()}</pubDate><description>${mots(60)}</description></item>`).join('')+'</channel></rss>'
 const vrai=globalThis.fetch;globalThis.fetch=async(u,o={})=>{u=String(u);if(u.startsWith('data:'))return vrai(u);const m=o.method||'GET',b=typeof o.body==='string'?JSON.parse(o.body):o.body
  if(u.includes('/rest/v1/podcasts')){const q=[...new URL(u).searchParams].filter(([k])=>!['select','order','limit'].includes(k)),hit=rows.filter(r=>q.every(([k,v])=>v.startsWith('eq.')?String(r[k])===v.slice(3):v.startsWith('neq.')?String(r[k])!==v.slice(4):v.startsWith('gte.')?r[k]>=v.slice(4):v.startsWith('lt.')?r[k]<v.slice(3):true))
@@ -13,7 +13,7 @@ const vrai=globalThis.fetch;globalThis.fetch=async(u,o={})=>{u=String(u);if(u.st
   if(m==='PATCH'){hit.forEach(r=>Object.assign(r,b));return J(hit)}if(m==='DELETE'){rows=rows.filter(r=>!u.includes(String(r.id)));return J([])}return J([...hit].reverse())}
  if(u.includes('/rest/v1/feed_switch'))return J(stop);if(u.includes('/rest/v1/'))return J([])
  if(u.includes('/storage/')){if(m==='DELETE'){files=files.filter(f=>!b.prefixes.includes(f.n));return J([])}files.push({n:u.split('/podcasts/')[1],t:o.headers['Content-Type'],b:new Uint8Array(b)});return J({Key:'x'})}
- if(u.includes('api.telegram')){dm.push(b.text);return J({ok:true,result:{message_id:1}})}if(u.includes('/functions/v1/bot-handler')){dm.push(b);return J({})}
+ if(u.includes('api.telegram')){if(u.endsWith('sendAudio'))sons++;dm.push(b.text);return J({ok:true,result:{message_id:1}})}if(u.includes('/functions/v1/bot-handler')){dm.push(b);return J({})}
  if(u.includes('googleapis')){const model=u.match(/models\/([^:]+)/)[1],p=b.contents[0].parts.map(x=>x.text).join('\n');asked.push([model,p,b])
   if(model.includes('tts'))return IA.voix?IA.voix(model,b):J({candidates:[{content:{parts:[{inlineData:{data:pcm(secondes)}}]}}]})
   const say=t=>J({candidates:[{content:{parts:[{text:'reflexion',thought:true},{text:t}]}}]})
@@ -24,7 +24,7 @@ await import('./.build/podcast.mjs')
 const go=async b=>{bg=[];const r=await H(new Request('http://x',{method:'POST',headers:{'x-cron-secret':'cs'},body:JSON.stringify(b)}));const j=await r.text();await Promise.all(bg);return{s:r.status,j}}
 const jusqua=async(n=12)=>{for(let i=0;i<n;i++){const p=rows.at(-1);if(['ready','review','listen','failed'].includes(p.status))break;await go({id:p.id})}return rows.at(-1)}
 ok('sans le secret : refuse',(await H(new Request('http://x',{method:'POST',body:'{}'}))).status===403)
-await go({kind:'evening'});let p=rows[0];ok('point du soir : 18h30 a Paris, articles lus',p.publish_at==='2027-01-02T17:30:00.000Z'&&p.status==='write'&&/PRESS ARTICLES/.test(p.facts),p)
+await go({kind:'evening'});let p=rows[0];ok('point du soir : 18h30 a Paris, articles lus',p.publish_at==='2027-01-02T17:30:00.000Z'&&/PRESS ARTICLES/.test(p.facts),p.publish_at)
 p=await jusqua();ok('pret en cinq etapes : textes, deux sons',p.status==='ready'&&p.fr.script.startsWith('FRANCIS: ')&&!p.fr.script.includes('*')&&p.en.title==='Le fait du jour'&&files.length===2&&files.every(f=>f.t==='audio/mpeg'),{p,n:files.length})
 ok('vrai MP3, 78 s de voix utile + jingles',files[0].b[0]===0xff&&(files[0].b[1]&0xe0)===0xe0&&p.fr.seconds>85&&p.fr.seconds<90&&Math.abs(files[0].b.length-p.fr.seconds*8000)<9000,[p.fr.seconds,files[0].b.length])
 ok('le nom du son ne se devine pas',/^1-fr-[0-9a-f]{8}\.mp3$/.test(p.fr.audio),p.fr.audio)
@@ -32,7 +32,7 @@ const voix=asked.find(a=>a[0]==='gemini-3.8-flash-tts')[2];ok('deux voix, une pa
 let r=await go({kind:'evening'});ok('un seul point du soir par jour',rows.length===1&&/already/.test(r.j),r)
 const demande=asked.find(a=>/^Tu écris/.test(a[1]))[1];ok('consigne : 1 min 30, nombre de mots, prochain rendez-vous',/225 et 255 mots/.test(demande)&&/une minute trente/.test(demande)&&/demain matin à huit heures/.test(demande),demande.slice(0,900))
 // Modeles satures : le suivant ; erreurs : corrigees ou rien.
-asked=[];IA={ecrit:(m,say)=>m==='gemini-helium'?J({error:{}},503):say(script(60))};await go({kind:'morning'});p=await jusqua();ok('modele sature : le suivant ecrit',p.status==='ready'&&asked.some(a=>a[0]==='gemini-4-hydrogen'),asked.map(a=>a[0]))
+asked=[];IA={ecrit:(m,say)=>m==='gemini-helium'||m==='gemini-3.8-flash'?J({error:{}},503):say(script(60))};await go({kind:'morning'});p=await jusqua();ok('modele sature : le suivant ecrit',p.status==='ready'&&asked.filter(a=>/^Tu écris/.test(a[1])).at(-1)[0]!=='gemini-helium',asked.map(a=>a[0]))
 ok('le point suivant sait ce qui a ete dit',asked.some(a=>/DÉJÀ DIT[^]*Le fait du jour/.test(a[1])))
 let tour=0;IA={controle:()=>tour++?'OK':'WRONG: "821" = 812'};asked=[];await go({kind:'midday'});p=await jusqua();ok('erreur relevee : corrigee puis recontrolee',p.status==='ready'&&asked.some(a=>/^Ce dialogue[^]*821/.test(a[1])),p)
 IA={controle:()=>'WRONG: "821" = 812'};dm=[];await go({kind:'midday',now:true});p=await jusqua(40);ok('faits jamais confirmes : pas d\'episode, le owner est prevenu',p.status==='failed'&&!p.fr.audio&&dm.length===1&&/pas pu être confirmés/.test(dm[0]),[p,dm])
@@ -42,8 +42,11 @@ IA={voix:(m,b)=>J({candidates:[{content:{parts:[{inlineData:{data:pcm(/rapide|fa
 asked=[];IA={voix:(m)=>m==='gemini-2.5-flash-preview-tts'?J({candidates:[{content:{parts:[{inlineData:{data:pcm(60)}}]}}]}):J({error:{}},429)};await go({kind:'midday',now:true});p=await jusqua();ok('voix epuisees : les suivantes, avec les noms dans le texte',p.status==='ready'&&asked.some(a=>a[0].startsWith('gemini-2.5')&&/Francis: Bonsoir/.test(a[1])),asked.map(a=>a[0]))
 // Podcast du owner : il relit, puis il ecoute.
 IA={};dm=[];rows.push({id:++id,kind:'special',status:'write',subject:'La F1 en 2027',target:120,facts:'EVENT 1: F1',fr:{photo:'x.jpg'},en:{},note:'',tries:0,claimed_at:null,publish_at:null,created_at:new Date(clock).toISOString()})
-p=await jusqua();ok('special : arret a la relecture, le bot est appele, la photo reste',p.status==='review'&&dm[0]?.podcast===p.id&&p.fr.photo==='x.jpg'&&asked.some(a=>/SUJET DEMANDÉ : La F1 en 2027/.test(a[1])),p)
-p.status='translate';p=await jusqua();ok('special : arret a l\'ecoute',p.status==='listen'&&p.fr.audio&&p.en.audio&&dm.length===2,p)
+p=await jusqua();ok('special : arret a la relecture, dialogue envoye, la photo reste',p.status==='review'&&/Enregistrer les voix|À vérifier|mots, environ/.test(dm.join())&&p.fr.photo==='x.jpg'&&asked.some(a=>/SUJET DEMANDÉ : La F1 en 2027/.test(a[1])),p)
+p.status='translate';p=await jusqua();ok('special : arret a l\'ecoute',p.status==='listen'&&p.fr.audio&&p.en.audio&&sons===2,[dm,sons])
+rows.push({id:++id,kind:'special',status:'facts',subject:'Le parlement vote la decision importante numero 3 https://m3.fr/a3',target:60,facts:'',fr:{},en:{},note:'',tries:0,claimed_at:null,publish_at:null,created_at:new Date(clock).toISOString()})
+p=await jusqua();ok('sujet avec un lien : article lu, source gardee pour la photo',p.status==='review'&&/^SOURCES https:\/\/m3\.fr\/a3/.test(p.facts)&&/m3\.fr: mot/.test(p.facts),[p.status,p.facts.slice(0,300)])
+p.status='translate';p=await jusqua();ok('sans photo trouvee, le podcast part quand meme',p.status==='listen'&&!p.fr.photo,p.fr)
 stop=[{key:'podcast',stopped:true}];const avant=rows.length;await go({kind:'evening',now:true});ok('/stop : aucun point du jour',rows.length===avant);stop=[]
 clock+=5*86400000;await go({clean:true});ok('menage : episodes et fichiers de plus de 4 jours effaces',!rows.length&&!files.length,[rows.length,files.length])
 console.log(ko?ko+' ECHECS':'TOUT OK')
