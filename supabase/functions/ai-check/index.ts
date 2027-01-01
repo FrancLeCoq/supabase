@@ -16,7 +16,7 @@
 //         { "feeds": ["https://..."] } -> flux lisibles depuis Supabase ? read : taille du texte de 3 articles
 //         { "posts": ["https://flux..."], "hours" } -> posts X recents cites dans les derniers articles de ces flux
 //         { "amend": { "chat_id", "message_id", "en", "fr", "home" } } -> corrige une actu deja publiee sur Telegram (texte affiche et autre langue)
-//         { "look": ["https://photo", ...] } -> ce que le titre ne doit pas cacher sur ces photos
+//         { "look": ["https://photo", ...], "ask": "autre consigne" } -> ce que le titre ne doit pas cacher sur ces photos
 //         { "upload": 26 }              -> depot d'une video fictive de 26 Mo dans Supabase, relecture, effacement (aucun envoi)
 //         { "copy": "video:ID" }      -> copie d'une video de Telegram, lue cinq fois a la meme adresse, puis effacee
 //  « ask » : autre question que celle par defaut.
@@ -115,7 +115,7 @@ Deno.serve(async (req: Request) => {
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
   else if (Number(body.upload) > 0) r = await upload(Math.min(60, Number(body.upload)))
   else if (body.copy) r = await copy(String(body.copy))
-  else if (body.look) r = await Promise.all(body.look.map(async (u: string) => { const res = await fetch(u, { signal: AbortSignal.timeout(15000) }); return res.ok ? { u, spots: await look(new Uint8Array(await res.arrayBuffer())) } : { u, http: res.status } }))
+  else if (body.look) r = await Promise.all(body.look.map(async (u: string) => { const res = await fetch(u, { signal: AbortSignal.timeout(15000) }); return res.ok ? { u, spots: await look(new Uint8Array(await res.arrayBuffer()), body.ask) } : { u, http: res.status } }))
   else if (body.amend) r = await amend(body.amend)
   else if (body.posts) r = await Promise.all(body.posts.map((f: string) => posts(f, Number(body.hours) || 36)))
   else if (body.feeds) r = await Promise.all(body.feeds.map(async (u: string) => {
