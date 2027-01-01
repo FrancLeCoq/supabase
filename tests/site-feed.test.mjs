@@ -12,7 +12,7 @@ const page=x=>'<div class="tgme_widget_message_bubble">'+x+'</div>',tg={3:page('
  11:page('<a class="tgme_widget_message_video_player"><i class="tgme_widget_message_video_thumb" style="background-image:url(\'https://cdn4.telesco.pe/file/v.jpg\')"></i><div class="tgme_widget_message_video_wrap" style="width:720px;padding-top:133.33333%"><video src="https://cdn4.telesco.pe/file/v.mp4?token=a&amp;b=1" class="blured">'),13:page(''),14:page('<div class="tgme_widget_message_error">Post not found</div>'),6:page('<div class="message_media_not_supported">'),19:page('<div class="message_media_not_supported">')}
 globalThis.fetch=async u=>{u=decodeURIComponent(String(u));if(u.startsWith('https://t.me/')){lus.push(u);const id=u.match(/LeCoqFrancis\/(\d+)\?embed=1$/)[1];return new Response(tg[id]||'',{status:tg[id]?200:500})}
  calls.push(u);if(down)return new Response('',{status:500})
- const q=new URL(u).searchParams;let rows=base[u.match(/rest\/v1\/(\w+)/)[1]]
+ const q=new URL(u).searchParams;let rows=base[u.match(/rest\/v1\/(\w+)/)[1]]||[]
  if(q.get('slot'))rows=rows.filter(r=>q.get('slot').slice(4,-1).split(',').includes(r.slot))
  if(q.get('chat_id'))rows=rows.filter(r=>q.get('chat_id').slice(4,-1).split(',').includes(String(r.chat_id)))
  return Response.json([...rows].sort((a,b)=>b.created_at.localeCompare(a.created_at)))}
@@ -21,7 +21,7 @@ const go=async(q='',method='GET')=>{const r=await H(new Request('http://x/'+q,{m
 let r=await go();ok('six rubriques, du plus recent au plus ancien, un post en double une seule fois',r.s===200&&r.cors==='*'&&r.items.map(i=>i.id+i.rubrique).join()==='1world,2french,3f1,4motogp,5crypto,11francis,13francis',r)
 ok('photo ou video selon Telegram, sinon selon le journal',r.items.filter(i=>i.media).map(i=>i.id+i.media).join()==='1photo,3photo,4photo,11video'&&r.items[5].lien==='https://t.me/LeCoqFrancis/11'&&!JSON.stringify(r).includes('presse'),r.items)
 ok('message supprime sur Telegram : absent',!JSON.stringify(r).includes('retire'),r)
-ok('72 h : la base n\'est lue que sur cette duree',calls.filter(c=>!c.includes('bot_setting')).every(c=>c.includes('created_at=gte.'+at(72*60))),calls)
+ok('72 h : la base n\'est lue que sur cette duree',calls.filter(c=>!/bot_setting|podcasts/.test(c)).every(c=>c.includes('created_at=gte.'+at(72*60))),calls)
 ok('texte et lien du bon message',r.items[0].fr==='monde FR'&&r.items[0].en==='monde EN'&&r.items[0].lien==='https://t.me/LeCoqFrancis/1489/1'&&r.items[2].lien==='https://t.me/LeCoqFrancis/1631/3',r.items)
 ok('rien d\'adulte',!/adulte|ailes|chaud|sans html/.test(JSON.stringify(r)),r)
 ok('Telegram jamais interroge pour le groupe prive',!lus.some(u=>/\/(7|17|18)\?/.test(u)),lus)
@@ -36,5 +36,9 @@ r=await go('?after=nimporte');ok('after illisible : tout le fil',r.items.length=
 r=await go('','POST');ok('POST refuse',r.s===405,r)
 lus=[];clock+=120000;r=await go();ok('Telegram relu seulement pour les messages restes sans reponse',!lus.some(u=>/\/(11|13|14)\?/.test(u))&&lus.length>0,lus)
 tg[11]=tg[14];clock+=600000;r=await go();ok('supprime apres coup : disparait du fil, le double prend sa place',r.items.map(i=>i.id).includes(12)&&!r.items.some(i=>i.id===11),r)
+// Podcasts : seulement ce qui se lit et s'ecoute, jamais le script ni les articles ; absents de la rubrique 18+.
+{clock+=3600000;base.podcasts=[{id:9,kind:'evening',publish_at:at(5),facts:'SECRET',fr:{title:'Titre',summary:'Court',script:'FRANCIS: SECRET',seconds:91,audio:'9-fr-ab.mp3'},en:{title:'Title',summary:'Short',script:'SECRET',seconds:95,audio:'9-en-ab.mp3',photo:'9-en-cd.jpg'},created_at:at(5)}]
+const a=await go(),h=await go('?hot=1'),p=a.podcasts?.[0];ok('podcast : titre, resume, duree, son ; rien d\'autre',p?.kind==='evening'&&p.fr.audio==='http://db/storage/v1/object/public/podcasts/9-fr-ab.mp3'&&p.fr.seconds===91&&!('photo' in p.fr)&&p.en.photo.endsWith('9-en-cd.jpg')&&!JSON.stringify(a).includes('SECRET'),a.podcasts)
+ok('podcasts absents de la page 18+',!h.podcasts,h);ok('podcast : pret, a l\'heure, 72 h au plus',calls.some(c=>/podcasts\?status=eq.ready&publish_at=gte\..*&publish_at=lte\./.test(c)))}
 clock+=120000;down=true;r=await go();ok('base en panne : dernier fil connu',r.items?.length===7,r)
 process.stdout.write((ko?'ECHECS '+ko:'TOUT OK')+'\n');process.exit(ko?1:0)
