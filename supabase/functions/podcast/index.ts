@@ -38,10 +38,10 @@ async function dayFacts(trace: string[]): Promise<string> {
   const [world, france, ours] = await Promise.all([
     pressEvents({ beat: 'world', brief: 'the news of the day for a French audience: the biggest stories in the world.', count: 4 }, [], 1),
     pressEvents({ beat: 'france', brief: 'the news of the day in France: the biggest national stories.', count: 3 }, [], 1),
-    db('news_i18n?chat_id=eq.' + COOP_CHAT_ID + '&html=is.true&off_site=is.false&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 12 * 3600000).toISOString()) + '&select=en&order=created_at.desc&limit=14'),
+    db('news_i18n?chat_id=eq.' + COOP_CHAT_ID + '&html=is.true&off_site=is.false&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 12 * 3600000).toISOString()) + '&select=en&order=created_at.desc&limit=14').then((r) => r?.json()).catch(() => null),   // lu aussitot : la reponse expire pendant que la presse travaille
   ])
   trace.push(...world.trace.slice(0, 1), ...france.trace.slice(0, 1))
-  const posts: { en: string }[] = ours ? await ours.json() : []
+  const posts: { en: string }[] = ours || []
   const short = (t: string) => t.split(NL).map((l) => l.slice(0, 1200)).join(NL)   // l'essentiel d'un article est dans ses premieres lignes
   const press = [world.found && 'WORLD' + NL + short(world.found.text), france.found && 'FRANCE' + NL + short(france.found.text)].filter(Boolean)
   if (!press.length) return ''

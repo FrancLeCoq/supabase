@@ -12,6 +12,7 @@ const vrai=globalThis.fetch;globalThis.fetch=async(u,o={})=>{u=String(u);if(u.st
   if(m==='POST'){const r={id:++id,status:'facts',subject:'',target:90,facts:'',fr:{},en:{},note:'',tries:0,claimed_at:null,publish_at:null,created_at:new Date(clock).toISOString(),...b};rows.push(r);return J([r])}
   if(m==='PATCH'){hit.forEach(r=>Object.assign(r,b));return J(hit)}if(m==='DELETE'){rows=rows.filter(r=>!u.includes(String(r.id)));return J([])}return J([...hit].reverse())}
  if(u.includes('/rest/v1/bot_setting'))return J(regle);if(/img\/podcast\.jpg/.test(u))return new Response(new Uint8Array(900));if(u.includes('/object/public/podcasts/')){const f=files.find(f=>u.endsWith(f.n));return f?new Response(f.b):J({},404)}
+if(u.includes('/rest/v1/news_i18n')){let tard=false;setImmediate(()=>{tard=true});return{ok:true,status:200,json:async()=>{if(tard)throw new DOMException('Signal timed out.','TimeoutError');return[{en:'<b>Actu deja controlee</b>'}]}}}   // lue apres la presse, elle a expire
 if(u.includes('/rest/v1/'))return J([])
  if(u.includes('/storage/')){if(m==='DELETE'){files=files.filter(f=>!b.prefixes.includes(f.n));return J([])}files.push({n:u.split('/podcasts/')[1],t:o.headers['Content-Type'],b:new Uint8Array(b)});return J({Key:'x'})}
  if(u.includes('api.telegram')){if(o.body instanceof FormData){envois.push([u.split('/').pop(),o.body]);return J(rate?{ok:false}:{ok:true,result:u.endsWith('sendMediaGroup')?[{message_id:70},{message_id:71}]:{message_id:72}})}if(u.endsWith('sendAudio'))sons++;dm.push(b.text);return J({ok:true,result:{message_id:1}})}if(u.includes('/functions/v1/bot-handler')){dm.push(b);return J({})}
@@ -20,6 +21,7 @@ if(u.includes('/rest/v1/'))return J([])
   const say=t=>J({candidates:[{content:{parts:[{text:'reflexion',thought:true},{text:t}]}}]})
   if(/fact-checker of a news podcast/.test(p))return say((IA.controle||(()=>'OK'))(p));if(/^Translate this French podcast/.test(p))return say(script(40,'TITLE|SUMMARY'));if(/^Raccourcis/.test(p))return say(script(60));if(/^Ce dialogue/.test(p))return say(script(41))
   if(/^Tu écris/.test(p))return IA.ecrit?IA.ecrit(model,say):say(script(60));if(/news editor|sort press/.test(p))return say(/sort press/.test(p)?'A [1, 2, 3]: A decision in parliament':'1. [1, 2, 3] IMPACT 8: A decision in parliament');return say('NONE')}
+ await new Promise(r=>st(r,3))   // la presse prend du temps
  return new Response(/rss|feed|xml/.test(u)?rss:'<html><p>'+mots(200)+'</p></html>')}
 await import('./.build/podcast.mjs')
 const go=async b=>{bg=[];const r=await H(new Request('http://x',{method:'POST',headers:{'x-cron-secret':'cs'},body:JSON.stringify(b)}));const j=await r.text();await Promise.all(bg);return{s:r.status,j}}
@@ -27,6 +29,7 @@ let vie=0;const neuf=()=>import('./.build/podcast.mjs?'+ ++vie)   // une executi
 const jusqua=async(n=12)=>{for(let i=0;i<n;i++){const p=rows.at(-1);if(['ready','review','listen','failed'].includes(p.status))break;await neuf();await go({id:p.id})}return rows.at(-1)}
 ok('sans le secret : refuse',(await H(new Request('http://x',{method:'POST',body:'{}'}))).status===403)
 await go({kind:'evening'});let p=rows[0];ok('point du soir : 18h30 a Paris, articles lus',p.publish_at==='2027-01-02T17:30:00.000Z'&&/PRESS ARTICLES/.test(p.facts),p.publish_at)
+ok('nos actus lues avant que la presse ait fini',/- Actu deja controlee/.test(p.facts),p.facts.slice(-300))
 rows.push({id:++id,kind:'evening',status:'voice_fr',subject:'',target:90,facts:'',fr:{title:'a',summary:'b',script:script()},en:{title:'a',summary:'b',script:script()},note:'',tries:0,claimed_at:null,publish_at:null,created_at:new Date(clock).toISOString()});await neuf();await go({id});await go({id})
 ok('une seule voix par execution',rows.at(-1).status==='voice_en'&&rows.at(-1).fr.audio&&!rows.at(-1).en.audio,rows.at(-1).status);rows.pop();files=files.filter(f=>!f.n.startsWith(id+'-'))
 {const {samples}=await import('./.build/pod-sound.mjs'),son=Buffer.from(new Int16Array([1,-2,300,-400]).buffer),bloc=(n,d)=>{const t=Buffer.alloc(8);t.write(n,0,'latin1');t.writeUInt32LE(d.length,4);return Buffer.concat([t,d,Buffer.alloc(d.length%2)])}
