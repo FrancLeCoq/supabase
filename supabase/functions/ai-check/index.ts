@@ -19,10 +19,13 @@
 //         { "look": ["https://photo", ...], "ask": "autre consigne" } -> ce que le titre ne doit pas cacher sur ces photos
 //         { "upload": 26 }              -> depot d'une video fictive de 26 Mo dans Supabase, relecture, effacement (aucun envoi)
 //         { "copy": "video:ID" }      -> copie d'une video de Telegram, lue cinq fois a la meme adresse, puis effacee
+//         { "drop": true }            -> lien prive ou deposer un son ; { "listen": { "id", "ask" } } -> Gemini l'ecoute
+//         { "say": { "model", "request" } } -> dialogue dit par Gemini, rendu en lien prive (studio.ts)
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
 import { look } from '../photo-title/look.ts'
+import { drop, listen, say } from './studio.ts'
 import { factCheck, formatCall, proofread, readFrench, startLongSearch, translateNews, writeNews } from '../_shared/ai.ts'
 import { judge, PRESS_RULES, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
@@ -115,6 +118,9 @@ Deno.serve(async (req: Request) => {
   if (body.long !== undefined) r = { id: await startLongSearch(ask, 0.3, Number(body.long)) }
   else if (Number(body.upload) > 0) r = await upload(Math.min(60, Number(body.upload)))
   else if (body.copy) r = await copy(String(body.copy))
+  else if (body.drop) r = await drop()
+  else if (body.listen) r = await listen(body.listen, key)
+  else if (body.say) r = await say(body.say, key)
   else if (body.look) r = await Promise.all(body.look.map(async (u: string) => { const res = await fetch(u, { signal: AbortSignal.timeout(15000) }); return res.ok ? { u, spots: await look(new Uint8Array(await res.arrayBuffer()), body.ask) } : { u, http: res.status } }))
   else if (body.amend) r = await amend(body.amend)
   else if (body.posts) r = await Promise.all(body.posts.map((f: string) => posts(f, Number(body.hours) || 36)))
