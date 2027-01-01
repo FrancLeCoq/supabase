@@ -1,5 +1,5 @@
 // /audience : les chiffres de la veille, site et reseaux ; ceux qui ne donnent rien ne sont pas montres.
-import { cb, db, msg, O, ok, tg, fin, send, F } from './outils/complet.mjs'
+import { cb, db, msg, O, ok, tg, fin, F } from './outils/complet.mjs'
 
 const paris = (t) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }), day = (ago) => new Date(Date.parse(paris(Date.now()) + 'T12:00:00Z') - ago * 86400000).toISOString().slice(0, 10)
 const J = (o, s = 200) => Response.json(o, { status: s }), f0 = globalThis.fetch
@@ -36,7 +36,7 @@ const plain = () => text().replace(/<[^>]+>/g, ''), part = (n) => plain().split(
 // Toujours le meme jour, a 12 h a Paris, heure d'hiver : apres la pose du compteur du site.
 const shift = Date.parse('2027-01-20T11:00:00Z') - RealDate.now(); globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.now() + shift])) } static now() { return RealDate.now() + shift } }
 
-seed(); await send(msg({ text: '/audience' })); let s = plain()
+seed(); await msg({ text: '/audience' }); let s = plain()
 ok('releve annonce, puis affiche au meme endroit', tg[0][0] === 'sendMessage' && /Je relève/.test(tg[0][1].text) && tg.at(-1)[0] === 'editMessageText', tg)
 ok('site : visiteurs, pages, jeux, provenance, de la veille seulement', part('Site internet') === '🌐 Site internet : 12 visiteurs, 45 pages vues\n🎮 5 parties lancées : Tamagotchi 4, Ormuz 1\n↗️ Venus de : accès direct 6, X 5, moteurs de recherche 1', part('Site internet'))
 ok('la journee est dite, le site passe en premier, puis l\'ordre demande', /^📊 Audience d'hier · mardi 19 janvier\n🕛 De 00h00 à 23h59\n\n🌐/.test(s) && ['🌐', '𝕏', '🎵', '▶️', '🧵', '💬'].every((e, i, all) => !i || s.indexOf('\n' + e) > s.indexOf('\n' + all[i - 1])), s)
@@ -67,5 +67,5 @@ ok('jeton mort, Buffer en panne : dit en clair', /⚠️ jeton expiré/.test(par
 seed(); buf.noAll = 'periode refusee'; await cb('au:go', O); ok('total refuse par Buffer : les vues de la veille restent', /737 vues/.test(part('𝕏')) && !rows.some((r) => /^total/.test(r.what)), plain())
 seed(); down = true; await cb('au:go', O); ok('base injoignable : les reseaux restent', /base injoignable/.test(plain()) && /4 visites/.test(plain()), plain())
 seed(); accounts = {}; members = 'x'; await cb('au:go', O); ok('aucun reseau relie : le site seul', /12 visiteurs/.test(plain()) && !/Threads|Coop/.test(plain()), plain())
-seed(); await send(msg({ text: '/audience' }, 42)); await cb('au:go', 42); ok('un autre que le owner : rien', !tg.some((t) => /Audience/.test(t[1]?.text || '')) && !asked.length, tg)
+seed(); await msg({ text: '/audience' }, 42); await cb('au:go', 42); ok('un autre que le owner : rien', !tg.some((t) => /Audience/.test(t[1]?.text || '')) && !asked.length, tg)
 fin()
