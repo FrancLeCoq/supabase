@@ -15,6 +15,9 @@
 //  Un message supprime sur Telegram disparait d'ici en dix minutes environ, ou
 //  en une minute par /delete, qui peut aussi le retirer du site seul (off_site).
 //
+//  podcasts : ceux des 72 h, prets et a l'heure : { id, kind, le, fr, en }, chaque langue avec title, summary, audio, seconds, photo?.
+//  kind : 'morning', 'midday', 'evening' (points du jour) ou 'special' (/podcast, montre dans le fil).
+//
 //  Les tables restent fermees au public. Ne sort d'ici que :
 //    * les rubriques de RUBRIQUES, chacune dans son groupe : un slot du Golden
 //      Rooster n'est lu que la-bas, et ne sort qu'avec ?hot=1 ;
@@ -23,6 +26,7 @@
 //  La rubrique vient de daily_news_log, le texte de news_i18n. Le journal
 //  est ecrit juste apres l'envoi Telegram : on les rapproche par l'heure.
 // ================================================================
+import { fileUrl, podcasts } from '../_shared/podcast.ts'
 import { COOP_CHAT_ID, db } from '../_shared/publish.ts'
 import { newsChars } from '../_shared/settings.ts'
 import { photoLink } from '../_shared/social.ts'
@@ -51,6 +55,19 @@ const GAP_MS = 20000      // ecart maximal entre l'envoi et le journal (moins d'
 const CACHE_MS = 60000    // une seule lecture de la base par minute, quel que soit le nombre de visiteurs
 const CHECK_MS = 600000   // chaque message est relu sur Telegram toutes les 10 minutes
 const checked = new Map<number, { at: number; media: Media | null }>()   // null = supprime
+// Podcasts visibles. Base muette : la derniere liste connue.
+interface Heard { id: number; kind: string; le: string; fr: Record<string, unknown>; en: Record<string, unknown> }
+let shows: { at: number; list: Heard[] } = { at: 0, list: [] }
+async function onAir(): Promise<Heard[]> {
+  if (Date.now() - shows.at < CACHE_MS) return shows.list
+  const day = (ago: number) => encodeURIComponent(new Date(Date.now() - ago * 3600000).toISOString())
+  const list = (await podcasts('status=eq.ready&publish_at=gte.' + day(HOURS) + '&publish_at=lte.' + day(0) + '&select=id,kind,publish_at,fr,en&order=publish_at.desc&limit=30')).map((p) => {
+    const side = (s: typeof p.fr) => ({ title: s.title, summary: s.summary, seconds: s.seconds, audio: fileUrl(s.audio), ...(s.photo ? { photo: fileUrl(s.photo) } : {}) })
+    return { id: p.id, kind: p.kind, le: p.publish_at!, fr: side(p.fr), en: side(p.en) }
+  })
+  shows = { at: Date.now(), list }
+  return list
+}
 let cache: { at: number; items: Item[] } | null = null, chars = 0
 
 // Adresses de l'image et de la video dans la page du message : uniquement chez Telegram.
@@ -120,10 +137,10 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'GET') return Response.json({ error: 'method' }, { status: 405, headers: CORS })
-  const items = await load()
+  const [items, heard] = await Promise.all([load(), onAir()])
   if (!items) return Response.json({ error: 'unavailable' }, { status: 503, headers: CORS })
   const q = new URL(req.url).searchParams, hot = q.get('hot') === '1', after = Date.parse(q.get('after') || '')
   const chosen = items.filter((i) => (i.rubrique === 'golden') === hot && !(Date.parse(i.le) <= after))
-  return Response.json({ items: chosen, chars },
+  return Response.json({ items: chosen, chars, ...(hot ? {} : { podcasts: heard }) },
     { headers: { ...CORS, 'Cache-Control': 'public, max-age=60' } })
 })
