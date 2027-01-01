@@ -65,7 +65,7 @@ export function prompt(p: Podcast, heard: string[], note = '', most = wordsMost(
     'PLAN :',
     '1. FRANCIS ouvre, sur la musique : il salue, dit le sujet et pourquoi il vaut le détour, en deux phrases, 20 à 35 mots.',
     '2. PAULINE dit tout de suite ce qui est différent ou important cette fois.',
-    '3. Trois à cinq échanges, un seul aspect à la fois, chacun avec des faits nouveaux (dates, chiffres, noms). FRANCIS varie ses relances : une vraie question d’auditeur, ou une reformulation simple de ce qu’il vient d’entendre (« Donc, on ne juge pas seulement le plus rapide, on découvre qui a le mieux compris la nouvelle machine. »). PAULINE y rebondit, puis ajoute un fait, en 25 à 45 mots. Un mot technique est aussitôt expliqué en mots simples.',
+    '3. Trois à cinq échanges, un seul aspect à la fois, chacun avec des faits nouveaux (dates, chiffres, noms). FRANCIS varie ses relances : une vraie question d’auditeur, ou une reformulation simple de ce qu’il vient d’entendre (« Donc, si je comprends bien, tout le monde repart de zéro. »). PAULINE y rebondit, puis ajoute un fait, en 25 à 45 mots. Un mot technique est aussitôt expliqué en mots simples.',
     '4. FRANCIS demande ce qu’il faudra surveiller (ou retenir) ; PAULINE répond en trois points courts : « Trois choses. D’abord… Ensuite… Et enfin… ».',
     '5. FRANCIS ferme : le prochain rendez-vous daté si les FAITS le donnent, puis « à bientôt sur Le Coq Français ».',
     'Si la DEMANDE contient des questions, le dialogue les suit dans l’ordre, et laisse de côté celles auxquelles les FAITS ne répondent pas.', ...STYLE, size, ...FORM, ...fix, '', 'FAITS :', p.facts].join(NL)

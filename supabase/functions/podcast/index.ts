@@ -52,7 +52,7 @@ async function dayFacts(trace: string[]): Promise<string> {
 const LINKS = /https?:\/\/[^\s<>"]+/g
 async function subjectFacts(subject: string, trace: string[]): Promise<string> {
   const links = (subject.match(LINKS) || []).slice(0, 4), words = subject.replace(LINKS, '').trim(), head = words.slice(0, 300) || 'the linked articles'
-  const ask = 'Collect the verified facts a three-minute radio segment needs on this subject: ' + head + NL + 'Give 12 to 18 short factual lines: what, who, where, exact dates and figures, causes, consequences, what comes next, and who says it. Prefer the newest state of the facts. If the sources hold nothing reliable, reply exactly: NONE'
+  const ask = 'Collect the verified facts a three-minute radio segment needs on this subject, and above all the answers to its questions if it has any: ' + (words.slice(0, 1500) || head) + NL + 'Give 12 to 18 short factual lines: what, who, where, exact dates and figures, causes, consequences, what comes next, and who says it. Prefer the newest state of the facts. If the sources hold nothing reliable, reply exactly: NONE'
   const [own, near, web] = await Promise.all([links.length ? readPages(head, links) : null, links.length || words.length < 12 ? [] : pressPages(words, trace), links.length && words.length < 12 ? null : quickSearch(ask, 'demand', 0.3, 0, false, 55000, trace)])
   const press = near.length ? await readPages(head, near.slice(0, 5).map((n) => n.uri)) : null, found = web && !/^\W*NONE/.test(web.text) ? web : null
   const sources = [...(own?.sources || []), ...(press?.sources || []), ...(found?.sources || [])].map((s: Source) => s.uri).slice(0, 8)
