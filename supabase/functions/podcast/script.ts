@@ -21,12 +21,12 @@ export function parse(out: string): Pick<Side, 'title' | 'summary' | 'script'> |
 
 // Les meilleurs ecrivent d'abord ; satures ou muets, le suivant prend la main. A l'essai suivant, c'est lui qui commence.
 const WRITERS = ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'], READERS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
-export async function ask(models: string[], prompt: string, temperature: number, until: number, trace: string[], good: (s: string) => boolean = Boolean): Promise<string> {
+export async function ask(models: string[], prompt: string, temperature: number, until: number, trace: string[], good: (s: string) => boolean = Boolean, think = 'low'): Promise<string> {
   for (const [i, model] of models.entries()) {
     const t0 = Date.now(), left = Math.min(until - t0, i < models.length - 1 ? 70000 : 120000); if (left < 8000) break   // un modele lent ne prend pas tout le temps des suivants
     try {
       const res = await tfetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, maxOutputTokens: 40000 } }) }, left)
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, maxOutputTokens: 24000, thinkingConfig: { thinkingLevel: think } } }) }, left)
       const data = await res.json().catch(() => null), out = (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => p.text && !p.thought).map((p: any) => p.text).join('').trim()
       trace.push(model + ' HTTP ' + res.status + ' ' + Math.round((Date.now() - t0) / 1000) + 's' + (!out ? ' vide ' + (data?.candidates?.[0]?.finishReason || data?.error?.status || '') : good(out) ? '' : ' mal presente'))
       if (out && good(out)) return out
@@ -72,7 +72,7 @@ export async function check(s: Pick<Side, 'title' | 'summary' | 'script'>, facts
   const out = await ask(READERS, ['You are the fact-checker of a news podcast. Compare the SCRIPT (in French) with its SOURCES, statement by statement.', 'SOURCES:', '---', facts, '---', 'SCRIPT:', 'TITRE: ' + s.title, 'RESUME: ' + s.summary, s.script, '---',
     'WRONG means: a figure, name, place, date, cause or consequence that no source gives or that contradicts them; a claim or a probability told as an established fact, or given to the wrong person; a plan told as already done; two different events mixed into one.',
     'NOT wrong: rounding, numbers written in words, other words with the same meaning, a detail left out, a greeting, a transition, a mild general remark without any new fact.',
-    'Reply exactly OK if nothing is WRONG. Otherwise one line per error and nothing else: WRONG: "<words of the script>" = <what the sources really say, in French, 20 words at most>'].join(NL), 0.1, until, trace, (x) => /^\W*(OK|WRONG)/im.test(x))
+    'Reply exactly OK if nothing is WRONG. Otherwise one line per error and nothing else: WRONG: "<words of the script>" = <what the sources really say, in French, 20 words at most>'].join(NL), 0.1, until, trace, (x) => /^\W*(OK|WRONG)/im.test(x), 'medium')
   return out ? [...out.matchAll(/^\W*WRONG[*\s:]+(.+)$/gim)].slice(0, 6).map((m) => m[1].trim().slice(0, 240)).join(' | ') : null
 }
 export const repair = (s: Pick<Side, 'title' | 'summary' | 'script'>, errors: string, until: number, trace: string[]) => ask(WRITERS, ['Ce dialogue de podcast contient des erreurs relevées par le vérificateur. Corrige UNIQUEMENT ces passages (ou retire-les), sans toucher au reste et sans rien ajouter. Garde exactement la même présentation, ligne par ligne.', '', 'ERREURS : ' + errors, '', 'TITRE: ' + s.title, 'RESUME: ' + s.summary, s.script].join(NL), 0.2, until, trace, (x) => !!parse(x)).then((x) => x ? parse(x) : null)
