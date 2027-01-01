@@ -25,6 +25,9 @@ const go=async b=>{bg=[];const r=await H(new Request('http://x',{method:'POST',h
 const jusqua=async(n=12)=>{for(let i=0;i<n;i++){const p=rows.at(-1);if(['ready','review','listen','failed'].includes(p.status))break;await go({id:p.id})}return rows.at(-1)}
 ok('sans le secret : refuse',(await H(new Request('http://x',{method:'POST',body:'{}'}))).status===403)
 await go({kind:'evening'});let p=rows[0];ok('point du soir : 18h30 a Paris, articles lus',p.publish_at==='2027-01-02T17:30:00.000Z'&&/PRESS ARTICLES/.test(p.facts),p.publish_at)
+{const {flows}=await import('./.build/pod-script.mjs'),d=(...l)=>l.join('\n'),ok4=d('FRANCIS: Bonsoir.','PAULINE: Un.','FRANCIS: Direction l’Inde.','PAULINE: Deux.','FRANCIS: À demain.')
+ok('dialogue : chacun son tour, Francis ferme',flows(ok4,'evening')&&!flows(ok4+'\nFRANCIS: Encore.'.replace('FRANCIS','PAULINE'),'evening')&&!flows(ok4.replace('PAULINE: Deux.\n',''),'evening')&&!flows(ok4.replace('À demain.','Et ensuite ?'),'evening'))
+const q=d('FRANCIS: Bonsoir.','PAULINE: Un.','FRANCIS: Où ?','PAULINE: Deux.','FRANCIS: Qui ?','PAULINE: Trois.','FRANCIS: Quand ?','PAULINE: Quatre.','FRANCIS: À demain.');ok('trois questions dans un point du jour : refuse ; permis dans un podcast sur un sujet',!flows(q,'evening')&&flows(q,'special'))}
 p=await jusqua();ok('pret en cinq etapes : textes, deux sons',p.status==='ready'&&p.fr.script.startsWith('FRANCIS: ')&&!p.fr.script.includes('*')&&p.en.title==='Le fait du jour'&&files.length===2&&files.every(f=>f.t==='audio/mpeg'),{p,n:files.length})
 ok('vrai MP3, 78 s de voix utile + jingles',files[0].b[0]===0xff&&(files[0].b[1]&0xe0)===0xe0&&p.fr.seconds>85&&p.fr.seconds<90&&Math.abs(files[0].b.length-p.fr.seconds*8000)<9000,[p.fr.seconds,files[0].b.length])
 ok('le nom du son ne se devine pas',/^1-fr-[0-9a-f]{8}\.mp3$/.test(p.fr.audio),p.fr.audio)
