@@ -48,7 +48,7 @@ const HOURS =
   `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
   `22h30 — 🌙 Bonne nuit\n\n` +
   `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. Instagram : les actus avec photo, donc Crypto Morning et Midday seulement. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou dans /reseaux).\nLongueur des actus : /postauto, « 🔢 Nb de caractères ». Leur titre est écrit sur la photo.\n<b>✏️ Retoucher le texte</b> : avant de publier un /postauto, sous le choix des réseaux. Tu corriges le français, l'anglais suit\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement les vidéos que tu envoies toi-même. YouTube : si Buffer refuse l'envoi automatique, son appli te prévient et tu termines sur ton téléphone\n<b>🤖 Vidéo faite par IA</b> : /post te le demande, puis chaque réseau reçoit la mention\n\n` +
-  `<b>🎙️ Podcasts du site</b> (FR et EN, 1 min 30 environ)\n08h00 — 🌅 Point du matin\n12h00 — ☀️ Point de midi\n18h30 — 🌙 Point du soir\nPréparés 30 à 45 min avant. Arrêter ou relancer : /podcast\n\n` +
+  `<b>🎙️ Podcasts du site</b> (FR et EN, 1 min 30 environ)\n08h00 — 🌅 Point du matin\n12h00 — ☀️ Point de midi\n18h30 — 🌙 Point du soir\nPréparés 45 min avant. Arrêter ou relancer : /podcast\n\n` +
   `<b>2️⃣ Golden Rooster 🔞</b>\n<i>Hot News : +1 à 15 min, au hasard chaque jour</i>\n` +
   `10h10 — 🌶️ Hot News · Matin\n` +
   `13h10 — 🌶️ Hot News · Midi\n` +

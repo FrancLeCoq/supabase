@@ -1,6 +1,6 @@
 // ================================================================
 //  podcast — les podcasts du site : trois points du jour, et ceux du owner (/podcast).
-//  Body : { "kind": "morning" | "midday" | "evening" }  -> ouvre l'episode du jour (crons, une demi-heure avant l'heure)
+//  Body : { "kind": "morning" | "midday" | "evening" }  -> ouvre l'episode du jour (crons, 45 min avant l'heure)
 //         { "id": 12 }        -> etape suivante de cet episode (cron podcast-steps, chaque minute)
 //         { "clean": true }   -> efface les episodes de plus de 4 jours et leurs fichiers
 //         { "kind": …, "now": true } -> visible des qu'il est pret
