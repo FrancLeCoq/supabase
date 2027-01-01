@@ -120,17 +120,6 @@ export async function sendNoDM(token: string, chatId: number, replyTo?: number) 
 
 // ── Stars : prix du déblocage complet (vit ICI, jamais côté client) ──
 
-export async function pinMessage(token: string, chatId: number, messageId: number) {
-  try {
-    await fetch(`https://api.telegram.org/bot${token}/pinChatMessage`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, message_id: messageId, disable_notification: true })
-    })
-  } catch(_) {}
-}
-
-
 export async function deleteMessage(token: string, chatId: number, messageId: number) {
   try {
     await fetch(`https://api.telegram.org/bot${token}/deleteMessage`, {

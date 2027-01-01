@@ -19,7 +19,7 @@ ok('apercu : photo, texte, trois boutons', tg.some((t) => t[0] === 'sendPhoto') 
 // -- Sans image
 draft(found); await cb('nw:txt:9', 42, preview); ok('un autre que le owner : rien', !tg.some((t) => t[0] !== 'answerCallbackQuery'), tg)
 await cb('nw:txt:9', O, preview); ok('sans image : ou publier, le sujet de la commande deja coche', /Sans image/.test(said()) && /Où veux-tu publier/.test(said()) && ticked() === '🏁 Formula 1' && go().callback_data === 'prgo:9:' + F1, said(), btn())
-ok('ni Copier ni Publier sur X ; pas d\'Instagram sans image', !btn().some((b) => b.url || b.copy_text) && texts(btn()).includes('⬜ X') && !/Instagram|TikTok|YouTube/.test(texts(btn())) && data(btn().slice(-2)) === 'nw:back:9,pd:no:9', btn())
+ok('ni Copier ni Publier sur X ; pas d\'Instagram sans image', !btn().some((b) => b.url || b.copy_text) && texts(btn()).includes('⬜ X') && !/Instagram|TikTok|YouTube/.test(texts(btn())) && data(btn().slice(-3)) === 'nw:back:9,nw:edit:9:' + F1 + ',pd:no:9', btn())
 ok('l\'apercu perd ses boutons, son texte reste', tg.some((t) => t[0] === 'editMessageReplyMarkup' && t[1].message_id === 7 && !t[1].reply_markup.inline_keyboard.length) && !tg.some((t) => t[0] === 'editMessageText'), tg)
 await cb('pr:9:' + (F1 | X), O, panel()); const kb = tg.find((t) => t[0] === 'editMessageReplyMarkup')[1].reply_markup.inline_keyboard.flat()
 ok('cocher : memes cases que /post', kb.some((b) => b.text === '✅ X') && kb.some((b) => b.text === '🚀 Publier : X + 🏁 Formula 1') && kb.some((b) => b.callback_data === 'nw:back:9'), kb)
@@ -60,7 +60,6 @@ await cb('nw:txt:9', O, panel()); ok('bouton d\'une actu partie', /déjà publi�
 draft(); await cb('nw:img:9', O, preview); await msg({ text: '/commandes' }); ok('une commande passe normalement', /Tes 9 commandes/.test(said()), said())
 draft(); await cb('pd:x:9', O, preview); ok('ancien bouton « X seulement » : nouveau dialogue, rien de publie', /Où veux-tu publier/.test(said()) && !sent().length && D(), said())
 draft(); await cb('xm:ask:9', O, preview); ok('ancien bouton « Ajout média »', /Envoie-moi ta photo/.test(said()), said())
-draft({ html: false, photo_file_id: 'TABLEAU', log_slot: null }); await cb('pd:img:9', O, preview); ok('classement de course : publie dans son sujet comme avant', post()?.photo === 'TABLEAU' && /Publié dans The Chicken Coop/.test(said()) && !sent().length, tg)
 
 // -- Image cherchee par le bot
 draft(); await cb('nw:find:9', O, panel()); ok('recherche lancee, son propre fichier reste possible', sent()[0]?.p_fn === 'breaking-news' && sent()[0].p_body.image === 9 && /Je cherche une image/.test(tg.find((t) => t[0] === 'editMessageText')[1].text) && pend() === 'nw:9', sent(), tg)

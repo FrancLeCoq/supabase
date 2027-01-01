@@ -151,7 +151,7 @@ async function prepare(command: string, carry: Carry): Promise<Prepared> {
     return { error: '', trace: [year + ': ' + n + ' week-ends'], table: list.map((w) => [w.start, w.end, w.name, w.place, flagOf(w.name, w.place, w.iso) || 'SANS DRAPEAU', w.sprint ? 'sprint' : ''].join(' | ')), draft: {
       en: sportEmoji + ' ' + sportShort + ' ' + year + ' — ' + n + ' race weekend' + (n > 1 ? 's' : '') + ' left, ' + s + ' with a sprint 🏁',
       fr: sportEmoji + ' ' + sportShort + ' ' + year + ' — ' + n + ' week-end' + (n > 1 ? 's' : '') + ' de course à venir, dont ' + s + ' avec sprint 🏁',
-      html: false, threadId, photo: { bytes: png, mime: 'image/png' }, visual: true, label } }
+      html: false, threadId, photo: { bytes: png, mime: 'image/png' }, label } }
   }
 
   const t = type as RType
@@ -173,7 +173,7 @@ async function prepare(command: string, carry: Carry): Promise<Prepared> {
   const visual = !!png && enMsg.length <= 1024 && frMsg.length <= 1024
   if (!visual) { enMsg = full('en', en); frMsg = full('fr', fr) }
   const table = cfg ? parseStandings(en, cfg.kind).map((r) => [r.pos, r.name, r.team + ' = ' + teamOf(r.team, isF1).name, r.points || r.extra || '', r.sub || ''].join(' | ')) : []
-  return { error: '', trace: found.trace, table, draft: { en: enMsg, fr: frMsg, html: false, threadId, photo: visual ? { bytes: png!, mime: 'image/png' } : null, visual, pin: t === 'we', label } }
+  return { error: '', trace: found.trace, table, draft: { en: enMsg, fr: frMsg, html: false, threadId, photo: visual ? { bytes: png!, mime: 'image/png' } : null, pin: t === 'we', label } }
 }
 async function runCommand(token: string, command: string, carry: Carry): Promise<void> {
   const name = raceName(command.slice(0, 2), command.slice(2))
@@ -205,7 +205,7 @@ Deno.serve(async (req: Request) => {
     if (daily) { const { picture, ...n } = await makeRacingNews('any', readCarry(null)); return json({ ...n, image: picture?.url || '' }) }
     const { draft, error, trace, table } = await prepare(command, readCarry(null))
     const photo = draft?.photo
-    return json({ command, error, trace, table, en: stripTags(draft?.en || ''), fr: stripTags(draft?.fr || ''), visual: draft?.visual, pngBytes: photo && 'bytes' in photo ? photo.bytes.length : 0 })
+    return json({ command, error, trace, table, en: stripTags(draft?.en || ''), fr: stripTags(draft?.fr || ''), pngBytes: photo && 'bytes' in photo ? photo.bytes.length : 0 })
   }
   const bg = (daily ? publishDailyRacingNews(token, readCarry(body?.carry)) : runCommand(token, command, readCarry(body?.carry))).catch(async (e) => {
     console.error('racing bg exception', String(e))
