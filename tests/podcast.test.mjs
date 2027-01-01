@@ -22,9 +22,15 @@ const vrai=globalThis.fetch;globalThis.fetch=async(u,o={})=>{u=String(u);if(u.st
  return new Response(/rss|feed|xml/.test(u)?rss:'<html><p>'+mots(200)+'</p></html>')}
 await import('./.build/podcast.mjs')
 const go=async b=>{bg=[];const r=await H(new Request('http://x',{method:'POST',headers:{'x-cron-secret':'cs'},body:JSON.stringify(b)}));const j=await r.text();await Promise.all(bg);return{s:r.status,j}}
-const jusqua=async(n=12)=>{for(let i=0;i<n;i++){const p=rows.at(-1);if(['ready','review','listen','failed'].includes(p.status))break;await go({id:p.id})}return rows.at(-1)}
+let vie=0;const neuf=()=>import('./.build/podcast.mjs?'+ ++vie)   // une execution neuve, comme chaque minute
+const jusqua=async(n=12)=>{for(let i=0;i<n;i++){const p=rows.at(-1);if(['ready','review','listen','failed'].includes(p.status))break;await neuf();await go({id:p.id})}return rows.at(-1)}
 ok('sans le secret : refuse',(await H(new Request('http://x',{method:'POST',body:'{}'}))).status===403)
 await go({kind:'evening'});let p=rows[0];ok('point du soir : 18h30 a Paris, articles lus',p.publish_at==='2027-01-02T17:30:00.000Z'&&/PRESS ARTICLES/.test(p.facts),p.publish_at)
+rows.push({id:++id,kind:'evening',status:'voice_fr',subject:'',target:90,facts:'',fr:{title:'a',summary:'b',script:script()},en:{title:'a',summary:'b',script:script()},note:'',tries:0,claimed_at:null,publish_at:null,created_at:new Date(clock).toISOString()});await neuf();await go({id});await go({id})
+ok('une seule voix par execution',rows.at(-1).status==='voice_en'&&rows.at(-1).fr.audio&&!rows.at(-1).en.audio,rows.at(-1).status);rows.pop();files=files.filter(f=>!f.n.startsWith(id+'-'))
+{const {samples}=await import('./.build/pod-sound.mjs'),son=Buffer.from(new Int16Array([1,-2,300,-400]).buffer),bloc=(n,d)=>{const t=Buffer.alloc(8);t.write(n,0,'latin1');t.writeUInt32LE(d.length,4);return Buffer.concat([t,d,Buffer.alloc(d.length%2)])}
+const wav=Buffer.concat([Buffer.from('RIFF\0\0\0\0WAVE','latin1'),bloc('fmt ',Buffer.alloc(16)),bloc('data',son),bloc('C2PA',Buffer.alloc(9001,0xa7))])
+ok('fichier WAV : seul le son est lu, pas les donnees rangees apres',[...samples(wav.toString('base64'))].join()==='1,-2,300,-400',samples(wav.toString('base64')).length);ok('son brut : lu tel quel',[...samples(son.toString('base64'))].join()==='1,-2,300,-400')}
 {const {flows}=await import('./.build/pod-script.mjs'),d=(...l)=>l.join('\n'),ok4=d('FRANCIS: Bonsoir.','PAULINE: Un.','FRANCIS: Direction l’Inde.','PAULINE: Deux.','FRANCIS: À demain.')
 ok('dialogue : chacun son tour, Francis ferme',flows(ok4,'evening')&&!flows(ok4+'\nFRANCIS: Encore.'.replace('FRANCIS','PAULINE'),'evening')&&!flows(ok4.replace('PAULINE: Deux.\n',''),'evening')&&!flows(ok4.replace('À demain.','Et ensuite ?'),'evening'))
 const q=d('FRANCIS: Bonsoir.','PAULINE: Un.','FRANCIS: Où ?','PAULINE: Deux.','FRANCIS: Qui ?','PAULINE: Trois.','FRANCIS: Quand ?','PAULINE: Quatre.','FRANCIS: À demain.');ok('trois questions dans un point du jour : refuse ; permis dans un podcast sur un sujet',!flows(q,'evening')&&flows(q,'special'))}

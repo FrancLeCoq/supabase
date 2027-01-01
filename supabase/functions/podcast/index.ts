@@ -103,10 +103,12 @@ async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
   return { [lang]: { ...side, audio, seconds: secondsOf(sound) }, status: lang === 'fr' ? 'voice_en' : p.kind === 'special' ? 'listen' : 'ready' }
 }
 
+let spoke = false   // une voix par execution : le calcul du son prend presque tout le temps processeur offert
 async function run(id: number): Promise<void> { while (await next(id)) { /* etape suivante, dans la meme execution */ } }
 async function next(id: number): Promise<boolean> {
   const p = await getPodcast(id); if (!p || !NEED[p.status]) return false
   if (BORN + LIFE - Date.now() < NEED[p.status]) return false   // execution deja entamee : la minute suivante en ouvre une neuve
+  if (p.status.startsWith('voice')) { if (spoke) return false; spoke = true }
   const free = 'id=eq.' + id + '&status=eq.' + p.status + '&tries=eq.' + p.tries   // deux executions ne prennent pas la meme etape
   if (!await patchPodcast(free, { claimed_at: new Date().toISOString(), tries: p.tries + 1 })) return false
   const trace: string[] = []; let patch: Patch | null = null

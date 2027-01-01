@@ -39,7 +39,7 @@ export async function ordered(token: string, action: string, text: string, run: 
   await db('admin_pending?owner_id=eq.' + OWNER_ID, { method: 'DELETE' })
   const p = await addPodcast({ kind: 'special', subject: text.slice(0, 6000), target: TARGETS.includes(Number(n)) ? Number(n) : TARGETS[1] })
   if (!p) { await dmOwner(token, '❌ Souci technique, réessaie dans un instant.'); return }
-  await say(token, '🎙️ ⏳ Je cherche les faits et j\'écris le dialogue. Compte deux à quatre minutes.', [[{ text: '❌ Annuler', callback_data: 'pod:no:' + p.id }]])
+  await say(token, '🎙️ ⏳ Je cherche les faits et j\'écris le dialogue. Compte quelques minutes, parfois plus quand les modèles de Google sont saturés.', [[{ text: '❌ Annuler', callback_data: 'pod:no:' + p.id }]])
   run('podcast', { id: p.id })
 }
 
