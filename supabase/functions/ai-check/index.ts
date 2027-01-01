@@ -6,7 +6,7 @@
 //         { "live": ["gemini-...live"] }  -> idem par l'API Live (WebSocket)
 //                                            ("search": false = sans recherche)
 //         { "long": 0 }                 -> attente longue sur Gemma (0 = 26B, 1 = 31B)
-//         { "translate": [{ "head", "summary" }] } -> traduction francaise des actus
+//         { "translate": [{ "head", "summary", "tag", "fr": { idem } }], "chars" } -> traduction francaise des actus (ou celle de « fr »), puis sa derniere lecture
 //         { "write": true, "ask" }     -> reponse des modeles de redaction, sans recherche
 //         { "press": "world", "brief", "days" } -> sujets tires de la presse et verdicts, sans recherche
 //           + "compose": n -> redige et controle les n premiers sujets, sans rien publier
@@ -21,7 +21,7 @@
 //  « ask » : autre question que celle par defaut.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { factCheck, formatCall, proofread, startLongSearch, translateNews, writeNews } from '../_shared/ai.ts'
+import { factCheck, formatCall, proofread, readFrench, startLongSearch, translateNews, writeNews } from '../_shared/ai.ts'
 import { judge, PRESS_RULES, published, readEvents } from '../_shared/news.ts'
 import { articleText, type Beat, pressEvents } from '../_shared/press.ts'
 import { db, type Lang, langRow, tg } from '../_shared/publish.ts'
@@ -132,7 +132,7 @@ Deno.serve(async (req: Request) => {
   else if (body.check) r = { errors: await factCheck(String(body.check.en), String(body.check.fr), String(body.check.facts)) }
   else if (body.spell) r = await proofread(body.spell.map(String))
   else if (body.write) r = { text: await formatCall(ask) }
-  else if (body.translate) r = await Promise.all(body.translate.map((n: any) => translateNews({ theme: '', head: String(n.head), summary: String(n.summary || '') })))
+  else if (body.translate) r = await Promise.all(body.translate.map(async (n: any) => { const en = { theme: '', head: String(n.head), summary: String(n.summary || ''), tag: String(n.tag || '') }, max = Number(body.chars) || undefined, first = n.fr ? { ...en, ...n.fr } : await translateNews(en, max); return { first, read: first && await readFrench(en, first, max) } }))
   else if (body.test || body.live) r = await Promise.all([...(body.test || []).map((m: string) => test(m, key, ask)), ...(body.live || []).map((m: string) => live(m, key, ask, body.search !== false))])
   else {
     const res = await fetch(BASE + 'models?pageSize=300', { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) })
