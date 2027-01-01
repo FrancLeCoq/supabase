@@ -4,6 +4,7 @@
 //         { "id": 12 }        -> etape suivante de cet episode (cron podcast-steps, chaque minute)
 //         { "clean": true }   -> efface les episodes de plus de 4 jours et leurs fichiers
 //         { "kind": …, "now": true } -> visible des qu'il est pret
+//         { "facts": "sujet" }  -> essai : rend les faits trouves sur un sujet, sans ouvrir d'episode
 //  Etapes : facts (presse), write (dialogue + controle), translate, photo (owner), voice_fr, voice_en. Elles s'enchainent tant que l'execution a le temps.
 //  Un episode du owner s'arrete a « review » (il relit) puis a « listen » (il ecoute). Faits non confirmes : pas d'episode.
 //  Securite : header x-cron-secret == CRON_SECRET.
@@ -114,7 +115,7 @@ async function next(id: number): Promise<boolean> {
   const over = !patch?.status && p.tries + 1 >= TRIES
   const done = await patchPodcast('id=eq.' + id + '&status=eq.' + p.status, over ? { status: 'failed', note: trace.join(' / ').slice(0, 500) } : { ...patch, claimed_at: null })
   const token = Deno.env.get('BOT_TOKEN') || ''
-  if (over) await dmOwner(token, '⚠️ Podcast non produit (' + (p.kind === 'special' ? p.subject.slice(0, 80) : POINTS[p.kind].fr) + ') : ' + (p.status === 'facts' ? 'la presse ne répond pas.' : p.status === 'write' ? 'les faits n’ont pas pu être confirmés.' : 'les voix de Google sont saturées.'))
+  if (over) await dmOwner(token, '⚠️ Podcast non produit (' + (p.kind === 'special' ? p.subject.slice(0, 80) : POINTS[p.kind].fr) + ') : ' + (p.status === 'facts' ? 'la presse ne répond pas.' : p.status === 'write' ? (p.note ? 'des faits n’ont pas pu être confirmés.' : 'les modèles de Google sont saturés.') : p.status === 'translate' ? 'les modèles de Google sont saturés.' : 'les voix de Google sont saturées.'))
   else if (done?.status === 'review' && p.status !== 'review') await showScript(token, done)
   else if (done?.status === 'listen') await showSound(token, done)
   return !!patch?.status && !!done
@@ -129,6 +130,7 @@ Deno.serve(async (req: Request) => {
     if (old.length && await dropFiles(old.flatMap(filesOf))) await db('podcasts?id=in.(' + old.map((p) => p.id).join(',') + ')', { method: 'DELETE' })
     return Response.json({ cleaned: old.length })
   }
+  if (b.facts) { const trace: string[] = []; return Response.json({ facts: await subjectFacts(String(b.facts), trace), trace }) }   // essai : les faits d'un sujet, sans rien ouvrir
   let id = Number(b.id) || 0
   if (b.kind in POINTS) {
     if (await off('podcast')) return new Response('stopped')
