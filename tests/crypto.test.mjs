@@ -9,7 +9,7 @@ globalThis.fetch=async(u,i={})=>{u=String(u);const b=typeof i.body==='string'?JS
  if(u.includes('social_queue')){q.push(b);return new Response(null,{status:201})}
  if(u.includes('publish_drafts')&&i.method==='POST'){drafts.push(b);return Response.json([{id:4}])}
  if(u.includes('rpc/social_account'))return Response.json({token:'t',id:'1'})
- if(u.endsWith('/functions/v1/photo-title')){titles.push(JSON.parse(decodeURIComponent(i.headers['x-title'])).title);return new Response(new Uint8Array(500))}
+ if(u.endsWith('/functions/v1/photo-title')){const b=JSON.parse(decodeURIComponent(i.headers['x-title']));if(b.look)return Response.json({spots:[]});titles.push(b.title);return new Response(new Uint8Array(500))}
  if(u.includes('daily_news_log')&&i.method==='POST')log.push(b)
  if(u==='https://press.example/photo.jpg')return new Response(new Uint8Array(20000),{headers:{'content-type':'image/jpeg'}})
  if(u.startsWith('http://db'))return Response.json(i.method==='POST'?[{id:5}]:[])
