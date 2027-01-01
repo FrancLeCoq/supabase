@@ -60,7 +60,7 @@ await cb('ne:key:buffer'); await msg({ text: 'faux' + CLE }); ok('cle Buffer ref
 channels = [{ id: 'X', name: 'coqX', service: 'twitter' }, { id: 'T', name: 'coqTT', service: 'tiktok' }]
 await msg({ text: CLE }); ok('cle Buffer : X et TikTok d\'un coup', saved.join() === 'buffer' && /relié par Buffer : <b>coqX/.test(text()) && /🟢 X/.test(lamps()) && /🟢 TikTok/.test(lamps()) && /🔴 YouTube/.test(lamps()) && !JSON.stringify(tg).includes(CLE), text(), lamps())
 await cb('ne:see:youtube'); ok('YouTube absent : la marche a suivre', /Aucun compte YouTube/.test(text()) && /publish\.buffer\.com/.test(datas()) && /ne:see:youtube/.test(datas()), text(), datas())
-channels.push({ id: 'Y', name: 'coqYT', service: 'youtube' }); await cb('ne:see:youtube'); ok('revérifier : relie', /Relié par Buffer : <b>coqYT/.test(text()) && vault.buffer.yt.name === 'coqYT', text())
+channels.push({ id: 'Y', name: 'coqYT', service: 'youtube' }); await cb('ne:see:youtube'); ok('revérifier : relie', /Relié par Buffer : <b>coqYT/.test(text()) && /🔔 Si Buffer refuse/.test(text()) && vault.buffer.yt.name === 'coqYT', text())
 channels[1].isDisconnected = true; await cb('ne:see:tiktok'); ok('deconnecte dans Buffer : dit', /TikTok est déconnecté/.test(text()), text())
 await cb('ne:key:buffer'); await cb('ne:menu'); ok('annuler : plus aucune cle attendue', !pend(), pend())
 

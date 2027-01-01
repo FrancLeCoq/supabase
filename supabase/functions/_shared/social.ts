@@ -77,17 +77,18 @@ export async function queuePost(fn: Network, text: string, fileId = '', asked?: 
     ? db('rpc/call_fn', { method: 'POST', body: JSON.stringify({ p_fn: fn, p_body: body }) })
     : db('social_queue', { method: 'POST', body: JSON.stringify({ fn, body }) }))
 }
-export const saveResult = (id: number, name: string, result: { link?: string; error?: string; ai?: Ai }) => db('rpc/post_result', { method: 'POST', body: JSON.stringify({ p_id: id, p_name: name, p_result: result }) })
+export const saveResult = (id: number, name: string, result: { link?: string; error?: string; ai?: Ai; remind?: boolean }) => db('rpc/post_result', { method: 'POST', body: JSON.stringify({ p_id: id, p_name: name, p_result: result }) })
 // Mention « contenu IA » demandee par le owner. ok : donnee au reseau ; todo : a refaire au bilan (Facebook) ; hand : refusee, a mettre a la main.
 export type Ai = 'ok' | 'todo' | 'hand'
-export interface Result { link: string; error: string; connected: boolean; ai?: Ai }
+// remind : rien n'est publie, Buffer a envoye un rappel sur le telephone du owner (YouTube).
+export interface Result { link: string; error: string; connected: boolean; ai?: Ai; remind?: boolean }
 // Publie, puis rend compte : dans le bilan si le owner l'a demande, sinon un
 // message seulement en cas d'echec (actu automatique).
 export async function deliver(token: string, name: string, body: any, run: () => Promise<Result>, text: string): Promise<void> {
   let r: Result
   try { r = await run() } catch (e) { console.error(name, 'exception', String(e)); r = { link: '', error: 'souci technique, vérifie avant de renvoyer', connected: false } }
   console.log(name, r.link || r.error)
-  if (body?.report) await saveResult(Number(body.report), name, r.link ? { link: r.link, ...(r.ai ? { ai: r.ai } : {}) } : { error: r.error })
+  if (body?.report) await saveResult(Number(body.report), name, r.link ? { link: r.link, ...(r.ai ? { ai: r.ai } : {}), ...(r.remind ? { remind: true } : {}) } : { error: r.error })
   else if (!r.link && (body?.asked || r.connected)) await dmOwner(token, '⚠️ ' + name + ' : ' + r.error.replace(/[.\s]+$/, '') + '.\n\n' + text)
 }
 // Actu automatique : Telegram d'abord, puis les reseaux, TOUJOURS EN FRANCAIS (la langue de Telegram ne

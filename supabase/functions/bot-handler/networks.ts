@@ -60,7 +60,7 @@ async function view(net: Exclude<Net, 'x'>): Promise<Panel> {
   const x = await xAccount(), r = x ? await connectBuffer(x.token) : null
   if (!r) return { text: head + '🔴 Pas relié. Ce réseau passe par Buffer : relie-le d\'abord.', rows: [btn('🔑 Relier Buffer', 'ne:key:buffer'), BACK] }
   const label = NETS[net].replace(/^\S+ /, ''), name = net === 'tiktok' ? r.tt : net === 'youtube' ? r.yt : r.ig
-  const use = net === 'instagram' ? 'Les actus avec photo et tes /post avec photo ou vidéo y sont publiés.' : 'Seules les vidéos que tu envoies toi-même y sont publiées' + (net === 'youtube' ? ', en Shorts (verticales ou carrées, 3 minutes maximum).' : '.')
+  const use = net === 'instagram' ? 'Les actus avec photo et tes /post avec photo ou vidéo y sont publiés.' : 'Seules les vidéos que tu envoies toi-même y sont publiées' + (net === 'youtube' ? ', en Shorts (verticales ou carrées, 3 minutes maximum).\n\n🔔 Si Buffer refuse l\'envoi automatique (son abonnement gratuit ne le permet plus), il t\'envoie un rappel : ouvre la notification de l\'appli Buffer et termine dans YouTube.' : '.')
   const at = '\n\n<i>Vérifié à ' + new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', timeStyle: 'medium' }).format(new Date()) + '.</i>'
   return { text: head + (r.error ? '❌ Buffer refuse : ' + esc(r.error) + '.' : name ? '🟢 Relié par Buffer : <b>' + esc(name) + '</b>\n\n' + use
     : '🔴 Aucun compte ' + label + ' dans ton Buffer.\n\n1. Touche « Ouvrir Buffer »\n2. <b>Connect</b>, puis <b>' + label + '</b>\n3. Reviens ici et touche « Revérifier »') + (ig ? '\n\nPas encore en direct : ' + esc(ig.error) + '.' : '') + at,
