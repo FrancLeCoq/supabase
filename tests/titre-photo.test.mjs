@@ -24,7 +24,7 @@ const model = (over = {}) => (p) => { for (const [k, v] of Object.entries({ 'You
 const FACTS = 'Russia struck Kyiv overnight. 12 people were killed.'
 ai = model(); asked = []; let n = await A.writeNews('general news', FACTS)
 ok('titre de la photo dans les deux langues, sans sirene, guillemets ni point', n.tag.en === 'Strikes on Kyiv during the truce' && n.tag.fr === 'Frappes sur Kiev durant la trêve', n)
-ok('280 par defaut : consigne plus courte en anglais, le francais tient', /HEAD and SUMMARY together: at most 224 characters/.test(asked[0]) && /at most 270 characters/.test(asked[1]) && size(n.en) <= 280 && size(n.fr) <= 280 && asked.length === 5, asked[0], asked[1])
+ok('280 par defaut : consigne plus courte en anglais, le francais tient', /NORMAL: 174 to 218 characters\. DENSE only: up to 246,[^\n]*Never more than 246/.test(asked[0]) && /at most 270 characters/.test(asked[1]) && size(n.en) <= 280 && size(n.fr) <= 280 && asked.length === 5, asked[0], asked[1])
 const of = (start) => asked.find((a) => a.startsWith(start)) || ''
 ok('le titre est controle avec l\'actu, puis relu', /TITLE ON THE PHOTO: Strikes on Kyiv during the truce\n🚨 Russia/.test(of('You are the fact-checker')) && /TITLE ON THE PHOTO: Frappes sur Kiev/.test(of('You are the fact-checker')) && /TEXT 6 ---\nFrappes sur Kiev/.test(of('You are a proofreader')), asked.slice(2))
 // -- Le francais se comprend seul : les deux breves du 1er janvier 2027 (« annonce une crise », « au RU »)
@@ -43,16 +43,23 @@ ok('traduction trop longue : un detail entier en moins, rien de comprime', tries
 ok('sigles ecrits en entier', A.spellOut('Hausse de 26 % de l\'énergie au RU') === 'Hausse de 26 % de l\'énergie au Royaume-Uni' && A.spellOut('🚨 RU : les factures du RU, et le RU.') === '🚨 Royaume-Uni : les factures du Royaume-Uni, et le Royaume-Uni.' && A.spellOut('Frappes des EU aux EAU') === 'Frappes des États-Unis aux Émirats arabes unis')
 ok('rien d\'autre ne bouge', ['Le RUGBY et les EAUX', 'The RU Group and the UK', 'au RU-486', 'La hausse du RUB'].every((t) => A.spellOut(t) === t))
 ai = model(); asked = []; await A.writeNews('general news', FACTS)
-asked = []; await A.writeNews('general news', FACTS, [], 400); ok('400 : consignes a la mesure', /at most 320 characters/.test(asked[0]) && /at most 390 characters/.test(asked[1]), asked.slice(0, 2))
+asked = []; await A.writeNews('general news', FACTS, [], 400); ok('400 : consignes a la mesure', /NORMAL: 248 to 312 characters\. DENSE only: up to 352/.test(asked[0]) && /at most 390 characters/.test(asked[1]), asked.slice(0, 2))
 const LONG = EN.replace('city officials said.', 'city officials said, while diplomats in Geneva called an emergency meeting to save an agreement that took nine months to negotiate and was signed on Sunday.')
 ai = model({ 'You are a reliable news editor': (p, i) => i ? EN : LONG }); asked = []; n = await A.writeNews('general news', FACTS)
 ok('anglais trop long : reecrit plus court', /far too long: 202 at most/.test(asked[1]) && !/Geneva/.test(n.en) && size(n.en) <= 280, asked[1], n)
+// -- La longueur habituelle, et le maximum regle pour une actu chargee en faits seulement
+const LOADED = (load, n) => 'LOAD: ' + load + '\nHEAD: Trump raises tariffs on Canadian cars to 35%\nSUMMARY: ' + 'The duty goes from 25% to 35% on January 8. '.repeat(8).slice(0, n - 50) + '.\nTAG: US tariffs', long = (load, n) => model({ 'You are a reliable news editor': (p, i) => LOADED(load, i ? 220 : n) })
+const calls3 = async (load, n) => { ai = long(load, n); asked = []; await A.writeNews('general news', FACTS, [], 320); return asked.filter((a) => a.startsWith('You are a reliable')) }
+ok('320, actu ordinaire de 285 caracteres : ramenee a la longueur habituelle', /far too long: 230 at most this time\. Keep only the essential/.test((await calls3('NORMAL', 285))[1]))
+ok('320, actu chargee de 285 caracteres : gardee entiere', (await calls3('**DENSE**', 285)).length === 1)
+ok('320, actu chargee de 310 caracteres : coupee d\'un detail, le francais doit tenir', /far too long: 269 at most this time\. Keep every key figure/.test((await calls3('DENSE', 310))[1]))
+ok('longueur habituelle annoncee au owner', A.usualSize(320) === 270 && A.usualSize(280) === 240 && A.usualSize(400) === 340)
 // -- Breves factuelles : le modele releve d'abord les faits, et une breve vague est reecrite une fois
 const RICH = FACTS + ' ' + 'City officials said 40 buildings lost power on 30 December and repairs will take 3 days. '.repeat(12), VAGUE = 'THEME: War\nKEY: Russia | strikes\nHEAD: Trump talks to Cuba after the strikes\nSUMMARY: Washington warns that its patience is not unlimited.\nTAG: Talks with Cuba'
 const DENSE = EN.replace('city officials said.', 'city officials said. Forty buildings have no power, and repairs will take 3 days.')
 ai = model({ 'You are a reliable news editor': (p, i) => i ? DENSE : VAGUE }); asked = []; n = await A.writeNews('general news', RICH); let edits = asked.filter((a) => a.startsWith('You are a reliable'))
-ok('breve vague : reecrite une fois, avec les faits oublies', edits.length === 2 && /too vague\. HEAD: Trump talks/.test(edits[1]) && /between 174 and 224 characters/.test(edits[1]) && /3 days/.test(n.en) && !/patience/.test(n.en + n.fr), edits[1], n)
-ok('consigne : faits verifiables, formules creuses interdites, notes jamais publiees', /KEY: </.test(edits[0]) && /BANNED[^\n]*patience/.test(edits[0]) && /at least 174 when the facts are rich enough/.test(edits[0]) && !/KEY|strikes \|/.test(n.en))
+ok('breve vague : reecrite une fois, avec les faits oublies', edits.length === 2 && /too vague\. HEAD: Trump talks/.test(edits[1]) && /between 174 and 218 characters/.test(edits[1]) && /3 days/.test(n.en) && !/patience/.test(n.en + n.fr), edits[1], n)
+ok('consigne : faits verifiables, formules creuses interdites, notes jamais publiees', /KEY: </.test(edits[0]) && /BANNED[^\n]*patience/.test(edits[0]) && /LOAD: <NORMAL or DENSE/.test(edits[0]) && !/KEY|LOAD|strikes \|/.test(n.en))
 ai = model({ 'You are a reliable news editor': VAGUE }); asked = []; n = await A.writeNews('general news', RICH); ok('rien de mieux au second essai : pas de troisieme', asked.filter((a) => a.startsWith('You are a reliable')).length === 2 && /Trump talks/.test(n.en), n)
 asked = []; await A.writeNews('general news', FACTS); ok('peu de matiere : une breve courte reste courte', asked.filter((a) => a.startsWith('You are a reliable')).length === 1)
 const LONGFR = FR.replace('selon la mairie.', 'selon la mairie, tandis que les diplomates réunis à Genève convoquent une réunion d\'urgence pour sauver un accord négocié pendant neuf mois et signé dimanche.')
@@ -147,7 +154,7 @@ draft({ title: null, en: 'Salut', fr: '', html: false, log_slot: null, photo_fil
 // -- « Nb de caractères »
 clear(); db.bot_setting = [{ key: 'news_chars', value: 280 }]; const edit = () => tg.find((t) => t[0] === 'editMessageText')?.[1], keys = () => edit()?.reply_markup.inline_keyboard.flat().map((b) => b.text).join()
 await cb('bn:do:size', O, { text: 'x' }); ok('le reglage : valeur du moment cochee', /Nb de caractères des actus : 280/.test(edit()?.text) && keys() === '200,240,✅ 280,320,360,400,↩️ Retour' && /crypto evening/.test(edit().text) && pend() === 'size', tg)
-await cb('bn:size:320', O, { text: 'x' }); ok('un bouton : regle, X gratuit signale', db.bot_setting[0].value === 320 && /: 320/.test(edit().text) && /X gratuit s'arrête à 280/.test(edit().text) && !pend(), db.bot_setting, tg)
+await cb('bn:size:320', O, { text: 'x' }); ok('un bouton : regle, X gratuit signale', db.bot_setting[0].value === 320 && /: 320 au maximum/.test(edit().text) && /environ 270/.test(edit().text) && /Jusqu'à 320/.test(edit().text) &&  /X gratuit s'arrête à 280/.test(edit().text) && !pend(), db.bot_setting, tg)
 await cb('bn:do:size', O, { text: 'x' }); await msg({ text: '9000' }); ok('nombre hors limites : refuse, toujours attendu', db.bot_setting[0].value === 320 && /entre 160 et 480/.test(said()) && pend() === 'size', said())
 await msg({ text: '300 caractères' }); ok('nombre ecrit a la main', db.bot_setting[0].value === 300 && /: 300/.test(said()) && !pend(), said(), db.bot_setting)
 await cb('bn:size:200', 42, { text: 'x' }); ok('un autre que le owner : rien', db.bot_setting[0].value === 300)

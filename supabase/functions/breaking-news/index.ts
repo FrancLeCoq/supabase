@@ -13,7 +13,7 @@
 //
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { cleanTag, digits, esc, factCheck, formatCall, isNone, proofread, stripTags, writeNews, xSize } from '../_shared/ai.ts'
+import { cleanTag, digits, esc, factCheck, formatCall, isNone, proofread, stripTags, usualSize, writeNews, xSize } from '../_shared/ai.ts'
 import { checkSources, type Picture } from '../_shared/article-image.ts'
 import { xAccount, xMax, xPost } from '../_shared/buffer.ts'
 import { type Carry, closeJob, type Family, findStory, judge, type Next, published, readCarry, relay, searchStep } from '../_shared/news.ts'
@@ -89,7 +89,7 @@ async function writeX(subject: string, facts: string, max: number, people = fals
       'TEXTE: <' + (roomy ? 'deux à quatre' : 'une ou deux') + ' phrases qui développent le sujet sans répéter l\'accroche>',
       'TITRE: <le titre écrit sur la photo : la nouvelle en 3 à 7 mots, 42 caractères au plus, sans émoji, guillemets ni point final. Exemple : Frappes sur Kiev durant la trêve>',
       'RÈGLES :',
-      '- ACCROCHE et TEXTE ensemble : entre ' + (goal - (roomy ? 180 : 50)) + ' et ' + goal + ' caractères, espaces compris. Compte-les.',
+      '- ACCROCHE et TEXTE ensemble : entre ' + (goal - (roomy ? 180 : 50)) + ' et ' + Math.min(usualSize(max) - 5, goal - 10) + ' caractères, espaces compris ; jusqu\'à ' + goal + ' seulement si l\'actu est chargée en faits utiles (plusieurs chiffres clés, personnes ou décisions), jamais pour remplir. Compte-les.',
       '- Nombres en chiffres : 21e, 100 000 euros, 7,2 %.',
       '- Uniquement le sujet et les faits ci-dessus : aucun chiffre, nom, date ou résultat inventé, aucun lien de cause ajouté.',
       ...(people ? PEOPLE_RULES : ['- Vivant et clair, sans sensationnalisme ni opinion politique. Aucun émoji, hashtag, lien, guillemet autour du texte ni markdown. Garde les $TICKERS du sujet.']),
