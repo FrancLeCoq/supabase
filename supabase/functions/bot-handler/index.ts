@@ -28,6 +28,7 @@ import { help, helpButton, isHelp, setCommands } from './help.ts'
 import { holdsKey, isNet, netButton, networks, readKey } from './networks.ts'
 import { focus, focusSubject, isPanel, panelButton, pauseUser, stop } from './panels.ts'
 import { isPeople, PEOPLE_WAIT, peopleButton } from './people.ts'
+import { isPodcast, ordered, podcast, podcastButton } from './podcast.ts'
 import { checkXp } from './xp.ts'
 import { askLater, isProg, listButton, progButton, setLater, setWhen } from './prog.ts'
 import { RULES_MENU_FR } from './rules-fr.ts'
@@ -648,6 +649,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── /podcast : durée, dialogue, voix, publication (OWNER) ──
+      if (isPodcast(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(podcastButton(cbToken, cb.data, cb.message, runFn).catch((e) => console.error('podcast:', String(e))))
+        return new Response('ok')
+      }
+
       // ── /delete (OWNER) ──
       if (isDelete(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(deleteButton(cbToken, cb.data, cb.message).catch((e) => console.error('delete:', String(e))))
@@ -1069,6 +1076,11 @@ Deno.serve(async (req) => {
           ;(globalThis as any).EdgeRuntime?.waitUntil?.(retouch(token, pend.action, words).catch((e) => console.error('retouche:', String(e))))
           return new Response('ok')
         }
+        // Sujet d'un podcast, ou son dialogue retouche.
+        if (fresh && /^(podcast|podtext):/.test(pend.action) && msg.text && !isKeyboardButton(text)) {
+          ;(globalThis as any).EdgeRuntime?.waitUntil?.(ordered(token, pend.action, words, runFn).catch((e) => console.error('podcast:', String(e))))
+          return new Response('ok')
+        }
         if (fresh && pend.action.startsWith('when:') && msg.text && !isKeyboardButton(text)) {
           if (await setWhen(token, Number(pend.action.slice(5)), words)) await supabase.from('admin_pending').delete().eq('owner_id', userId).eq('action', pend.action)
           return new Response('ok')
@@ -1131,16 +1143,18 @@ Deno.serve(async (req) => {
     //  /setup     : messages épinglés de chaque sujet du groupe (setups.ts)
     //  /reseaux   : comptes reliés, ou à relier (networks.ts)
     //  /audience  : l'audience d'hier, site et réseaux (audience.ts)
+    //  /podcast [sujet] : podcast du owner, publié dans le fil du site (podcast.ts)
     //  /commandes : les commandes, les horaires et les modèles d'IA (help.ts)
     // ══════════════════════════════════════════════════════════
     {
       const cmd = text.split(/\s+/)[0]
       const open = ({ '/delete': remover, '/stop': stop, '/setup': setupMenu, '/reseaux': networks, '/audience': audience, '/commandes': help, '/commande': help } as Record<string, (token: string) => Promise<void>>)[cmd]
-      if (open || cmd === '/focus') {
+      if (open || cmd === '/focus' || cmd === '/podcast') {
         if (userId !== OWNER_ID) return new Response('ok')
         await supabase.from('admin_pending').delete().eq('owner_id', userId)
         if (String(chatId) !== userId) await deleteMessage(token, chatId, messageId)
-        await (open ? open(token) : focus(token, rawText.replace(/^\S+\s*/, '')))
+        const subject = rawText.replace(/^\S+\s*/, '')
+        await (open ? open(token) : cmd === '/podcast' ? podcast(token, subject, runFn) : focus(token, subject))
         return new Response('ok')
       }
       // Ancienne façon de relier un compte : une clé ne doit pas rester affichée.

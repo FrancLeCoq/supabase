@@ -10,6 +10,7 @@ import { btn, show } from './panels.ts'
 const COMMANDS: [string, string, string][] = [
   ['postauto', 'Post écrit par le bot', 'Post écrit par le bot : F1, MotoGP, World Roost, French Coop, Crypto, X, people, tendances, post fun et $FRANC'],
   ['post', 'Ton post, tout de suite ou plus tard', 'Ta photo, ta vidéo ou ton texte, sur les réseaux de ton choix, tout de suite ou plus tard. Le bouton « 🗓 Programmés » montre ce qui attend'],
+  ['podcast', 'Podcast sur ton sujet', 'Un podcast à deux voix sur ton sujet (1, 1 min 30 ou 2 min) : tu relis, tu écoutes, puis tu publies sur le site. Aussi : arrêter les points du jour, ou retirer un podcast'],
   ['delete', 'Supprimer une actu publiée', 'Supprimer une actu des dernières 48 h, partout ou sur les réseaux de ton choix'],
   ['audience', 'Ton audience d\'hier', 'L\'audience d\'hier : visiteurs du site internet, vues et abonnés de chaque réseau qui les donne'],
   ['focus', 'Mettre un sujet en avant', 'Mettre un sujet en avant dans une rubrique, pour la durée de ton choix'],
@@ -47,6 +48,7 @@ const HOURS =
   `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
   `22h30 — 🌙 Bonne nuit\n\n` +
   `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. Instagram : les actus avec photo, donc Crypto Morning et Midday seulement. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou dans /reseaux).\nLongueur des actus : /postauto, « 🔢 Nb de caractères ». Leur titre est écrit sur la photo.\n<b>✏️ Retoucher le texte</b> : avant de publier un /postauto, sous le choix des réseaux. Tu corriges le français, l'anglais suit\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement les vidéos que tu envoies toi-même. YouTube : si Buffer refuse l'envoi automatique, son appli te prévient et tu termines sur ton téléphone\n<b>🤖 Vidéo faite par IA</b> : /post te le demande, puis chaque réseau reçoit la mention\n\n` +
+  `<b>🎙️ Podcasts du site</b> (FR et EN, 1 min 30 environ)\n08h00 — 🌅 Point du matin\n12h00 — ☀️ Point de midi\n18h30 — 🌙 Point du soir\nPréparés 30 à 45 min avant. Arrêter ou relancer : /podcast\n\n` +
   `<b>2️⃣ Golden Rooster 🔞</b>\n<i>Hot News : +1 à 15 min, au hasard chaque jour</i>\n` +
   `10h10 — 🌶️ Hot News · Matin\n` +
   `13h10 — 🌶️ Hot News · Midi\n` +
@@ -66,7 +68,8 @@ const AI =
   `Gemma 4 26B et 31B <i>(en alternance, jusqu'à 5 min)</i>\n\n` +
   `<b>2️⃣ Actus à la demande</b>\nMême liste, en commençant par Robotics ER 2. Tendances X : trends24.in, sans IA\n\n` +
   `<b>3️⃣ Gemini 3.5 Flash-Lite</b> — rédactions, choix des photos & réponses du bot\n` +
-  `<i>(repli automatique sur 3.1 Flash-Lite)</i>`
+  `<i>(repli automatique sur 3.1 Flash-Lite)</i>\n\n` +
+  `<b>4️⃣ Podcasts</b>\nTexte : Gemini Helium, Gemini 4 Hydrogen, puis 3.8 et 3.6 Flash\nVoix : 3.8 Flash TTS, puis 3.8 Flash-Lite, 3.1 et 2.5 <i>(10 par jour chacun ; 6 enregistrements par jour pour les points du jour)</i>`
 
 const PAGES: Record<string, string> = { hours: HOURS, ai: AI }
 const panel = (page = '') => PAGES[page] ? { text: PAGES[page], rows: [btn('↩️ Retour', 'cm:menu')] } : { text: LIST, rows: [[{ text: '🕒 Horaires', callback_data: 'cm:hours' }, { text: '🤖 Modèles IA', callback_data: 'cm:ai' }]] }
