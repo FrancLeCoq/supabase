@@ -342,7 +342,7 @@ export function frPrompt(en: NewsItem, room: number, note = ''): string {
     ...CLEAR,
     '- False friends: "protests" = protestations or critiques ("manifestations" only for people marching in the streets); "suspected" = présumé; "militants" or "fighters" of an armed or terrorist group = combattants or djihadistes, never miliciens or militants; to "deface" a website = pirater or détourner, never défigurer.',
     '- French number format: 49 000 dollars, 7,2 %, 1,6 milliard.',
-    '- HEAD and SUMMARY together: at most ' + room + ' characters, spaces included. If it does not fit, leave out the least important detail of SUMMARY, whole; the rest keeps all its words.',
+    '- HEAD and SUMMARY together: at most ' + room + ' characters, spaces included, and about the length of the English. Prefer the short everyday wording: « pour raisons de sécurité », not « en raison de préoccupations sécuritaires »; « selon », not « après des informations selon lesquelles ». If it does not fit, leave out the least important detail of SUMMARY, whole; the rest keeps all its words. Never cut a sentence before its point: « Trump a rencontré son équipe de sécurité » says nothing without « pour discuter de nouvelles frappes ».',
     ...(en.tag ? ['- TAG is the title written on the photo: 3 to 7 words, ' + TAG_MAX + ' characters at most, sentence case, like « Frappes sur Kiev durant la trêve » or « Réunion de crise sur les cyberattaques ». It must be understood alone. No final period.'] : []),
     'Output EXACTLY ' + (en.tag ? 'three lines, nothing else: HEAD: <French>, SUMMARY: <French>, then TAG: <French>.' : 'two lines, nothing else: HEAD: <French> then SUMMARY: <French>.') + note,
   ].join(NL)
