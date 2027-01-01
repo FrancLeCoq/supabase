@@ -6,18 +6,48 @@ import { tfetch } from './ai.ts'
 import { db } from './publish.ts'
 
 export type Kind = 'morning' | 'midday' | 'evening' | 'special'
-export interface Side { title: string; summary: string; script: string; audio: string; seconds: number; photo: string }
-export interface Podcast { id: number; kind: Kind; status: string; subject: string; target: number; facts: string; fr: Partial<Side>; en: Partial<Side>; note: string; tries: number; claimed_at: string | null; publish_at: string | null; created_at: string }
+export interface Side { title: string; summary: string; script: string; audio: string; seconds: number; photo: string; topics: string[] }
+export interface Podcast { id: number; kind: Kind; status: string; subject: string; target: number; facts: string; fr: Partial<Side>; en: Partial<Side>; note: string; tries: number; claimed_at: string | null; publish_at: string | null; created_at: string; sent: { chat: number; ids: number[] }[] | null }
 export const POINTS: Record<Exclude<Kind, 'special'>, { at: string; fr: string; en: string }> = {
   morning: { at: '08:00', fr: 'Point du matin', en: 'Morning brief' },
   midday: { at: '12:00', fr: 'Point de midi', en: 'Midday brief' },
   evening: { at: '18:30', fr: 'Point du soir', en: 'Evening brief' },
 }
-// Durees proposees, en secondes. 1 min 30 par defaut, 2 minutes au plus, jingles compris.
-export const TARGETS = [60, 90, 120], LONGEST = 120
-// Mots du script francais pour tenir la duree (environ 185 mots par minute, 9 s de jingle).
-export const wordsFor = (target: number) => Math.round((Math.min(target, LONGEST) - 9) * 3 / 5) * 5
-export const WORDS_MAX = 310
+// Duo de voix de Google : Francis, Pauline. Le premier par defaut ; le choix est dans /podcast, Auto.
+export const DUOS = [
+  { name: 'Vivant', man: 'Algieba', woman: 'Leda' }, { name: 'Jeune', man: 'Achird', woman: 'Despina' },
+  { name: 'Posé', man: 'Iapetus', woman: 'Vindemiatrix' }, { name: 'Classique', man: 'Charon', woman: 'Sulafat' },
+]
+// Ou partent les points du jour en plus du site. bit : sa place dans le reglage « nets » (ajouter a la fin, jamais au milieu).
+export const PLACES: { bit: number; name: string; threadId: number; langs: ('fr' | 'en')[] }[] = [
+  { bit: 1, name: '💬 General', threadId: 0, langs: ['fr', 'en'] }, { bit: 2, name: '🇫🇷 French Coop', threadId: 2290, langs: ['fr'] }, { bit: 4, name: '🌍 World Roost', threadId: 1489, langs: ['en', 'fr'] },
+]
+// Reglages du owner (bot_setting, « pod_… ») : points actifs, duree moyenne et maximale en secondes, canaux, voix.
+export const DAILY = Object.keys(POINTS) as Exclude<Kind, 'special'>[]
+const BASE = { points: 7, avg: 90, max: 120, nets: 1, duo: 0 }, STEP = 15
+export type Settings = typeof BASE
+// Un son de plus de 2 min 30 demanderait plus de calcul que Supabase n'en offre par execution.
+const LIMITS: Record<keyof Settings, [number, number]> = { points: [0, 7], avg: [45, 135], max: [60, 150], nets: [0, 7], duo: [0, DUOS.length - 1] }
+const fits = (k: keyof Settings, n: unknown) => Number.isInteger(n) && (n as number) >= LIMITS[k][0] && (n as number) <= LIMITS[k][1] && (!/avg|max/.test(k) || (n as number) % STEP === 0)
+export async function podSettings(): Promise<Settings> {
+  const res = await db('bot_setting?key=like.pod_*&select=key,value'), s = { ...BASE }
+  for (const r of res ? await res.json() : []) { const k = String(r.key).slice(4) as keyof Settings; if (k in BASE && fits(k, r.value)) s[k] = r.value }
+  return { ...s, avg: Math.min(s.avg, s.max - STEP) }
+}
+export async function savePod(k: keyof Settings, n: number): Promise<boolean> {
+  return fits(k, n) && !!await db('bot_setting?on_conflict=key', { method: 'POST', body: JSON.stringify({ key: 'pod_' + k, value: n, updated_at: new Date().toISOString() }) }, 'resolution=merge-duplicates,return=minimal')
+}
+// La moyenne reste 15 s sous le maximum : l'une pousse l'autre.
+export async function longer(s: Settings, k: 'avg' | 'max', more: boolean): Promise<void> {
+  const n = s[k] + (more ? STEP : -STEP); if (!await savePod(k, n)) return
+  if (k === 'avg' && n > s.max - STEP) await savePod('max', n + STEP)
+  if (k === 'max' && n < s.avg + STEP) await savePod('avg', n - STEP)
+}
+// Durees proposees pour un podcast du owner, en secondes, jingles compris ; et le maximum regle, s'il est plus long.
+export const TARGETS = [60, 90, 120], targets = (s: Settings) => s.max > 120 ? [...TARGETS, s.max] : TARGETS
+// Mots du script francais pour tenir la duree (environ 180 mots par minute, 7 s de musique seule).
+export const wordsFor = (target: number) => Math.round((target - 7) * 3 / 5) * 5
+export const wordsMost = (longest: number) => Math.round((longest - 7) * 2.8 / 5) * 5
 
 const rows = async (res: Response | null): Promise<Podcast[]> => res ? await res.json() : []
 export const podcasts = async (filter: string): Promise<Podcast[]> => rows(await db('podcasts?' + filter))

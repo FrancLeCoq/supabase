@@ -15,7 +15,7 @@
 //  Un message supprime sur Telegram disparait d'ici en dix minutes environ, ou
 //  en une minute par /delete, qui peut aussi le retirer du site seul (off_site).
 //
-//  podcasts : ceux des 72 h, prets et a l'heure : { id, kind, le, fr, en }, chaque langue avec title, summary, audio, seconds, photo?.
+//  podcasts : ceux des 72 h, prets et a l'heure : { id, kind, le, fr, en }, chaque langue avec title, summary, topics?, audio, seconds, photo?.
 //  kind : 'morning', 'midday', 'evening' (points du jour) ou 'special' (/podcast, montre dans le fil).
 //
 //  Les tables restent fermees au public. Ne sort d'ici que :
@@ -62,7 +62,7 @@ async function onAir(): Promise<Heard[]> {
   if (Date.now() - shows.at < CACHE_MS) return shows.list
   const day = (ago: number) => encodeURIComponent(new Date(Date.now() - ago * 3600000).toISOString())
   const list = (await podcasts('status=eq.ready&publish_at=gte.' + day(HOURS) + '&publish_at=lte.' + day(0) + '&select=id,kind,publish_at,fr,en&order=publish_at.desc&limit=30')).map((p) => {
-    const side = (s: typeof p.fr) => ({ title: s.title, summary: s.summary, seconds: s.seconds, audio: fileUrl(s.audio), ...(s.photo ? { photo: fileUrl(s.photo) } : {}) })
+    const side = (s: typeof p.fr) => ({ title: s.title, summary: s.summary, seconds: s.seconds, ...(s.topics?.length ? { topics: s.topics } : {}), audio: fileUrl(s.audio), ...(s.photo ? { photo: fileUrl(s.photo) } : {}) })
     return { id: p.id, kind: p.kind, le: p.publish_at!, fr: side(p.fr), en: side(p.en) }
   })
   shows = { at: Date.now(), list }

@@ -5,19 +5,20 @@
 //         { "clean": true }   -> efface les episodes de plus de 4 jours et leurs fichiers
 //         { "kind": …, "now": true } -> visible des qu'il est pret
 //         { "facts": "sujet" }  -> essai : rend les faits trouves sur un sujet, sans ouvrir d'episode
+//  Pret et a l'heure, un point du jour part aussi dans les sujets Telegram choisis (share.ts), une seule fois : colonne « sent ».
 //  Etapes : facts (presse), write (dialogue + controle), translate, photo (owner), voice_fr, voice_en. Elles s'enchainent tant que l'execution a le temps.
 //  Un episode du owner s'arrete a « review » (il relit) puis a « listen » (il ecoute). Faits non confirmes : pas d'episode.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { off } from '../_shared/feeds.ts'
-import { addPodcast, dropFiles, filesOf, getPodcast, keepFile, type Kind, LONGEST, patchPodcast, type Podcast, podcasts, POINTS, TARGETS, WORDS_MAX, wordsFor } from '../_shared/podcast.ts'
+import { addPodcast, DAILY, dropFiles, filesOf, getPodcast, keepFile, type Kind, patchPodcast, type Podcast, podcasts, podSettings, POINTS, wordsFor, wordsMost } from '../_shared/podcast.ts'
 import { frTitle, enTitle, titled } from '../_shared/photo-title.ts'
 import { pressEvents, pressPages, readPages } from '../_shared/press.ts'
 import { COOP_CHAT_ID, db, dmOwner, type Photo, quietPhoto, tg } from '../_shared/publish.ts'
 import { quickSearch, type Source, stripTags, tfetch } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
 import { showScript, showSound } from '../bot-handler/podcast.ts'
-import { check, repair, tighten, tooLong, translate, turnsOf, wordsOf, write } from './script.ts'
+import { check, opening, repair, type Text, tighten, translate, turnsOf, wordsOf, write } from './script.ts'
+import { share } from './share.ts'
 import { mix, secondsOf, speak, toMp3 } from './sound.ts'
 
 const NL = String.fromCharCode(10), TRIES = 24
@@ -75,16 +76,16 @@ async function picture(p: Podcast, trace: string[]): Promise<{ fr: string; en: s
 
 type Patch = Partial<Podcast>
 async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
-  const until = BORN + LIFE - 8000
+  const until = BORN + LIFE - 8000, set = await podSettings(), longest = Math.max(set.max, p.target), limit = wordsMost(longest)
   if (p.status === 'facts') { const facts = p.kind === 'special' ? await subjectFacts(p.subject, trace) : await dayFacts(trace); return facts ? { facts, status: 'write' } : null }
   if (p.status === 'write') {
     const before = p.kind === 'special' ? [] : (await podcasts('kind=neq.special&status=eq.ready&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 30 * 3600000).toISOString()) + '&order=id.desc&limit=3')).map((x) => x.fr.title + '. ' + x.fr.summary)
-    let s = p.fr.script && !p.note ? p.fr as { title: string; summary: string; script: string } : await write(p, before, until - 20000, trace, p.note)
+    let s = p.fr.script && !p.note ? { topics: [], ...p.fr } as Text : await write(p, before, until - 20000, trace, p.note, limit)
     if (!s) return null
-    const most = Math.min(WORDS_MAX, Math.round(wordsFor(p.target) * 1.12))
+    const most = Math.min(limit, Math.round(wordsFor(p.target) * 1.12))
     if (wordsOf(s.script) > most) s = await tighten(s, most - 10, until - 15000, trace)
     trace.push(wordsOf(s.script) + ' mots')
-    if (wordsOf(s.script) > WORDS_MAX) return { note: 'dialogue trop long, ' + wordsOf(s.script) + ' mots', fr: {} }
+    if (wordsOf(s.script) > limit) return { note: 'dialogue trop long, ' + wordsOf(s.script) + ' mots', fr: {} }
     if (until - Date.now() < 30000) return { fr: { ...p.fr, ...s }, note: '' }   // le controle aura une execution neuve
     let errors = await check(s, p.facts, until, trace)
     if (errors) { trace.push('a corriger : ' + errors); const fixed = await repair(s, errors, until - 10000, trace); if (!fixed) return { note: errors, fr: {} }; s = fixed; errors = await check(s, p.facts, until, trace) }
@@ -94,10 +95,10 @@ async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
   }
   if (p.status === 'translate') { const en = await translate(p.fr, until, trace); return en ? { en: { ...p.en, ...en }, status: p.kind === 'special' && !p.fr.photo ? 'photo' : 'voice_fr' } : null }
   if (p.status === 'photo') { const photo = await picture(p, trace).catch((e) => { trace.push('photo ' + String(e).slice(0, 80)); return { fr: '', en: '' } }); return { fr: { ...p.fr, photo: photo.fr }, en: { ...p.en, photo: photo.en }, status: 'voice_fr' } }
-  const lang = p.status === 'voice_fr' ? 'fr' : 'en', side = p[lang], turns = turnsOf(side.script || '')
-  let voice = await speak(turns, lang, trace); if (!voice) return null
-  let sound = mix(voice)
-  if (tooLong(secondsOf(sound)) && until - Date.now() > 45000) { trace.push(secondsOf(sound) + ' s, trop long : redit plus vite'); voice = await speak(turns, lang, trace, true); if (voice) { const again = mix(voice); if (again.length < sound.length) sound = again } }
+  const lang = p.status === 'voice_fr' ? 'fr' : 'en', side = p[lang], turns = turnsOf(side.script || ''), share = opening(side.script || '')
+  let voice = await speak(turns, lang, trace, set.duo); if (!voice) return null
+  let sound = mix(voice, share)
+  if (secondsOf(sound) > longest && until - Date.now() > 45000) { trace.push(secondsOf(sound) + ' s, trop long : redit plus vite'); voice = await speak(turns, lang, trace, set.duo, true); if (voice) { const again = mix(voice, share); if (again.length < sound.length) sound = again } }
   const audio = await keepFile(p.id, lang, 'mp3', await toMp3(sound)); if (!audio) return null
   trace.push(lang + ' ' + secondsOf(sound) + ' s')
   return { [lang]: { ...side, audio, seconds: secondsOf(sound) }, status: lang === 'fr' ? 'voice_en' : p.kind === 'special' ? 'listen' : 'ready' }
@@ -105,8 +106,17 @@ async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
 
 let spoke = false   // une voix par execution : le calcul du son prend presque tout le temps processeur offert
 async function run(id: number): Promise<void> { while (await next(id)) { /* etape suivante, dans la meme execution */ } }
+// A l'heure dite : « sent » est pris avant l'envoi, deux executions ne publient pas deux fois.
+async function deliver(p: Podcast): Promise<void> {
+  if (p.sent || !p.publish_at || Date.parse(p.publish_at) > Date.now() || !await patchPodcast('id=eq.' + p.id + '&status=eq.ready&sent=is.null', { sent: [] })) return
+  const token = Deno.env.get('BOT_TOKEN') || '', { sent, missed } = await share(p, (await podSettings()).nets, token)
+  console.log('podcast', p.id, p.kind, 'envoye', sent.length, 'manque', missed.join(', ') || '-')
+  if (sent.length) await patchPodcast('id=eq.' + p.id, { sent })
+  if (missed.length) await dmOwner(token, '⚠️ Podcast non envoyé dans ' + missed.join(', ') + '. Il est bien sur le site.')
+}
 async function next(id: number): Promise<boolean> {
-  const p = await getPodcast(id); if (!p || !NEED[p.status]) return false
+  const p = await getPodcast(id); if (p?.status === 'ready') await deliver(p)
+  if (!p || !NEED[p.status]) return false
   if (BORN + LIFE - Date.now() < NEED[p.status]) return false   // execution deja entamee : la minute suivante en ouvre une neuve
   if (p.status.startsWith('voice')) { if (spoke) return false; spoke = true }
   const free = 'id=eq.' + id + '&status=eq.' + p.status + '&tries=eq.' + p.tries   // deux executions ne prennent pas la meme etape
@@ -135,10 +145,11 @@ Deno.serve(async (req: Request) => {
   if (b.facts) { const trace: string[] = []; return Response.json({ facts: await subjectFacts(String(b.facts), trace), trace }) }   // essai : les faits d'un sujet, sans rien ouvrir
   let id = Number(b.id) || 0
   if (b.kind in POINTS) {
-    if (await off('podcast')) return new Response('stopped')
-    const kind = b.kind as Exclude<Kind, 'special'>, made = await podcasts('kind=eq.' + kind + '&status=neq.failed&order=id.desc&limit=1')
+    const kind = b.kind as Exclude<Kind, 'special'>, set = await podSettings()
+    if (!(set.points >> DAILY.indexOf(kind) & 1)) return new Response('stopped')
+    const made = await podcasts('kind=eq.' + kind + '&status=neq.failed&order=id.desc&limit=1')
     if (!b.now && made[0] && parisDay(new Date(made[0].created_at)) === parisDay()) return Response.json({ id: made[0].id, already: true })   // un seul par jour
-    id = (await addPodcast({ kind, target: TARGETS[1], publish_at: b.now ? new Date().toISOString() : atParis(POINTS[kind].at) }))?.id || 0
+    id = (await addPodcast({ kind, target: set.avg, publish_at: b.now ? new Date().toISOString() : atParis(POINTS[kind].at) }))?.id || 0
   }
   if (!id) return new Response('unknown', { status: 400 })
   ;(globalThis as any).EdgeRuntime?.waitUntil?.(run(id))
