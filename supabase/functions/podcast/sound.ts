@@ -6,7 +6,7 @@ import { tfetch } from '../_shared/ai.ts'
 import { INTRO, OUTRO } from './jingle.ts'
 import type { Turn } from './script.ts'
 
-const RATE = 24000, LEAD = 3.9, LEVEL = 0.15   // son brut de Gemini : 24 kHz ; la voix entre a 3,9 s, sur la derniere note
+const RATE = 24000, LEAD = 3.9, LEVEL = 0.2   // son brut de Gemini : 24 kHz ; la voix entre a 3,9 s, sur la derniere note
 // Dix enregistrements par jour et par modele : le suivant prend le relais.
 const VOICES = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']
 const STYLE: Record<string, Record<string, string>> = {
@@ -14,7 +14,14 @@ const STYLE: Record<string, Record<string, string>> = {
   en: { FRANCIS: 'deep, calm and friendly voice, curious, natural English', PAULINE: 'warm radio journalist, clear, lively but unhurried, natural English' },
 }
 const NAME: Record<string, string> = { FRANCIS: 'Francis', PAULINE: 'Pauline' }, VOICE: Record<string, string> = { Francis: 'Charon', Pauline: 'Sulafat' }
-const samples = (b64: string) => { const b = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)); return new Int16Array(b.buffer, 0, b.length >> 1) }
+// Son brut, ou fichier WAV : seul le bloc « data » est du son, ce que Google range avant et apres (droits, marquage) ferait du bruit.
+export function samples(b64: string): Int16Array {
+  const raw = atob(b64), b = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i)
+  const v = new DataView(b.buffer), tag = (i: number) => String.fromCharCode(b[i], b[i + 1], b[i + 2], b[i + 3])
+  let from = 0, to = b.length
+  if (b.length > 44 && tag(0) === 'RIFF') for (let i = 12; i + 8 <= b.length;) { const size = v.getUint32(i + 4, true); if (tag(i) === 'data') { from = i + 8; to = Math.min(b.length, from + size); break } i += 8 + size + size % 2 }
+  return new Int16Array(b.slice(from, to - (to - from) % 2).buffer)
+}
 
 export async function speak(turns: Turn[], lang: 'fr' | 'en', trace: string[], faster = false): Promise<Int16Array | null> {
   const hurry = faster ? (lang === 'fr' ? ', débit rapide' : ', fast pace') : ''
@@ -48,7 +55,7 @@ export function mix(voice: Int16Array): Float32Array {
   for (let i = 0; i < outro.length; i++) out[end + i] += outro[i] / 32768 * 0.7
   let x0 = 0, y = 0
   for (let i = first; i < last; i++) { const x = voice[i] / 32768 * gain; y = 0.982 * (y + x - x0); x0 = x; out[from + i - first] += y }
-  for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > 0.55) out[i] = Math.sign(out[i]) * (0.55 + 0.3 * Math.tanh((a - 0.55) / 0.3)) }   // les pointes sont arrondies, jamais coupees
+  for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > 0.5) out[i] = Math.sign(out[i]) * (0.5 + 0.25 * Math.tanh((a - 0.5) / 0.25)) }   // les pointes sont arrondies, jamais coupees
   return out
 }
 export const secondsOf = (sound: Float32Array) => Math.round(sound.length / RATE)
