@@ -56,6 +56,10 @@ const STYLE = [
   'STYLE : français parlé, phrases courtes, droit au but, aucun remplissage. Neutre et sobre, sans blague sur un drame. Pas de liste, pas d’emoji, pas de lien. Écris les nombres et les heures en toutes lettres, et développe les sigles peu connus.',
   'FAITS : n’utilise QUE les faits donnés plus bas. Aucun chiffre, nom, citation, date ou cause qui n’y soit pas. Si deux sources se contredisent, garde la plus récente ou laisse ce point de côté. Ce qui est probable reste « probable », ce qu’une personne affirme lui reste attribué. Ne cite jamais le titre « EVENT ».',
 ]
+const TONE = [
+  '« FRANCIS: Attends, ça veut dire qu’ils n’ont jamais volé avec ce moteur ?', 'PAULINE: Jamais. Au sol, oui, des dizaines de fois. En l’air, mardi, ce sera la première.',
+  'FRANCIS: Donc on ne regarde pas seulement si la fusée décolle. On regarde si elle revient.', 'PAULINE: C’est exactement ça. Et elle aura onze minutes pour le faire. »',
+]
 const lasts = (s: number) => [['une minute', 'deux minutes'][Math.floor(s / 60) - 1] || '', ['', 'quinze', 'trente', 'quarante-cinq'][s % 60 / 15] + (s < 60 ? ' secondes' : '')].join(' ').trim()
 // most : mots au plus, selon la duree maximale reglee.
 export function prompt(p: Podcast, heard: string[], note = '', most = wordsMost(120)): string {
@@ -65,10 +69,12 @@ export function prompt(p: Podcast, heard: string[], note = '', most = wordsMost(
     'PLAN :',
     '1. FRANCIS ouvre, sur la musique : il salue, dit le sujet et pourquoi il vaut le détour, en deux phrases, 20 à 35 mots.',
     '2. PAULINE dit tout de suite ce qui est différent ou important cette fois.',
-    '3. Trois à cinq échanges, un seul aspect à la fois, chacun avec des faits nouveaux (dates, chiffres, noms). FRANCIS varie ses relances : une vraie question d’auditeur, ou une reformulation simple de ce qu’il vient d’entendre (« Donc, on ne juge pas seulement le plus rapide, on découvre qui a le mieux compris la nouvelle machine. »). PAULINE y rebondit, puis ajoute un fait, en 25 à 45 mots. Un mot technique est aussitôt expliqué en mots simples.',
+    '3. Trois à cinq échanges, un seul aspect à la fois, chacun avec des faits nouveaux (dates, chiffres, noms). FRANCIS varie ses relances : une vraie question d’auditeur, ou une reformulation simple de ce qu’il vient d’entendre (« Donc, si je comprends bien, tout le monde repart de zéro. »). PAULINE y rebondit, puis ajoute un fait, en 25 à 45 mots. Un mot technique est aussitôt expliqué en mots simples.',
     '4. FRANCIS demande ce qu’il faudra surveiller (ou retenir) ; PAULINE répond en trois points courts : « Trois choses. D’abord… Ensuite… Et enfin… ».',
     '5. FRANCIS ferme : le prochain rendez-vous daté si les FAITS le donnent, puis « à bientôt sur Le Coq Français ».',
-    'Si la DEMANDE contient des questions, le dialogue les suit dans l’ordre, et laisse de côté celles auxquelles les FAITS ne répondent pas.', ...STYLE, size, ...FORM, ...fix, '', 'FAITS :', p.facts].join(NL)
+    'Si la DEMANDE contient des questions, le dialogue les suit dans l’ordre, et laisse de côté celles auxquelles les FAITS ne répondent pas. FRANCIS ne les lit jamais mot à mot : il les amène comme dans une conversation.',
+    'Ne récite pas : PAULINE porte UNE idée par réplique, dit à quoi elle sert ou ce qu’on verra à l’écran, et laisse de côté les détails secondaires. Une déduction simple et évidente est permise si elle n’ajoute ni chiffre, ni nom, ni cause.',
+    'EXEMPLE DE TON, sur un tout autre sujet (n’en reprends ni les mots ni les faits) :', ...TONE, ...STYLE, size, ...FORM, ...fix, '', 'FAITS :', p.facts].join(NL)
   const o = POINTS[p.kind], next = p.kind === 'morning' ? 'à midi' : p.kind === 'midday' ? 'à dix-huit heures trente' : 'demain matin à huit heures', count = p.target < 75 ? 3 : p.target > 110 ? 5 : 4, many = ['TROIS', 'QUATRE', 'CINQ'][count - 3]
   return ['Tu écris « Le ' + o.fr.toLowerCase() + ' » du Coq Français, un podcast qui résume l’actualité en bref, dialogue entre deux voix. Nous sommes ' + today() + '.', '',
     'CHOIX : garde les ' + many + ' sujets les plus importants pour un auditeur français, de thèmes et de pays variés (deux au plus sur une même crise). Le plus important d’abord. Un fait divers local seulement si tout le pays en parle.',
@@ -94,7 +100,7 @@ export async function tighten(s: Text, words: number, until: number, trace: stri
 export async function check(s: Text, facts: string, until: number, trace: string[]): Promise<string | null> {
   const out = await ask(READERS, ['You are the fact-checker of a news podcast. Compare the SCRIPT (in French) with its SOURCES, statement by statement.', 'SOURCES:', '---', facts, '---', 'SCRIPT:', head(s), '---',
     'WRONG means: a figure, name, place, date, cause or consequence that no source gives or that contradicts them; a claim or a probability told as an established fact, or given to the wrong person; a plan told as already done; two different events mixed into one; a question by FRANCIS that the very next line of PAULINE does not answer (then give, after =, a sentence that could replace the question).',
-    'NOT wrong: rounding, numbers written in words, other words with the same meaning, a detail left out, a greeting, a transition, a mild general remark without any new fact.',
+    'NOT wrong: rounding, numbers written in words, other words with the same meaning, a detail left out, a greeting, a transition, a mild general remark without any new fact, a simple and obvious deduction that adds no figure, name or cause.',
     'Reply exactly OK if nothing is WRONG. Otherwise one line per error and nothing else: WRONG: "<words of the script>" = <what the sources really say, in French, 20 words at most>'].join(NL), 0.1, until, trace, (x) => /^\W*(OK|WRONG)/im.test(x), 'medium')
   return out ? [...out.matchAll(/^\W*WRONG[*\s:]+(.+)$/gim)].slice(0, 6).map((m) => m[1].trim().slice(0, 240)).join(' | ') : null
 }
