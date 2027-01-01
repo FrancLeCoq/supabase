@@ -10,8 +10,8 @@ export interface Box { x: number; y: number; w: number; h: number }
 // fade : largeur et hauteur du degrade autour du texte, raccourci pour ne pas assombrir un visage voisin.
 export interface Place extends Box { top: boolean; left: boolean; size: number; low: number; lines: string[]; more: string[]; indent: number; fade: { side: number; deep: number } }
 
-// Coupe un texte en n lignes de longueurs proches, sans laisser un petit mot seul en bout de ligne. null : pas assez de mots.
-const LINK = /^(de|du|des|la|le|les|l'|un|une|à|au|aux|en|et|sur|par|pour|dans|the|a|an|of|to|in|on|and|for|at|by|[«:–-]|\d+)$/i
+// Coupe un texte en n lignes de longueurs proches, sans petit mot seul en bout de ligne ni signe en debut de ligne. null : pas assez de mots.
+const LINK = /^(de|du|des|la|le|les|l'|un|une|à|au|aux|en|et|sur|par|pour|dans|the|a|an|of|to|in|on|and|for|at|by|[«–-]|\d+)$/i
 export function wrap(text: string, n: number, size: number, face: 'bold' | 'title' = 'bold'): string[] | null {
   const words = text.split(' ')
   if (words.length < n) return null
@@ -19,7 +19,7 @@ export function wrap(text: string, n: number, size: number, face: 'bold' | 'titl
   const go = (from: number, left: number, made: string[], wide: number, cost: number) => {
     if (wide + cost >= least) return
     if (left === 1) { const last = words.slice(from).join(' '), all = Math.max(wide, widthOf(last, size, face)) + cost; if (all < least) { least = all; best = [...made, last] } return }
-    for (let i = from + 1; i <= words.length - left + 1; i++) { const line = words.slice(from, i).join(' '); go(i, left - 1, [...made, line], Math.max(wide, widthOf(line, size, face)), cost + (LINK.test(words[i - 1]) ? size * 2.5 : 0)) }
+    for (let i = from + 1; i <= words.length - left + 1; i++) { const line = words.slice(from, i).join(' '); go(i, left - 1, [...made, line], Math.max(wide, widthOf(line, size, face)), cost + (/^[:;?!»%€$–-]/.test(words[i]) ? size * 9 : LINK.test(words[i - 1]) ? size * 2.5 : 0)) }
   }
   go(0, n, [], 0, 0)
   return best
