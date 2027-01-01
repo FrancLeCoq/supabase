@@ -9,7 +9,7 @@ import { db, OWNER_ID, tg } from './publish.ts'
 import { type Ai, hasInstagram, loadAccount, type Network, queuePost, saveResult } from './social.ts'
 import { share } from './uploads.ts'
 
-export interface Report { id?: number; title: string; excerpt: string; telegram: { name: string; link: string } | null; nets: string[]; results: Record<string, { link?: string; error?: string; ai?: Ai }>; created_at: string }
+export interface Report { id?: number; title: string; excerpt: string; telegram: { name: string; link: string } | null; nets: string[]; results: Record<string, { link?: string; error?: string; ai?: Ai; remind?: boolean }>; created_at: string }
 // Remplace les boutons d'un message une fois l'envoi parti.
 export const SENT = { text: '🚀 C\'est parti, bilan dans 5 min', callback_data: 'noop' }
 
@@ -46,7 +46,7 @@ export async function sendReport(token: string, r: Report): Promise<void> {
   // Facebook : la video est traitee depuis, dernier essai pour la mention IA.
   const fb = r.results.Facebook
   if (fb?.ai === 'todo') fb.ai = await labelPage(fb.link!.split('/').pop()!, 2) ? 'ok' : 'hand'
-  let ok = 0
+  let ok = 0, left = 0
   const label = (ai?: Ai) => ai === 'ok' ? ' · 🤖 mention IA' : ai ? ' · ⚠️ mention IA à ajouter à la main' : ''
   const good = (name: string, link: string, ai?: Ai) => { ok++; return '✅ ' + (/^https?:/.test(link) ? '<a href="' + esc(link).replace(/"/g, '&quot;') + '">' + esc(name) + '</a>' : esc(name)) + label(ai) }
   const lines = r.nets.map((name) => {
@@ -55,6 +55,7 @@ export async function sendReport(token: string, r: Report): Promise<void> {
     if (v.error) return '❌ ' + name + ' : ' + esc(v.error)
     if (!v.link?.startsWith('buffer:')) return good(name, v.link || '', v.ai)
     const s = states[v.link.slice(7)]
+    if (v.remind && s?.status !== 'error') { left++; return '🔔 ' + name + ' : à finir sur ton téléphone, ouvre la notification Buffer' + (v.ai ? ' (et coche la mention IA dans YouTube)' : '') }
     if (s?.status === 'sent') return good(name, s.externalLink || '', v.ai)
     if (s?.status === 'error') return '❌ ' + name + ' : ' + esc(s.error?.message || 'publication refusée')
     return '⏳ ' + name + ' : ' + (s ? 'encore en cours d\'envoi' : 'état inconnu, Buffer ne répond pas')
@@ -63,6 +64,6 @@ export async function sendReport(token: string, r: Report): Promise<void> {
   const text = ['📊 <b>' + esc(r.title) + '</b> - ' + time, ...(r.excerpt ? ['<i>' + esc(r.excerpt) + '</i>'] : []),
     ...(r.telegram ? ['', '✈️ Telegram', good(r.telegram.name, r.telegram.link)] : []),
     ...(lines.length ? ['', '🌐 Réseaux', ...lines] : []),
-    '', ok + '/' + (r.nets.length + (r.telegram ? 1 : 0)) + ' publiés'].join('\n')
+    '', ok + '/' + (r.nets.length + (r.telegram ? 1 : 0)) + ' publiés' + (left ? ', ' + left + ' à finir' : '')].join('\n')
   await tg(token, 'sendMessage', { chat_id: OWNER_ID, text, parse_mode: 'HTML', disable_web_page_preview: true })
 }

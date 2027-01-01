@@ -85,8 +85,8 @@ async function upload(acc: XAccount, fileId: string, fit = false): Promise<{ ass
   const id = up.data?.id || up.data?.asset?.id || up.data?.data?.id
   return id ? { assets: [{ [clip ? 'video' : 'image']: { id } }], error: '' } : { assets: [], error: up.error || JSON.stringify(up.data).slice(0, 200) }
 }
-const create = (acc: XAccount, channelId: string, text: string, assets: any[], metadata?: unknown) =>
-  gql(acc.token, CREATE, { input: { channelId, text, assets, mode: 'shareNow', schedulingType: 'automatic', ...(metadata ? { metadata } : {}) } })
+const create = (acc: XAccount, channelId: string, text: string, assets: any[], metadata?: unknown, schedulingType = 'automatic') =>
+  gql(acc.token, CREATE, { input: { channelId, text, assets, mode: 'shareNow', schedulingType, ...(metadata ? { metadata } : {}) } })
 // Buffer publie ensuite de son cote : le lien rendu est "buffer:<id>", son etat se lit plus tard.
 function finish(r: Awaited<ReturnType<typeof gql>> & { ai?: Ai }): Result {
   const id = r.data?.createPost?.post?.id
@@ -171,6 +171,9 @@ export async function publishTikTok(html: string, fileId: string, ai = false): P
 }
 
 // YouTube Shorts : videos envoyees par le owner seulement. Titre obligatoire : la premiere ligne.
+// Depuis fin decembre 2026, Buffer gratuit refuse l'envoi automatique : il envoie alors un rappel sur le telephone du owner, qui
+// finit dans YouTube (mention IA comprise). L'automatique est toujours essaye d'abord : il reprendra seul si Buffer le rouvre.
+const MANUAL = /notification scheduling|notify me|not available on the free plan/i
 export async function publishYouTube(html: string, fileId: string, ai = false): Promise<Result> {
   const acc = await xAccount()
   if (!acc?.yt) return out('', 'chaîne YouTube non reliée', false)
@@ -179,7 +182,12 @@ export async function publishYouTube(html: string, fileId: string, ai = false): 
   if (up.error) return out('', 'vidéo refusée par Buffer (' + up.error + ')')
   const text = stripTags(html).replace(/[<>]/g, '').trim(), line = text.split('\n')[0].trim()
   const title = line.length > 95 ? line.slice(0, 95).replace(/\s+\S*$/, '') + '…' : line
-  return finish(await post(acc, 'youtube', acc.yt.id, text, up.assets, ai, { title: title || 'Francis Le Coq 🐓', categoryId: '24', type: 'short', madeForKids: false }))
+  const settings = { title: title || 'Francis Le Coq 🐓', categoryId: '24', type: 'short', madeForKids: false }
+  const r = finish(await post(acc, 'youtube', acc.yt.id, text, up.assets, ai, settings))
+  if (r.link || !MANUAL.test(r.error)) return r
+  console.log('YouTube: pas d\'envoi automatique, rappel sur le telephone')
+  const again = finish(await create(acc, acc.yt.id, text, up.assets, { youtube: settings }, 'notification'))
+  return again.link ? { ...again, remind: true, ...(ai ? { ai: 'hand' } : {}) } : { ...again, error: 'rappel refusé par Buffer (' + again.error + ')' }
 }
 
 // Bilan du jour pour le rapport du soir : un seul appel pour tout.
