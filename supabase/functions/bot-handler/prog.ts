@@ -8,12 +8,12 @@
 import { esc } from '../_shared/ai.ts'
 import { db, dmOwner, OWNER_ID, sendPhoto, tg } from '../_shared/publish.ts'
 import { isClip, isGif } from '../_shared/social.ts'
-import { homeOf, places, plain, type Row, tagged, titleOf } from './draft.ts'
+import { extras, homeOf, places, plain, type Row, titleOf } from './draft.ts'
 import { pend } from './heavy.ts'
 import { AI, aiRow, choiceKeyboard, hasAi, placesText, prepare, send, WHERE } from './post.ts'
 import { parseWhen, showDate } from './when.ts'
 
-interface Post { id: number; text: string; media: string; places: number; home: 'en' | 'fr'; en: string | null; fr: string | null; publish_at: string | null; claimed_at: string | null; error: string | null; news: { title: string; slot: string; text: string; photoEn?: string; signed?: boolean } | null }   // news : actu, dont les deux langues sont deja pretes
+interface Post { id: number; text: string; media: string; places: number; home: 'en' | 'fr'; en: string | null; fr: string | null; publish_at: string | null; claimed_at: string | null; error: string | null; news: { title: string; slot: string; text: string; photoEn?: string; signed?: boolean; html?: boolean; pin?: number } | null }   // news : actu, dont les deux langues sont deja pretes
 const HOW = 'Exemples : <code>18h30</code>, <code>demain 9h</code>, <code>vendredi 20h</code>, <code>25/12 18h30</code>, <code>dans 2h</code> (heure de Paris).'
 
 const rows = async (res: Response | null): Promise<Post[]> => res ? await res.json() : []
@@ -61,7 +61,7 @@ export async function setLater(token: string, action: string, input: string): Pr
   const mine = await db(draft + '&claimed_at=is.null', { method: 'PATCH', body: JSON.stringify({ claimed_at: new Date().toISOString() }) }, 'return=representation'), d: Row | undefined = mine ? (await mine.json())[0] : undefined
   await db('admin_pending?action=eq.' + action, { method: 'DELETE' })
   if (!d) { await say(token, '⚠️ Déjà publié ou annulé. Relance la commande.'); return }
-  const media = d.photo_file_id || '', news = d.fr ? { title: titleOf(d), slot: d.log_slot || '', text: d.log_text || '', ...tagged(d) } : null
+  const media = d.photo_file_id || '', news = d.fr ? { title: titleOf(d), slot: d.log_slot || '', text: d.log_text || '', ...extras(d) } : null
   let saved: Post | undefined, why = ''
   try {
     const r = news ? { home: homeOf(d), en: d.en, fr: d.fr, error: '' } : await prepare(d.en, media, mask)
@@ -157,7 +157,7 @@ export async function publishScheduled(token: string, id: number): Promise<void>
     const r = await prepare(p.text, p.media, p.places).catch(() => null)
     if (r?.en && r.fr) p = { ...p, home: r.home, en: r.en, fr: r.fr }
   }
-  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '', ...(p.news ? { net: p.fr || '', photoEn: p.news.photoEn, signed: p.news.signed, log: { slot: p.news.slot, text: p.news.text } } : {}) }, p.media, p.places, p.news ? p.news.title + ' (envoi programmé)' : 'Post programmé') }
+  try { error = await send(token, { home: p.home, en: p.en || '', fr: p.fr || '', ...(p.news ? { net: p.fr || '', photoEn: p.news.photoEn, signed: p.news.signed, html: p.news.html, pin: p.news.pin, log: { slot: p.news.slot, text: p.news.text } } : {}) }, p.media, p.places, p.news ? p.news.title + ' (envoi programmé)' : 'Post programmé') }
   catch (e) { console.error('post-prog', id, String(e)); error = 'envoi interrompu, vérifie tes réseaux avant de le relancer' }
   if (!error) { await db('scheduled_posts?id=eq.' + id, { method: 'DELETE' }); return }
   await patch('id=eq.' + id, { error })

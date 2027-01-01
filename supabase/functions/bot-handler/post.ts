@@ -6,7 +6,7 @@
 //  « Publier plus tard » (prog.ts) : a l'heure choisie, aussi pour les actus (draft.ts).
 // ================================================================
 import { esc, formatCall, proofread, tfetch } from '../_shared/ai.ts'
-import { db, dmOwner, type Lang, logPost, logTopic, noCredit, OWNER_ID, postI18n, quietPhoto, tg } from '../_shared/publish.ts'
+import { COOP_CHAT_ID, db, dmOwner, type Lang, logPost, logTopic, noCredit, OWNER_ID, postI18n, quietPhoto, tg } from '../_shared/publish.ts'
 import { titled } from '../_shared/photo-title.ts'
 import { publishEverywhere } from '../_shared/report.ts'
 import { fitsX, GIF_MAX, shrinkGif } from '../_shared/gif.ts'
@@ -30,6 +30,8 @@ const ROOM: Record<string, (text: string, media: string) => number> = {
   Instagram: (t, m) => m && t.length > 2200 ? 2200 : 0, TikTok: (t, m) => isClip(m) && t.length > 2200 ? 2200 : 0,
 }
 const tight = (text: string, media: string) => Object.entries(ROOM).flatMap(([name, over]) => over(text, media) ? [{ name, max: over(text, media) }] : [])
+// Cases cochees, sans celles ou le texte ne tient plus.
+export const stillFits = (mask: number, text: string, media: string) => tight(text, media).reduce((m, l) => m & ~(1 << PLACES.indexOf(l.name)), mask)
 // Langue devinee sans IA, quand la traduction n'est pas demandee ou pas venue.
 const isFrench = (t: string) => (t.match(/(?<![\p{L}])(le|la|les|un|une|des|du|et|est|pour|dans|avec|sur|que|qui|je|tu|il|on|nous|vous|ce|cette|mon|ton|son|pas|plus|au|aux)(?![\p{L}])/giu) || []).length >= 2
 
@@ -125,7 +127,8 @@ const PLACES = ['Telegram', 'Threads', 'X', 'Facebook', 'Instagram', 'TikTok', '
 // home : langue du texte du owner. L'autre langue ne sert qu'a Telegram (vide = pas de bouton).
 // photoEn : meme photo, titre en anglais, pour un sujet Telegram en anglais ; signed : photo d'actu deja prete (draft.ts).
 // net : texte des reseaux, si ce n'est pas celui de home ; log : journal d'une actu, a la place de celui des posts.
-export interface Ready { home: Lang; en: string; fr: string; net?: string; photoEn?: string; signed?: boolean; log?: { slot: string; text: string } }
+// html false : texte sans balises (courses) ; pin : sujet Telegram ou le message est epingle (prochain week-end de course).
+export interface Ready { home: Lang; en: string; fr: string; net?: string; photoEn?: string; signed?: boolean; html?: boolean; pin?: number; log?: { slot: string; text: string } }
 // Verifie le texte, et le traduit si Telegram est choisi. Textes rendus en HTML.
 export async function prepare(text: string, media: string, mask: number): Promise<Ready & { error: string }> {
   const no = (error: string) => ({ home: 'fr' as Lang, en: '', fr: '', error })
@@ -147,8 +150,9 @@ export async function send(token: string, r: Ready, media: string, mask: number,
   if (ready) r = { ...r, en: noCredit(r.en), fr: noCredit(r.fr), ...(r.net ? { net: noCredit(r.net) } : {}) }
   if (to.includes('Telegram')) {
     const home = t.home && r[t.home] ? t.home : r.home, own = home === 'en' && r.photoEn ? r.photoEn : media
-    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home, photo: ready || (media ? { url: own } : null), photoOnly: !!media, en: r.en, fr: r.fr, ...(r.photoEn ? { photos: { fr: media, en: r.photoEn } } : {}) })
+    const sent = await postI18n(token, { threadId: t.threadId, chatId: t.chatId, home, photo: ready || (media ? { url: own } : null), photoOnly: !!media, html: r.html, en: r.en, fr: r.fr, ...(r.photoEn ? { photos: { fr: media, en: r.photoEn } } : {}) })
     if (!sent.id) return 'Telegram a refusé la publication.'
+    if (r.pin && r.pin === t.threadId) await tg(token, 'pinChatMessage', { chat_id: COOP_CHAT_ID, message_id: sent.id, disable_notification: true })
     telegram = { name: t.name, link: t.link + sent.id }; fileId = (ready || own === media) && sent.fileId || media
   } else if (ready) fileId = await quietPhoto(token, ready) || media
   // Les actus automatiques ne reprendront pas ce sujet.
@@ -195,7 +199,7 @@ export async function choiceKeyboard(id: number, mask: number, media: string, te
       ...pairs(TOPICS.map((t, i) => { const on = !!(mask & 1) && topicOf(mask) === i; return btn((on ? '✅ ' : '') + t.name, on ? none : none | 1 | i << 8) }))]),
   ]
   if (some) rows.push([{ text: (mode === 'edit' ? '💾 Enregistrer : ' : '🚀 Publier : ') + go, callback_data: p + 'go:' + id + ':' + mask }], ...(mode === 'edit' ? [] : [[{ text: '🗓 Publier plus tard', callback_data: 'prlater:' + id + ':' + mask }]]))
-  if (mode === 'news') rows.push([{ text: '↩️ Avec ou sans image', callback_data: 'nw:back:' + id }, { text: '❌ Annuler', callback_data: 'pd:no:' + id }])
+  if (mode === 'news') rows.push([{ text: '🖼️ Avec/sans image', callback_data: 'nw:back:' + id }, { text: '✏️ Retoucher le texte', callback_data: 'nw:edit:' + id + ':' + mask }], [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }])
   else rows.push([mode === 'edit' ? { text: '↩️ Ne rien changer', callback_data: 'pl:no:' + id } : { text: '❌ Annuler', callback_data: p + 'no:' + id }])
   return { inline_keyboard: rows }
 }

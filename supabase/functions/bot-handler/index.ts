@@ -12,8 +12,8 @@ import { FRANCIS_COOLDOWN_MS, FRANCIS_DM_COOLDOWN_MS, FRANCIS_REPLY_DELAY_MS, as
 import { BUY_FRANC_SOL_URL, BUY_FRANC_TON_URL, CHICKEN_COOP_URL, CHICKENBLAST_URL, CHICKENFIGHT_URL, CHICKENHANG_URL, CHICKENMEMORY_URL, CHICKENMINE_URL, CHICKENREFLEX_URL, EGGCLICKER_URL, EGGSPONENTIAL_URL, FRANCRUN_URL, MASTERMIND_URL, MENU_DEEPLINK, MOTUS_URL, ORMUZ_URL, RULES_MENU_TEXT, SITE_URL, SNAKE_URL, SOLITAIRE_URL, SUDOKU_URL, TAMAGOTCHI_URL, WALLET_URL, WORDSEARCH_URL, btnIs, gameRules, buildInlineMenu, buildKeyboard, buildRulesMenuKeyboard, gameByKey, isKeyboardButton } from './menus.ts'
 import { getChatMemberStatus, isAbusive } from './moderation.ts'
 import { sendCashbackOffer } from './payments.ts'
-import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, pinMessage, sendCA, sendMessage, sendNoDM } from './telegram.ts'
-import { logTopic, postI18n, REFUSED, tg } from '../_shared/publish.ts'
+import { CASHBACK_NOTIFY_ID, CHICKEN_COOP, HOLDERS_GROUP_ID, OWNER_ID, ROOSTER_CHANNEL_ID, caPayload, createOneTimeInvite, deleteMessage, isCaRequest, mentionsOldTestCa, sendCA, sendMessage, sendNoDM } from './telegram.ts'
+import { logTopic, REFUSED, tg } from '../_shared/publish.ts'
 import { esc } from '../_shared/ai.ts'
 import { RACE_TYPES, raceName } from '../_shared/race-types.ts'
 import { SENT } from '../_shared/report.ts'
@@ -21,6 +21,7 @@ import { francMessage, parseUsd, saveFranc } from './franc.ts'
 import { askPlaces, maxText, placesText, readMedia } from './post.ts'
 import { askText, askUpload, expected, isUp, keepText, upButton } from './heavy.ts'
 import { attach, draftButton, forget, isDraft, places, placesKeyboard, publishDraft } from './draft.ts'
+import { askRetouch, isRetouch, retouch } from './retouch.ts'
 import { deleteButton, deleteStatus, isDelete, remover } from './delete.ts'
 import { audience, audienceButton, audienceStatus } from './audience.ts'
 import { help, helpButton, isHelp, setCommands } from './help.ts'
@@ -619,6 +620,12 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
+      // ── Actu a publier : retoucher le texte (OWNER) ──
+      if (isRetouch(cb.data)) {
+        if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(askRetouch(cbToken, cb.data, cb.message).catch((e) => console.error('retouche:', String(e))))
+        return new Response('ok')
+      }
+
       // ── Actu a publier : avec ou sans image (OWNER) ──
       if (isDraft(cb.data)) {
         if (cbUser.id.toString() === OWNER_ID && cb.message) (globalThis as any).EdgeRuntime?.waitUntil?.(draftButton(cbToken, cb.data, cb.message).catch((e) => console.error('actu:', String(e))))
@@ -768,34 +775,18 @@ Deno.serve(async (req) => {
         return new Response('ok')
       }
 
-      // ── Annuler une actu, ou publier un résultat ou un calendrier de course dans son sujet Telegram (OWNER) ──
-      //    pd:no:<id> | pd:img:<id> | pd:txt:<id>  (table publish_drafts)
+      // ── Annuler une actu ou une course (OWNER) : pd:no:<id> (table publish_drafts) ──
       if (cb.data.startsWith('pd:')) {
         if (cbUser.id.toString() !== OWNER_ID) return new Response('ok')
-        const [, action, draftId] = cb.data.split(':')
-        // Reservation atomique : un double-clic ne publie jamais deux fois.
+        // Reservation atomique : rien n'est annule si l'envoi a commence.
         const { data: d } = await cbSupa.from('publish_drafts').update({ claimed_at: new Date().toISOString() })
-          .eq('id', Number(draftId)).is('claimed_at', null).select('*').maybeSingle()
+          .eq('id', Number(cb.data.split(':')[2])).is('claimed_at', null).select('*').maybeSingle()
         if (!d) { await sendMessage(cbToken, cbUser.id, '⚠️ Déjà traité, ou brouillon expiré (ils sont effacés au bout de 14 jours).'); return new Response('ok') }
-        if (action === 'no') {
-          await forget(d.id)
-          if (d.log_text && d.log_slot !== 'post') await logTopic(REFUSED, d.log_text)   // l'automatique ne le repropose pas
-        } else {
-          const { id } = await postI18n(cbToken, { threadId: Number(d.thread_id), home: d.home, html: d.html, en: d.en, fr: d.fr,
-            photo: action === 'img' && d.photo_file_id ? { url: d.photo_file_id } : null })
-          if (!id) {
-            await cbSupa.from('publish_drafts').update({ claimed_at: null }).eq('id', d.id)
-            await sendMessage(cbToken, cbUser.id, '❌ Telegram a refusé la publication. Tu peux réessayer avec les mêmes boutons.')
-            return new Response('ok')
-          }
-          if (d.pin) await pinMessage(cbToken, CHICKEN_COOP, id)
-          if (d.log_slot && d.log_text) await logTopic(d.log_slot, d.log_text)
-        }
-        // L'apercu garde seulement ses boutons « Copier / Publier sur X ».
-        const left = (cb.message?.reply_markup?.inline_keyboard || []).map((r: any[]) => r.filter((b) => !b.callback_data && action !== 'no')).filter((r: any[]) => r.length)
-        if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: left } })
+        await forget(d.id)
+        if (d.log_text && d.log_slot !== 'post') await logTopic(REFUSED, d.log_text)   // l'automatique ne le repropose pas
+        if (cb.message) await tg(cbToken, 'editMessageReplyMarkup', { chat_id: cb.message.chat.id, message_id: cb.message.message_id, reply_markup: { inline_keyboard: [] } })
         await cbSupa.from('publish_drafts').delete().eq('id', d.id)
-        await sendMessage(cbToken, cbUser.id, action === 'no' ? '❌ Actu annulée.' : '✅ Publié dans The Chicken Coop.')
+        await sendMessage(cbToken, cbUser.id, '❌ Actu annulée.')
         return new Response('ok')
       }
 
@@ -1071,6 +1062,11 @@ Deno.serve(async (req) => {
         // Date attendue par « Publier plus tard », puis par « Reprogrammer ».
         if (fresh && pend.action.startsWith('later:') && msg.text && !isKeyboardButton(text)) {
           ;(globalThis as any).EdgeRuntime?.waitUntil?.(setLater(token, pend.action, words).catch((e) => console.error('plus tard:', String(e))))
+          return new Response('ok')
+        }
+        // Texte retouche d'une actu.
+        if (fresh && pend.action.startsWith('edit:') && msg.text && !isKeyboardButton(text)) {
+          ;(globalThis as any).EdgeRuntime?.waitUntil?.(retouch(token, pend.action, words).catch((e) => console.error('retouche:', String(e))))
           return new Response('ok')
         }
         if (fresh && pend.action.startsWith('when:') && msg.text && !isKeyboardButton(text)) {

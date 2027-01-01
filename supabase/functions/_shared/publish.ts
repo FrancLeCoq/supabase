@@ -130,10 +130,6 @@ export async function postI18n(token: string, o: { threadId: number; photo: Phot
 }
 
 // -- Messages prives du owner -----------------------------------
-export function xRow(text: string): any[] {
-  const x = { text: '📤 Publier sur X', url: 'https://twitter.com/intent/tweet?text=' + encodeURIComponent(text) }
-  return text.length <= 256 ? [{ text: '📋 Copier', copy_text: { text } }, x] : [x]
-}
 export async function dmOwner(token: string, text: string, keyboard?: any[][]): Promise<void> {
   await tg(token, 'sendMessage', { chat_id: OWNER_ID, text, disable_web_page_preview: true, ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}) })
 }
@@ -145,7 +141,6 @@ export interface Draft {
   en: string; fr: string; threadId: number; photo: Photo
   html?: boolean; home?: Lang; pin?: boolean
   logSlot?: string; logText?: string      // journal anti-doublon, ecrit a la publication
-  visual?: boolean                        // image generee (classement) : fait partie du message
   label: string
   note?: string                           // remarque pour le owner, dans l'apercu seulement
   xPost?: boolean                         // post X : le francais d'abord dans l'apercu
@@ -155,22 +150,19 @@ export interface Draft {
 // Boutons sous l'apercu d'une actu ; la suite est dans bot-handler/draft.ts.
 export const newsRows = (id: number): any[][] => [[{ text: '🖼️ Publier avec image', callback_data: 'nw:img:' + id }], [{ text: '📝 Publier sans image', callback_data: 'nw:txt:' + id }], [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }]]
 export async function sendDraft(token: string, d: Draft): Promise<boolean> {
-  // html false : resultats et calendriers de course, publies tels quels dans leur sujet Telegram.
+  // html false : resultats et calendriers de course. Leur image, faite par le bot, porte deja le filigrane : ni titre ni credit a y ecrire.
   const html = d.html !== false, en = noCredit(d.en), fr = noCredit(d.fr)
   const fits = Math.max(stripTags(d.en).length, stripTags(d.fr).length) <= 1024
   const sent = (d.photo && fits) ? await sendPhoto(token, OWNER_ID, d.photo, '🖼️ ' + d.label) : { id: 0, fileId: '' }
   // Photo trouvee avec l'actu : gardee a cote des sources, avec son credit, jusqu'au choix du owner.
-  const found = html && sent.fileId ? [{ photo: sent.fileId, credit: d.fr.slice(fr.length).trim(), used: d.photo && 'url' in d.photo ? d.photo.url : '' }] : [], sources = [...(d.sources || []).slice(0, 12), ...found]
+  const found = sent.fileId ? [{ photo: sent.fileId, credit: d.fr.slice(fr.length).trim(), used: d.photo && 'url' in d.photo ? d.photo.url : '' }] : [], sources = [...(d.sources || []).slice(0, 12), ...found]
   const res = await db('publish_drafts', { method: 'POST', body: JSON.stringify({
-    en, fr, html, home: d.home || 'en', thread_id: d.threadId, photo_file_id: html ? null : sent.fileId || null,
-    pin: !!d.pin, log_slot: d.logSlot || null, log_text: d.logText || null, sources: sources.length ? sources : null, title: html && d.tag?.fr ? d.tag : null,
+    en, fr, html, home: d.home || 'en', thread_id: d.threadId, photo_file_id: null,
+    pin: !!d.pin, log_slot: d.logSlot || null, log_text: d.logText || null, sources: sources.length ? sources : null, title: !html ? { en: '', fr: '', bare: sent.fileId, name: d.label } : d.tag?.fr ? d.tag : null,
   }) }, 'return=representation')
   const id = res ? (await res.json())?.[0]?.id : 0
   if (!id) { await dmOwner(token, '⚠️ ' + d.label + ' : brouillon non enregistré, réessaie.'); return false }
-  const kb = html ? newsRows(id) : [
-    ...(sent.fileId ? [[{ text: d.visual ? '✅ Publier' : '🖼️ Publier avec image', callback_data: 'pd:img:' + id }]] : []),
-    ...(!sent.fileId || !d.visual ? [[{ text: '📝 Publier sans image', callback_data: 'pd:txt:' + id }]] : []),
-    xRow(stripTags(en)), [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }]]
+  const kb = html || !sent.fileId ? newsRows(id) : [[{ text: '✅ Publier', callback_data: 'nw:keep:' + id }], [{ text: '❌ Annuler', callback_data: 'pd:no:' + id }]]
   const plain = (s: string) => html ? s : s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   const note = (html && d.tag?.fr ? '\n\n🏷️ Titre sur la photo : « ' + esc(d.tag.fr) + ' »' : '') + (d.note ? '\n\n<i>' + d.note.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</i>' : '')
   const body = d.xPost ? plain(fr) + (en ? '\n\n———\n\n🇬🇧 Version pour Telegram :\n' + plain(en) : '') : '🇬🇧 ' + plain(en) + '\n\n———\n\n🇫🇷 ' + plain(fr)

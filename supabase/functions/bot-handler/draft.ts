@@ -4,7 +4,8 @@
 //    1. avec ou sans image. Avec : le owner envoie sa photo, sa video ou son GIF, garde la photo
 //       trouvee avec l'actu, ou en fait chercher une ;
 //    2. ou publier : les cases de /post (boutons pr:*, choiceKeyboard), tout de suite ou plus tard (prog.ts).
-//    nw:img | txt | keep | find | back : <brouillon> ; pd:no annule.
+//    nw:img | txt | keep | find | back : <brouillon> ; nw:edit : retouche du texte (retouch.ts) ; pd:no annule.
+//    Resultats et calendriers de course (html false) : l'image du bot est deja prete, « Publier » mene droit au 2.
 //    La photo choisie recoit le titre de l'actu, son auteur et le filigrane (photo-title.ts) ; nw:bare | tag : sans titre, ou avec.
 //    admin_pending : "nw:<brouillon>", en attente du fichier.
 //  Reseaux toujours en francais ; Telegram dans les deux langues.
@@ -18,15 +19,18 @@ import { UP_MAX } from '../_shared/uploads.ts'
 import { pend } from './heavy.ts'
 import { choiceKeyboard, publishPost, send, WHERE } from './post.ts'
 
-export interface Row { id: number; en: string; fr: string; html: boolean; thread_id: number; photo_file_id: string | null; log_slot: string | null; log_text: string | null; sources: any[] | null; title?: Title | null }
+export interface Row { id: number; en: string; fr: string; html: boolean; thread_id: number; photo_file_id: string | null; log_slot: string | null; log_text: string | null; sources: any[] | null; title?: Title | null; pin?: boolean }
 // Titre de la photo. frPhoto, enPhoto : la photo choisie avec son titre ; bare : la meme sans titre. L'auteur et le filigrane sont sur les trois.
-interface Title { en: string; fr: string; bare?: string; frPhoto?: string; enPhoto?: string }
+// raw, by : la photo d'origine et son credit, pour reecrire le titre apres une retouche. name : titre du bilan d'une course.
+export interface Title { en: string; fr: string; bare?: string; frPhoto?: string; enPhoto?: string; raw?: string; by?: string; name?: string }
 // signed : photo deja prete, send() n'y ajoute rien. photoEn : son titre en anglais, pour Telegram.
-export const tagged = (d: Row): { photoEn?: string; signed?: boolean } => !d.photo_file_id ? {} : d.title?.frPhoto === d.photo_file_id ? { photoEn: d.title.enPhoto, signed: true } : d.title?.bare === d.photo_file_id ? { signed: true } : {}
+const tagged = (d: Row): { photoEn?: string; signed?: boolean } => !d.photo_file_id ? {} : d.title?.frPhoto === d.photo_file_id ? { photoEn: d.title.enPhoto, signed: true } : d.title?.bare === d.photo_file_id ? { signed: true } : {}
+// Ce que send() doit savoir de plus, tout de suite ou a l'heure programmee.
+export const extras = (d: Row): { photoEn?: string; signed?: boolean; html?: boolean; pin?: number } => ({ ...tagged(d), ...(d.html === false ? { html: false } : {}), ...(d.pin ? { pin: Number(d.thread_id) } : {}) })
 export const GONE = '⚠️ Cette actu est déjà publiée ou annulée. Relance la commande.'
-const open = (id: number) => 'publish_drafts?id=eq.' + id + '&claimed_at=is.null'
+export const open = (id: number) => 'publish_drafts?id=eq.' + id + '&claimed_at=is.null'
 // Titre du bilan. Slot "post" : le texte du post fun, compte comme un post du owner.
-export const titleOf = (d: Row) => ({ x_post: 'Post X', people: 'Actu people', post: 'Post fun' } as Record<string, string>)[d.log_slot || ''] || 'Breaking news'
+export const titleOf = (d: Row) => ({ x_post: 'Post X', people: 'Actu people', post: 'Post fun' } as Record<string, string>)[d.log_slot || ''] || d.title?.name || 'Breaking news'
 export const homeOf = (d: Row) => d.log_slot === 'post' ? 'fr' as const : 'en' as const   // langue affichee d'abord sur Telegram
 // Un /post n'a que son texte, dans en ; une actu a toujours ses deux langues.
 export const plain = (d: Row) => stripTags(d.fr)
@@ -39,12 +43,12 @@ const head = (media: string) => !media ? '📝 Sans image.' : isGif(media) ? '�
 export const places = async (d: Row, mask: number) => ({ text: (d.fr ? head(d.photo_file_id || '') + '\n\n' : '') + WHERE(d.photo_file_id || '', d.fr ? plain(d) : d.en || ''), reply_markup: await placesKeyboard(d, mask) })
 export async function publishDraft(token: string, d: Row, mask: number): Promise<boolean> {
   if (!d.fr) return publishPost(token, d.en, d.photo_file_id || '', mask)
-  const error = await send(token, { home: homeOf(d), en: d.en, fr: d.fr, net: d.fr, ...tagged(d), log: { slot: d.log_slot || '', text: d.log_text || '' } }, d.photo_file_id || '', mask, titleOf(d))
+  const error = await send(token, { home: homeOf(d), en: d.en, fr: d.fr, net: d.fr, ...extras(d), log: { slot: d.log_slot || '', text: d.log_text || '' } }, d.photo_file_id || '', mask, titleOf(d))
   if (error) await dmOwner(token, '❌ ' + error + ' Rien n\'a été publié.')
   return !error
 }
-// Plus rien n'est attendu pour ce brouillon : ni fichier, ni date.
-export const forget = (id: number) => Promise.all(['eq.nw:' + id, 'like.later:' + id + ':*'].map((f) => db('admin_pending?action=' + f, { method: 'DELETE' })))
+// Plus rien n'est attendu pour ce brouillon : ni fichier, ni date, ni texte.
+export const forget = (id: number) => Promise.all(['eq.nw:' + id, 'like.later:' + id + ':*', 'like.edit:' + id + ':*'].map((f) => db('admin_pending?action=' + f, { method: 'DELETE' })))
 
 // Le dernier message du dialogue change sur place ; sous l'apercu ou une image, un nouveau le suit. Rend le numero du message.
 async function show(token: string, message: any, text: string, inline_keyboard: any[][]): Promise<number> {
@@ -59,18 +63,18 @@ async function show(token: string, message: any, text: string, inline_keyboard: 
 const WITH = '🏷️ La photo, avec son titre.', WITHOUT = '🖼️ La photo, sans titre.'
 const titleRow = (id: number, on: boolean) => ({ inline_keyboard: [[on ? { text: '🚫 Enlever le titre', callback_data: 'nw:bare:' + id } : { text: '🏷️ Remettre le titre', callback_data: 'nw:tag:' + id }]] })
 // Prepare la photo choisie, avec et sans titre, et la montre au owner. Rend ses versions, ou null : la photo reste telle quelle.
-async function putTitle(token: string, d: Row, media: string, credit: string): Promise<Title | null> {
-  const t = d.title!, [fr, en, plain] = await titled(token, { url: media }, [frTitle(t), enTitle(t), ''], credit), bare = fr && plain ? await quietPhoto(token, plain) : ''
-  const sent = bare ? await sendPhoto(token, OWNER_ID, fr, WITH, { reply_markup: titleRow(d.id, true) }) : null
+export async function putTitle(token: string, id: number, t: Title, media: string, credit: string): Promise<Title | null> {
+  const [fr, en, plain] = await titled(token, { url: media }, [frTitle(t), enTitle(t), ''], credit), bare = fr && plain ? await quietPhoto(token, plain) : ''
+  const sent = bare ? await sendPhoto(token, OWNER_ID, fr, WITH, { reply_markup: titleRow(id, true) }) : null
   if (!sent?.fileId) return null
-  return { en: t.en, fr: t.fr, bare, frPhoto: sent.fileId, enPhoto: en ? await quietPhoto(token, en) : '' }
+  return { en: t.en, fr: t.fr, bare, frPhoto: sent.fileId, enPhoto: en ? await quietPhoto(token, en) : '', raw: media, by: credit }
 }
 // Media retenu ('' : aucun), puis les cases. L'auteur de la photo n'est dans le texte que s'il n'a pas pu etre ecrit dessus.
 async function choose(token: string, d: Row, message: any, media: string, credit = ''): Promise<void> {
   let title: Title | null = null
   if (media && !isClip(media) && d.title?.fr) {
     const wait = await show(token, message, '🏷️ J\'écris le titre sur la photo…', [])
-    title = await putTitle(token, d, media, credit)
+    title = await putTitle(token, d.id, d.title, media, credit)
     message = title ? null : { text: '🏷️', message_id: wait }
     if (title && wait) await tg(token, 'deleteMessage', { chat_id: OWNER_ID, message_id: wait })
   }
@@ -89,19 +93,19 @@ async function switchTitle(token: string, d: Row, message: any, on: boolean): Pr
   await tg(token, 'editMessageMedia', { chat_id: OWNER_ID, message_id: message.message_id, media: { type: 'photo', media: file, caption: on ? WITH : WITHOUT }, reply_markup: titleRow(d.id, on) })
 }
 
-// Boutons des apercus envoyes avant le 27/12/2026 : ils menent au nouveau dialogue (a retirer mi-janvier).
-const now = (data: string) => data.replace(/^pd:(aimg|thr):/, 'nw:img:').replace(/^pd:(atxt|x):/, 'nw:txt:').replace(/^xm:[a-z]+:/, 'nw:img:')
+// Boutons des apercus envoyes avant le 02/01/2027 : ils menent au nouveau dialogue (a retirer mi-janvier).
+const now = (data: string) => data.replace(/^pd:img:/, 'nw:keep:').replace(/^pd:txt:/, 'nw:txt:').replace(/^pd:(aimg|thr):/, 'nw:img:').replace(/^pd:(atxt|x):/, 'nw:txt:').replace(/^xm:[a-z]+:/, 'nw:img:')
 export const isDraft = (data: string) => /^nw:(img|txt|keep|find|back|bare|tag):\d+$/.test(now(data))
 export async function draftButton(token: string, data: string, message: any): Promise<void> {
   const [, action, rawId] = now(data).split(':'), id = Number(rawId), btn = (text: string, next: string) => [{ text, callback_data: 'nw:' + next + ':' + id }]
   const res = await db(open(id)), d: Row | undefined = res ? (await res.json())[0] : undefined
   if (!d) { if (res) await tg(token, 'editMessageReplyMarkup', { chat_id: OWNER_ID, message_id: message.message_id, reply_markup: { inline_keyboard: [] } }); await dmOwner(token, res ? GONE : '❌ Souci technique, réessaie dans un instant.'); return }
   if (action === 'bare' || action === 'tag') return switchTitle(token, d, message, action === 'tag')
-  const found = (d.sources || []).filter((s) => s.photo).at(-1)
+  const found = (d.sources || []).filter((s) => s.photo).at(-1), race = d.html === false
   if (action === 'img') {
     await pend('nw:' + id)
     await show(token, message, '📎 Envoie-moi ta photo, ta vidéo ou ton GIF, ' + UP_MAX + ' Mo au maximum.\n\nLe texte de l\'actu ne change pas.',
-      [...(found ? [btn('✅ Garder la photo trouvée', 'keep')] : []), btn(found ? '🔍 Cherche une autre image' : '🔍 Cherche une image pour moi', 'find'), btn('↩️ Retour', 'back')])
+      [...(found ? [btn(race ? '✅ Garder l\'image du bot' : '✅ Garder la photo trouvée', 'keep')] : []), ...(race ? [] : [btn(found ? '🔍 Cherche une autre image' : '🔍 Cherche une image pour moi', 'find')]), btn('↩️ Retour', 'back')])
   } else if (action === 'find') {
     await pend('nw:' + id)
     await show(token, message, '🔍 Je cherche une image, une minute environ…\n\nTu peux aussi m\'envoyer la tienne.', [btn('↩️ Retour', 'back')])
