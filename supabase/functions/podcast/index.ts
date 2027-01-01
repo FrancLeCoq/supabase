@@ -38,10 +38,10 @@ async function dayFacts(trace: string[]): Promise<string> {
   const [world, france, ours] = await Promise.all([
     pressEvents({ beat: 'world', brief: 'the news of the day for a French audience: the biggest stories in the world.', count: 4 }, [], 1),
     pressEvents({ beat: 'france', brief: 'the news of the day in France: the biggest national stories.', count: 3 }, [], 1),
-    db('news_i18n?chat_id=eq.' + COOP_CHAT_ID + '&html=is.true&off_site=is.false&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 12 * 3600000).toISOString()) + '&select=en&order=created_at.desc&limit=14'),
+    db('news_i18n?chat_id=eq.' + COOP_CHAT_ID + '&html=is.true&off_site=is.false&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 12 * 3600000).toISOString()) + '&select=en&order=created_at.desc&limit=14').then((r) => r?.json()).catch(() => null),   // lu aussitot : la reponse expire pendant que la presse travaille
   ])
   trace.push(...world.trace.slice(0, 1), ...france.trace.slice(0, 1))
-  const posts: { en: string }[] = ours ? await ours.json() : []
+  const posts: { en: string }[] = ours || []
   const short = (t: string) => t.split(NL).map((l) => l.slice(0, 1200)).join(NL)   // l'essentiel d'un article est dans ses premieres lignes
   const press = [world.found && 'WORLD' + NL + short(world.found.text), france.found && 'FRANCE' + NL + short(france.found.text)].filter(Boolean)
   if (!press.length) return ''
@@ -52,7 +52,7 @@ async function dayFacts(trace: string[]): Promise<string> {
 const LINKS = /https?:\/\/[^\s<>"]+/g
 async function subjectFacts(subject: string, trace: string[]): Promise<string> {
   const links = (subject.match(LINKS) || []).slice(0, 4), words = subject.replace(LINKS, '').trim(), head = words.slice(0, 300) || 'the linked articles'
-  const ask = 'Collect the verified facts a three-minute radio segment needs on this subject, and above all the answers to its questions if it has any: ' + (words.slice(0, 1500) || head) + NL + 'Give 12 to 18 short factual lines: what, who, where, exact dates and figures, causes, consequences, what comes next, and who says it. Prefer the newest state of the facts. If the sources hold nothing reliable, reply exactly: NONE'
+  const ask = 'Collect the verified facts a three-minute radio segment needs on this subject, and above all the answers to its questions if it has any: ' + (words.slice(0, 1500) || head) + NL + 'The request above also describes the show itself (tone, two speakers, ending): ignore that part, somebody else writes the show. You only supply dry facts: no dialogue, no exclamation, no opinion, and no quotation unless a source prints those exact words.' + NL + 'Give 12 to 18 short factual lines: what, who, where, exact dates and figures, causes, consequences, what comes next, and who says it. Prefer the newest state of the facts. If the sources hold nothing reliable, reply exactly: NONE'
   const [own, near, web] = await Promise.all([links.length ? readPages(head, links) : null, links.length || words.length < 12 ? [] : pressPages(words, trace), links.length && words.length < 12 ? null : quickSearch(ask, 'demand', 0.3, 0, false, 55000, trace)])
   const press = near.length ? await readPages(head, near.slice(0, 5).map((n) => n.uri)) : null, found = web && !/^\W*NONE/.test(web.text) ? web : null
   const sources = [...(own?.sources || []), ...(press?.sources || []), ...(found?.sources || [])].map((s: Source) => s.uri).slice(0, 8)
