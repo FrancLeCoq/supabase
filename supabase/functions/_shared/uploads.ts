@@ -36,6 +36,7 @@ export async function storedMb(id: number): Promise<number> {
   return (Number(res?.headers.get('content-length')) || 0) / 1048576
 }
 export const readFile = async (id: number): Promise<Blob | null> => await (await storage('authenticated/' + BUCKET + '/' + file(id), 'GET', undefined, {}, 60000))?.blob().catch(() => null) ?? null
+export const saveFile = async (id: number, bytes: Uint8Array) => !!await storage(BUCKET + '/' + file(id), 'POST', bytes.buffer as ArrayBuffer, { 'x-upsert': 'true' }, 60000)
 // Photo du NAS (hot-wings) : gardee jusqu'a sa minute, tiree au sort. Un seul fichier par creneau.
 export const holdPhoto = async (name: string, bytes: Uint8Array) => !!await storage(BUCKET + '/' + name + '.jpg', 'POST', bytes.slice().buffer, { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' })
 export async function heldPhoto(name: string): Promise<Uint8Array | null> {
