@@ -358,7 +358,7 @@ export async function translateNews(en: NewsItem, max = NEWS_CHARS): Promise<New
     if (score < fewest) { best = { ...out, theme: en.theme }; fewest = score }
     if (!score) break
     console.warn('translateNews: a refaire', lost.join(' '), broken, size(out) + '/' + size(en))
-    note = NL + (long ? ['', 'Your last attempt is good but ' + (size(out) - room + 10) + ' characters too long:', ...lines(out), 'Give it again with the same words, and only take out of SUMMARY one whole secondary detail, or two if needed, so that HEAD and SUMMARY together stay under ' + (room - 5) + ' characters. Every sentence you keep stays complete: no abbreviation, no missing word.'].join(NL) : '')
+    note = NL + (long ? ['', 'Your last attempt is good but ' + (size(out) - room + 10) + ' characters too long:', ...lines(out), 'Give it again with the same words, and only take out of SUMMARY one whole secondary detail, or two if needed, so that HEAD and SUMMARY together stay under ' + (room - 5) + ' characters. Every sentence you keep stays complete: no abbreviation, no missing word, no verb left without its object (« des associations alertent » says nothing: alert about what?).'].join(NL) : '')
       + (lost.length || short ? ' Your last attempt dropped information' + (lost.length ? ' (missing figures: ' + lost.join(', ') + ')' : '') + '. Translate every single detail this time.' : '')
       + (broken ? ' Your last attempt held "' + broken + '", which is not French.' : '')
     cut ||= long
@@ -370,7 +370,8 @@ export async function translateNews(en: NewsItem, max = NEWS_CHARS): Promise<New
 export const readPrompt = (en: NewsItem, fr: NewsItem, room: number) => [
   'You are the French copy chief of a news channel. Read the FRENCH version below as an ordinary reader in France who has not followed the story, then compare it with the ENGLISH version, which is right.',
   'ENGLISH', ...lines(en), '', 'FRENCH', ...lines(fr), '',
-  'Look ONLY for what would mislead or puzzle that reader, in each line, TAG included:',
+  'Look ONLY for what would mislead or puzzle that reader, in each line:',
+  ...(fr.tag ? ['- TAG is the big title written on the photo, read alone and first: judge it as severely as HEAD. « Crise cyberattaques en France » for "French crisis meeting on cyberattacks" is WRONG twice: « réunion » is missing and two nouns are stuck together. Right: « Réunion de crise sur les cyberattaques ».'] : []),
   ...CLEAR,
   '- A sentence that says something else than the English one, or that no French journalist would write.',
   'Do not polish what is already clear and right: most versions need no change. A detail left out of the French is NOT a mistake.',
