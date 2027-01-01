@@ -502,11 +502,12 @@ export async function writeNews(topic: string, facts: string, extra: string[] = 
     const write = async (more: string[] = []) => parseNews(await formatCall(newsPrompt(topic, facts, [...extra, ...note, ...more], max)))
     let item = await write()
     if (!item.head) return made
-    // Trop long : reecrit une fois, plus court. L'IA compte mal, c'est donc ici que se joue la longueur habituelle ;
+    // Trop long : resserre, deux fois au plus. L'IA compte mal, c'est donc ici que se joue la longueur habituelle ;
     // une actu chargee garde la place de ses faits, jusqu'ou le francais tient encore.
-    const dense = !!item.dense
-    if (newsSize(item) > max * (dense ? 0.94 : 0.84)) {
-      const again = await write(['- Your last version was ' + newsSize(item) + ' characters long, far too long: ' + Math.round(max * (dense ? 0.84 : 0.72)) + ' at most this time. ' + (dense ? 'Keep every key figure, name and decision; take out the least useful detail, whole.' : 'Keep only the essential.')])
+    const [limit, goal] = (item.dense ? [0.94, 0.84] : [0.82, 0.74]).map((k) => Math.round(max * k))
+    for (let t = 0; t < 2 && newsSize(item) > limit; t++) {
+      const again = await write(['- Your last version was ' + newsSize(item) + ' characters long, far too long: HEAD and SUMMARY together, ' + goal + ' at most this time. HEAD: ' + item.head + ' SUMMARY: ' + item.summary,
+        '- Write it again about ' + (newsSize(item) - goal) + ' characters shorter: keep who did what, the key figure and the consequence, and take out the least useful details, whole. Every sentence you keep stays complete and clear.'])
       if (again.head && newsSize(again) < newsSize(item)) item = again
     }
     // Trop maigre, ou sans un seul chiffre alors que les articles en donnent : reecrit une fois, avec les faits qui manquent.

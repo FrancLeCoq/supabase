@@ -46,14 +46,16 @@ ai = model(); asked = []; await A.writeNews('general news', FACTS)
 asked = []; await A.writeNews('general news', FACTS, [], 400); ok('400 : consignes a la mesure', /NORMAL: 248 to 312 characters\. DENSE only: up to 352/.test(asked[0]) && /at most 390 characters/.test(asked[1]), asked.slice(0, 2))
 const LONG = EN.replace('city officials said.', 'city officials said, while diplomats in Geneva called an emergency meeting to save an agreement that took nine months to negotiate and was signed on Sunday.')
 ai = model({ 'You are a reliable news editor': (p, i) => i ? EN : LONG }); asked = []; n = await A.writeNews('general news', FACTS)
-ok('anglais trop long : reecrit plus court', /far too long: 202 at most/.test(asked[1]) && !/Geneva/.test(n.en) && size(n.en) <= 280, asked[1], n)
+ok('anglais trop long : reecrit plus court', /far too long: HEAD and SUMMARY together, 207 at most/.test(asked[1]) && !/Geneva/.test(n.en) && size(n.en) <= 280, asked[1], n)
 // -- La longueur habituelle, et le maximum regle pour une actu chargee en faits seulement
 const LOADED = (load, n) => 'LOAD: ' + load + '\nHEAD: Trump raises tariffs on Canadian cars to 35%\nSUMMARY: ' + 'The duty goes from 25% to 35% on January 8. '.repeat(8).slice(0, n - 50) + '.\nTAG: US tariffs', long = (load, n) => model({ 'You are a reliable news editor': (p, i) => LOADED(load, i ? 220 : n) })
 const calls3 = async (load, n) => { ai = long(load, n); asked = []; await A.writeNews('general news', FACTS, [], 320); return asked.filter((a) => a.startsWith('You are a reliable')) }
-ok('320, actu ordinaire de 285 caracteres : ramenee a la longueur habituelle', /far too long: 230 at most this time\. Keep only the essential/.test((await calls3('NORMAL', 285))[1]))
+ok('320, actu ordinaire de 285 caracteres : ramenee a la longueur habituelle', /together, 237 at most this time\. HEAD: Trump raises[\s\S]*about \d\d characters shorter: keep who did what, the key figure/.test((await calls3('NORMAL', 285))[1]))
 ok('320, actu chargee de 285 caracteres : gardee entiere', (await calls3('**DENSE**', 285)).length === 1)
-ok('320, actu chargee de 310 caracteres : coupee d\'un detail, le francais doit tenir', /far too long: 269 at most this time\. Keep every key figure/.test((await calls3('DENSE', 310))[1]))
+ok('320, actu chargee de 310 caracteres : coupee d\'un detail, le francais doit tenir', /together, 269 at most this time/.test((await calls3('DENSE', 310))[1]))
 ok('longueur habituelle annoncee au owner', A.usualSize(320) === 270 && A.usualSize(280) === 240 && A.usualSize(400) === 340)
+ai = model({ 'You are a reliable news editor': (p, i) => LOADED('NORMAL', 300 - i * 10) }); asked = []; n = await A.writeNews('general news', FACTS, [], 320)
+ok('IA qui compte mal : deux resserrages au plus, la version la plus courte reste', asked.filter((a) => a.startsWith('You are a reliable')).length === 3 && size(n.en) <= 285, size(n.en))
 // -- Breves factuelles : le modele releve d'abord les faits, et une breve vague est reecrite une fois
 const RICH = FACTS + ' ' + 'City officials said 40 buildings lost power on 30 December and repairs will take 3 days. '.repeat(12), VAGUE = 'THEME: War\nKEY: Russia | strikes\nHEAD: Trump talks to Cuba after the strikes\nSUMMARY: Washington warns that its patience is not unlimited.\nTAG: Talks with Cuba'
 const DENSE = EN.replace('city officials said.', 'city officials said. Forty buildings have no power, and repairs will take 3 days.')
