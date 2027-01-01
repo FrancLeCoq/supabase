@@ -19,11 +19,11 @@ export function parse(out: string): Pick<Side, 'title' | 'summary' | 'script'> |
   return title && summary && turns.length >= 4 ? { title: title.slice(0, 110), summary: summary.slice(0, 420), script: turns.map((t) => t.who + ': ' + t.text).join(NL) } : null
 }
 
-// Les meilleurs ecrivent d'abord ; satures ou muets, le suivant prend la main. A l'essai suivant, c'est lui qui commence.
+// Les meilleurs ecrivent d'abord ; satures ou muets, le suivant prend la main. A l'essai suivant, c'est lui qui commence ; le plus rapide (Flash-Lite) n'ecrit que si les autres sont satures depuis deux essais.
 const WRITERS = ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite'], READERS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-4-hydrogen', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']
 export async function ask(models: string[], prompt: string, temperature: number, until: number, trace: string[], good: (s: string) => boolean = Boolean, think = 'low'): Promise<string> {
   for (const [i, model] of models.entries()) {
-    const t0 = Date.now(), left = Math.min(until - t0, i < models.length - 1 ? 70000 : 120000); if (left < 8000) break   // un modele lent ne prend pas tout le temps des suivants
+    const t0 = Date.now(), last = i === models.length - 1, left = Math.min(until - t0 - (last ? 0 : 25000), 70000); if (left < 8000) continue   // un modele lent ne prend pas le temps du dernier, toujours rapide
     try {
       const res = await tfetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '' },
         body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature, maxOutputTokens: 24000, thinkingConfig: { thinkingLevel: think } } }) }, left)
@@ -58,7 +58,7 @@ export function prompt(p: Podcast, heard: string[], note = ''): string {
     'PLAN : FRANCIS salue (« ' + (p.kind === 'evening' ? 'Bonsoir' : 'Bonjour') + ', c’est le ' + o.fr.toLowerCase() + ' du Coq Français ») et annonce le premier sujet, en une ou deux phrases courtes ; puis, pour chaque sujet, PAULINE raconte en 25 à 45 mots, et FRANCIS enchaîne ; FRANCIS termine par « Prochain point ' + next + '. » et un au revoir très bref.',
     ...STYLE, size, ...FORM, ...(heard.length ? ['', 'DÉJÀ DIT dans les points précédents (ne le répète pas tel quel : soit un fait nouveau, soit un autre sujet) :', ...heard.map((h) => '- ' + h)] : []), ...fix, '', 'FAITS :', p.facts].join(NL)
 }
-export const write = (p: Podcast, heard: string[], until: number, trace: string[], note = '') => ask([...WRITERS.slice(p.tries % 4), ...WRITERS.slice(0, p.tries % 4)].sort((a, b) => Number(a.includes('lite')) - Number(b.includes('lite'))), prompt(p, heard, note), 0.6, until, trace, (s) => !!parse(s)).then((s) => s ? parse(s) : null)
+export const write = (p: Podcast, heard: string[], until: number, trace: string[], note = '') => ask([0, 1, 2, 3].map((i) => WRITERS[(i + p.tries) % 4]).concat(p.tries > 3 ? WRITERS[4] : []), prompt(p, heard, note), 0.6, until, trace, (s) => !!parse(s)).then((s) => s ? parse(s) : null)
 
 // Trop long : on coupe, sans rien ajouter.
 export async function tighten(s: Pick<Side, 'title' | 'summary' | 'script'>, words: number, until: number, trace: string[]) {
