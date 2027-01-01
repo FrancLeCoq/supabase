@@ -259,18 +259,25 @@ export async function shorten(text: string, max: number): Promise<string> {
 
 // ── News au format epure : accroche + explication, rien d'autre ──
 // tag : titre ecrit sur la photo. max : longueur de l'actu entiere, emoji compris (reglee dans /postauto, settings.ts).
-export interface NewsItem { theme: string; head: string; summary: string; tag?: string }
+// dense : actu chargee en faits, seule autorisee a aller jusqu'a max.
+export interface NewsItem { theme: string; head: string; summary: string; tag?: string; dense?: boolean }
 export const NEWS_CHARS = 280
 export const newsSize = (n: NewsItem) => xSize(stripTags(buildNews(n)))
 const TAG_MAX = 48   // deux lignes sur la photo
+// max : le plafond regle par le owner. Une actu ordinaire s'arrete avant (environ 270 pour 320, en francais) ; seule une actu chargee en faits
+// va jusqu'au bout. Mesure en anglais, ecrit plus court : le francais, plus long, doit tenir dans le meme plafond.
+export const usualSize = (max: number) => Math.round(max * 0.084) * 10
+const ROOM = (max: number) => ({ least: Math.round(max * 0.62), usual: Math.round(max * 0.78), most: Math.round(max * 0.88) })
 export function newsPrompt(topic: string, facts: string, extra: string[] = [], max = NEWS_CHARS): string {
+  const { least, usual, most } = ROOM(max)
   return [
     'You are a reliable news editor. Using ONLY the facts below, write ONE clear ' + topic + ' item IN ENGLISH, in plain, natural language.',
     'FACTS:', '---', facts, '---',
-    'Output EXACTLY these five lines (nothing before or after):',
+    'Output EXACTLY these six lines (nothing before or after):',
     'THEME: <1 to 3 word category, internal use only>',
     // Les notes obligent le modele a relever les faits avant d'ecrire ; parseNews les ignore.
     'KEY: <working notes, internal use only: who | did what | where and when | the figures that matter | what it changes. Copied from the facts, "-" for what they do not give>',
+    'LOAD: <NORMAL or DENSE, internal use only. DENSE: the story cannot be understood without more than five hard facts of KEY, for example several key figures, several countries or companies each with their own decision, or a decision with its date, its amount and its consequence. Everything else is NORMAL>',
     'HEAD: <ONE short sentence, no emoji: WHO did WHAT, with the figure that matters most if there is one>',
     'SUMMARY: <1 to 2 short sentences, no emoji: the hard facts the reader would ask for next — how many, how much, when, who decides, what changes now>',
     'TAG: <the title written on the photo: the news in 3 to 7 words, 42 characters at most, sentence case, no emoji, no quotation marks, no final period. Example: Strikes on Kyiv during the truce>',
@@ -282,22 +289,22 @@ export function newsPrompt(topic: string, facts: string, extra: string[] = [], m
     '- SUMMARY adds information; it does not repeat HEAD.',
     '- STRAIGHT TO THE POINT: every sentence carries at least one fact that can be checked: a figure, a date, a name, a place, a decision, a direct consequence. Be specific: "3,000 jobs cut by June", never "a major restructuring".',
     '- BANNED, because they tell the reader nothing: diplomatic or PR phrases ("its patience is not unlimited", "as part of a broader agreement", "sparks concern", "is essential for stability"), an aim without its content ("to reduce costs") and a reaction that announces nothing. Use a harder fact from the facts instead; if there is none, stop there.',
-    // Le francais est plus long que l'anglais : la marge lui est laissee des l'ecriture.
-    '- HEAD and SUMMARY together: at most ' + Math.round(max * 0.8) + ' characters, spaces included, and at least ' + Math.round(max * 0.62) + ' when the facts are rich enough: use the room for one more fact, never for padding. Every word counts: keep who, what, where, when, the key figures and the consequence; cut the background, the adjectives and the names of the media. It must still be clear to someone who has not followed the story.',
+    '- LENGTH of HEAD and SUMMARY together, spaces included. NORMAL: ' + least + ' to ' + usual + ' characters. DENSE only: up to ' + most + ', each extra word spent on a hard fact the reader needs, never on padding or background. Never more than ' + most + '. Every word counts: keep who, what, where, when, the key figures and the consequence; cut the background, the adjectives and the names of the media. It must still be clear to someone who has not followed the story.',
     '- A body or an acronym that only insiders know comes with what it is: "the energy regulator Ofgem", "the cybersecurity agency ANSSI".',
     '- TAG says the same thing as HEAD, with the same degree of certainty, and can be understood alone.',
     ...extra,
-    '- Keep the markers THEME:, KEY:, HEAD:, SUMMARY:, TAG: in English. Values in ENGLISH.',
+    '- Keep the markers THEME:, KEY:, LOAD:, HEAD:, SUMMARY:, TAG: in English. Values in ENGLISH.',
     '- If the facts are empty, output only: NONE',
   ].join(NL)
 }
 export function parseNews(s: string): NewsItem {
-  const out = { theme: '', head: '', summary: '', tag: '' }
+  const out = { theme: '', head: '', summary: '', tag: '', load: '' }
   for (const raw of (s || '').split(NL)) {
-    const m = raw.replace(/\*\*/g, '').trim().match(/^(THEME|HEAD|SUMMARY|TAG)\s*:\s*(.*)$/i)
+    const m = raw.replace(/\*\*/g, '').trim().match(/^(THEME|LOAD|HEAD|SUMMARY|TAG)\s*:\s*(.*)$/i)
     if (m) out[m[1].toLowerCase() as keyof typeof out] = m[2].trim()
   }
-  return { ...out, tag: cleanTag(out.tag, out.head) }
+  const { load, ...item } = out
+  return { ...item, tag: cleanTag(out.tag, out.head), ...(/^\W*DENSE/i.test(load) ? { dense: true } : {}) }
 }
 // Titre de la photo : sans emoji, guillemets autour ni point final. Trop long ou absent : l'accroche si elle est courte, sinon aucun titre.
 export function cleanTag(tag: string, head = ''): string {
@@ -495,17 +502,19 @@ export async function writeNews(topic: string, facts: string, extra: string[] = 
     const write = async (more: string[] = []) => parseNews(await formatCall(newsPrompt(topic, facts, [...extra, ...note, ...more], max)))
     let item = await write()
     if (!item.head) return made
-    // Trop long pour laisser sa place au francais : reecrit une fois, plus court.
-    if (newsSize(item) > max * 0.92) {
-      const again = await write(['- Your last version was ' + newsSize(item) + ' characters long, far too long: ' + Math.round(max * 0.72) + ' at most this time. Keep only the essential.'])
+    // Trop long : reecrit une fois, plus court. L'IA compte mal, c'est donc ici que se joue la longueur habituelle ;
+    // une actu chargee garde la place de ses faits, jusqu'ou le francais tient encore.
+    const dense = !!item.dense
+    if (newsSize(item) > max * (dense ? 0.94 : 0.84)) {
+      const again = await write(['- Your last version was ' + newsSize(item) + ' characters long, far too long: ' + Math.round(max * (dense ? 0.84 : 0.72)) + ' at most this time. ' + (dense ? 'Keep every key figure, name and decision; take out the least useful detail, whole.' : 'Keep only the essential.')])
       if (again.head && newsSize(again) < newsSize(item)) item = again
     }
     // Trop maigre, ou sans un seul chiffre alors que les articles en donnent : reecrit une fois, avec les faits qui manquent.
     // Jamais pendant la correction d'une erreur : rien de neuf ne doit alors entrer.
     const poor = (n: NewsItem) => newsSize(n) < max * 0.6 || !digits(n.head + ' ' + n.summary).length
     if (!made && facts.length > 800 && poor(item) && (newsSize(item) < max * 0.6 || digits(facts).length > 5)) {
-      const again = await write(['- Your last version was too vague. HEAD: ' + item.head + ' SUMMARY: ' + item.summary, '- Write the same story again, between ' + Math.round(max * 0.62) + ' and ' + Math.round(max * 0.8) + ' characters, with the most useful hard facts it left out: key figure, date, place, name, decision, consequence. Only what the facts give; if they hold nothing more, give the same version again.'])
-      if (again.head && newsSize(again) <= max * 0.92 && (newsSize(again) > newsSize(item) || !poor(again))) item = again
+      const again = await write(['- Your last version was too vague. HEAD: ' + item.head + ' SUMMARY: ' + item.summary, '- Write the same story again, between ' + ROOM(max).least + ' and ' + ROOM(max).usual + ' characters, with the most useful hard facts it left out: key figure, date, place, name, decision, consequence. Only what the facts give; if they hold nothing more, give the same version again.'])
+      if (again.head && newsSize(again) <= max * 0.94 && (newsSize(again) > newsSize(item) || !poor(again))) item = again
     }
     item = await tighten(item, max)
     const spoken = await translateNews(item, max), fits = await tighten(spoken || item, max), other = spoken ? await readFrench(item, fits, max) : fits, now = [item, other].map((n) => (n.tag ? 'TITLE ON THE PHOTO: ' + n.tag + NL : '') + stripTags(buildNews(n)))

@@ -45,7 +45,7 @@ await quiet(() => call(T, { kind: 'people' })); ok('nouvelle demande simple : il
 // -- La redaction
 reset({ chars: 480, pages, en: () => '🚨 Zaza leaves TV after 20 years\n\nIn front of 3 million viewers she said: "nothing will be the same".' }); const B2 = await load('breaking-news'), urls = ['https://www.public.fr/a', 'https://www.closermag.fr/a']
 await quiet(() => call(B2, { category: 'people', subject: A, urls }))
-ok('ecrite d\'apres les articles, sans recherche', !w.prompts.length && /rien ne sera plus comme avant/.test(fr) && /- public\.fr:/.test(fr) && /entre 265 et 445/.test(fr), fr)
+ok('ecrite d\'apres les articles, sans recherche', !w.prompts.length && /rien ne sera plus comme avant/.test(fr) && /- public\.fr:/.test(fr) && /entre 265 et 395 caractères, espaces compris ; jusqu'à 445 seulement/.test(fr), fr)
 ok('garde-fous de redaction', /Un mineur : seulement les faits publics/.test(fr) && /au conditionnel/.test(fr) && /un physique, une origine/.test(fr), fr)
 ok('brouillon : French Coop, memoire, sources', w.saved?.thread_id === 2290 && w.saved.log_slot === 'people' && w.saved.sources.length === 2 && w.saved.fr.startsWith('🚨 Zaza quitte la télé après 20 ans\n\nDevant 3 millions') && /Zaza leaves TV/.test(w.saved.en), w.saved)
 ok('apercu : francais d\'abord, parcours habituel', /Aperçu — ⭐ Actu people · \d+\/480 caractères<\/b>\n\n🚨 Zaza quitte/.test(text().text) && text().reply_markup.inline_keyboard[0][0].callback_data === 'nw:img:9', w.tg)
@@ -55,7 +55,7 @@ reset({ chars: 480, pages: {}, search: () => 'NONE' }); await quiet(() => call(B
 reset({ chars: 480, pages: {}, search: () => 'Zaza left TV after 20 years, 3 million viewers.' }); await quiet(() => call(B2, { category: 'people', subject: 'Zaza' })); ok('/people un nom : recherche puis redaction', w.prompts.length === 1 && /Actu people/.test(text().text), w.tg)
 writes = 0; write = (i) => i === 1 ? SHORT : FULL; reset({ chars: 480, pages }); await quiet(() => call(B2, { category: 'people', subject: A, urls })); ok('texte maigre : un essai plus complet', writes === 2 && /trop maigre/.test(fr) && /Ses fans/.test(w.saved.fr), [writes, w.saved?.fr])
 writes = 0; write = (i) => i === 1 ? SHORT : SHORT + ' Un record de 77 ans.'; reset({ chars: 480, pages }); await quiet(() => call(B2, { category: 'people', subject: A, urls })); ok('essai suivant faux : le texte juste est garde', /avant ». 😢$/.test(w.saved.fr) && !/77/.test(w.saved.fr), [writes, w.saved?.fr])
-writes = 0; write = () => SHORT + ' Ses fans lui reprochent de partir sans prévenir.'; reset({ pages }); await quiet(() => call(B2, { category: 'people', subject: A, urls })); ok('280 caracteres : consigne plus courte, texte garde du premier coup', writes === 1 && /entre 195 et 245/.test(fr) && /\/280 caractères/.test(text().text), [writes, fr])
+writes = 0; write = () => SHORT + ' Ses fans lui reprochent de partir sans prévenir.'; reset({ pages }); await quiet(() => call(B2, { category: 'people', subject: A, urls })); ok('280 caracteres : consigne plus courte, texte garde du premier coup', writes === 1 && /entre 195 et 235/.test(fr) && /\/280 caractères/.test(text().text), [writes, fr])
 write = () => FULL
 const bad = await call(B2, { category: 'people', auto: true }); ok('sans sujet : refuse', bad.error === 'bad request', bad)
 fin()
