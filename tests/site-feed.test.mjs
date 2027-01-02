@@ -39,6 +39,6 @@ tg[11]=tg[14];clock+=600000;r=await go();ok('supprime apres coup : disparait du 
 // Podcasts : seulement ce qui se lit et s'ecoute, jamais le script ni les articles ; absents de la rubrique 18+.
 {clock+=3600000;base.podcasts=[{id:9,kind:'evening',publish_at:at(5),facts:'SECRET',fr:{title:'Titre',summary:'Court',script:'FRANCIS: SECRET',seconds:91,audio:'9-fr-ab.mp3'},en:{title:'Title',summary:'Short',script:'SECRET',seconds:95,audio:'9-en-ab.mp3',photo:'9-en-cd.jpg'},created_at:at(5)}]
 const a=await go(),h=await go('?hot=1'),p=a.podcasts?.[0];ok('podcast : titre, resume, duree, son ; rien d\'autre',p?.kind==='evening'&&p.fr.audio==='http://db/storage/v1/object/public/podcasts/9-fr-ab.mp3'&&p.fr.seconds===91&&!('photo' in p.fr)&&p.en.photo.endsWith('9-en-cd.jpg')&&!JSON.stringify(a).includes('SECRET'),a.podcasts)
-ok('podcasts absents de la page 18+',!h.podcasts,h);ok('podcast : pret, a l\'heure, 72 h au plus',calls.some(c=>/podcasts\?status=eq.ready&publish_at=gte\..*&publish_at=lte\./.test(c)))}
+ok('podcasts absents de la page 18+',!h.podcasts,h);ok('podcast : pret, a l\'heure, 72 h au plus, 60 jours pour un podcast a theme',calls.some(c=>/podcasts\?status=eq.ready&or=\(publish_at\.gte\.[^,]*,and\(kind\.eq\.special,publish_at\.gte\.[^)]*\)\)&publish_at=lte\./.test(decodeURIComponent(c))))}
 clock+=120000;down=true;r=await go();ok('base en panne : dernier fil connu',r.items?.length===7,r)
 process.stdout.write((ko?'ECHECS '+ko:'TOUT OK')+'\n');process.exit(ko?1:0)

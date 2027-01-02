@@ -180,7 +180,7 @@ const urlRows = (m: any): any[] => (m?.reply_markup?.inline_keyboard || []).filt
 async function handleFrToggle(o: {
   token: string; chatId: number; messageId: number; isCaption: boolean; html: boolean;
   lang: string; enText: string; frText: string; enRows: any[]; frRows: any[]; frCb: string; enCb: string;
-  homeLang?: 'en' | 'fr';
+  homeLang?: 'en' | 'fr'; media?: any;
 }) {
   // Langue PERSISTANTE (home) et langue d'APERÇU (peek, 20 s puis retour auto).
   // Par défaut home=en (news EN partagée par tout le groupe). French Coop : home=fr.
@@ -199,7 +199,9 @@ async function handleFrToggle(o: {
     const method = o.isCaption ? 'editMessageCaption' : 'editMessageText'
     const p: any = { chat_id: o.chatId, message_id: o.messageId, reply_markup: { inline_keyboard: kb } }
     if (o.html) p.parse_mode = 'HTML'
-    if (o.isCaption) p.caption = txt; else { p.text = txt; p.disable_web_page_preview = true }
+    // media : message riche (podcast, avec ses deux lecteurs) ; son texte est dans news_i18n, ses sons restent ceux deja envoyes.
+    if (o.media) { delete p.parse_mode; p.rich_message = { html: txt, media: o.media } }
+    else if (o.isCaption) p.caption = txt; else { p.text = txt; p.disable_web_page_preview = true }
     try {
       const res = await fetch(`https://api.telegram.org/bot${o.token}/${method}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) })
       const j = await res.json().catch(() => null)
@@ -527,11 +529,11 @@ Deno.serve(async (req) => {
         const m: any = cb.message
         if (m) {
           try {
-            const { data: snap } = await cbSupa.from('news_i18n').select('en, fr, html').eq('chat_id', m.chat.id).eq('message_id', m.message_id).maybeSingle()
+            const { data: snap } = await cbSupa.from('news_i18n').select('en, fr, html, rich').eq('chat_id', m.chat.id).eq('message_id', m.message_id).maybeSingle()
             if (snap) {
               await handleFrToggle({
                 token: cbToken, chatId: m.chat.id, messageId: m.message_id,
-                isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html,
+                isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html, media: snap.rich,
                 lang, enText: snap.en, frText: snap.fr, enRows: urlRows(m), frRows: urlRows(m), frCb: 'nlang:fr', enCb: 'nlang:en',
               })
             } else await noLang(cbToken, m)
@@ -546,11 +548,11 @@ Deno.serve(async (req) => {
         const m: any = cb.message
         if (m) {
           try {
-            const { data: snap } = await cbSupa.from('news_i18n').select('en, fr, html').eq('chat_id', m.chat.id).eq('message_id', m.message_id).maybeSingle()
+            const { data: snap } = await cbSupa.from('news_i18n').select('en, fr, html, rich').eq('chat_id', m.chat.id).eq('message_id', m.message_id).maybeSingle()
             if (snap) {
               await handleFrToggle({
                 token: cbToken, chatId: m.chat.id, messageId: m.message_id,
-                isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html,
+                isCaption: m.caption !== undefined && m.caption !== null, html: !!snap.html, media: snap.rich,
                 lang, enText: snap.en, frText: snap.fr, enRows: urlRows(m), frRows: urlRows(m), frCb: 'nlangf:fr', enCb: 'nlangf:en', homeLang: 'fr',
               })
             } else await noLang(cbToken, m)

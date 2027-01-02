@@ -36,16 +36,16 @@ end += 90 * 86400000; ok('acces renouvele : plus aucun rappel', !(await day('202
 down = true; ok('Meta ne repond pas : silence', !(await day('2027-06-20T10:02:00')).length, dms); down = false
 sent = []; ok('30 min apres le creneau : pas d\'alerte, le post part jusqu\'a 15 min plus tard', !(await at('2027-01-05T12:10:00', ['fr-morning'])).length, dms)
 sent = []; ok('creneau en retard : alerte', (await at('2027-01-05T12:20:00', ['fr-morning'])).some((t) => /Pas encore partie/.test(t) && /11:35/.test(t)), dms)
-sent = []; ok('bonne nuit en retard : alerte avant minuit', (await at('2027-01-05T23:20:00', ['franc-gn'])).some((t) => /22:30 GN/.test(t)), dms)
+sent = []; ok('podcast du soir en retard : alerte avant minuit', (await at('2027-01-05T23:20:00', ['podcast-evening'])).some((t) => /22:30 Soir/.test(t)), dms)
 sent = []; ok('tout est parti : silence', !(await at('2027-01-05T12:20:00')).length, dms)
 sent = []; backups = []; ok('lundi sans sauvegarde : alerte', (await at('2027-01-04T09:10:00')).some((t) => /Aucune sauvegarde/.test(t)), dms)
 backups = [{ day: 'x' }]; stops = ['fr']
 sent = []; ok('rubrique arretee par /stop : aucune alerte', !(await at('2027-01-05T12:20:00', ['fr-morning'])).length, dms)
 sent = []; stops = ['f1']; ok('un seul des deux sports arrete : le creneau compte toujours', (await at('2027-01-05T15:10:00', ['racing-news'])).some((t) => /14:20/.test(t)), dms)
 const report = async (without) => { sent = jobs.filter((j) => !without.includes(j)); return (await (await H(new Request('http://x', { method: 'POST', body: JSON.stringify({ dryRun: true }), headers: { 'x-cron-secret': 'cs' } }))).json()).text }
-stops = ['world', 'f1', 'motogp']; const rp = await report(['world-morning', 'world-eco', 'racing-news', 'franc-gn'])
-ok('rapport : arretees a part, le reste compte', jobs.length === 21 && /⏸️ 08:50 Réveil Info/.test(rp) && /✅ 13:25 Actu Midi/.test(rp) && /⏸️ 14:20/.test(rp) && /❌ 22:30 GN/.test(rp) && /17\/18 messages/.test(rp) && /arrêtée par toi, avec \/stop\)/.test(rp), jobs.length, rp)
-stops = []; ok('rapport complet : rien de special', /21\/21 messages/.test(await report([])) && !/⏸️/.test(await report([])))
+stops = ['world', 'f1', 'motogp']; const rp = await report(['world-morning', 'world-eco', 'racing-news', 'podcast-evening'])
+ok('rapport : arretees a part, le reste compte', jobs.length === 22 && /⏸️ 08:50 Réveil Info/.test(rp) && /✅ 13:25 Actu Midi/.test(rp) && /⏸️ 14:20/.test(rp) && /❌ 22:30 Soir/.test(rp) && /18\/19 messages/.test(rp) && /arrêté par toi, avec \/stop ou \/podcast\)/.test(rp), jobs.length, rp)
+stops = []; ok('rapport complet : rien de special', /22\/22 messages/.test(await report([])) && !/⏸️/.test(await report([])))
 nets = {}; const six = async () => (await report([])).split('🌐 Réseaux\n')[1]
 let six1 = await six(); ok('les six reseaux, dans l\'ordre du bilan de /post, sans coeurs ni commentaires', six1 === '✅ Threads : 2 publiés sur 24 h\n⚠️ X : 1 publié sur 24 h\n   ❌ Coucou... : refus X\n✅ Facebook : 3 publiés sur 24 h\n✅ Instagram : 2 publiés sur 24 h\n✅ TikTok : 1 publié sur 24 h\n✅ YouTube : 0 publié sur 24 h', six1)
 nets = { fb: true }; six1 = await six(); ok('jeton Facebook expire : le dit, a sa place', /\n⚠️ Facebook : jeton expiré, donne-m'en un nouveau avec \/reseaux\n✅ Instagram/.test(six1), six1)

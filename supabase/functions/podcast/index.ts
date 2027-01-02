@@ -2,27 +2,30 @@
 //  podcast — les podcasts du site : trois points du jour, et ceux du owner (/podcast).
 //  Body : { "kind": "morning" | "midday" | "evening" }  -> ouvre l'episode du jour (crons, 45 min avant l'heure)
 //         { "id": 12 }        -> etape suivante de cet episode (cron podcast-steps, chaque minute)
-//         { "clean": true }   -> efface les episodes de plus de 4 jours et leurs fichiers
+//         { "clean": true }   -> efface les points de plus de 4 jours, les podcasts du owner de plus de deux mois, et leurs fichiers
 //         { "kind": …, "now": true } -> visible des qu'il est pret
 //         { "facts": "sujet" }  -> essai : rend les faits trouves sur un sujet, sans ouvrir d'episode
-//         { "clip": 12 }      -> essai : fabrique la video de cet episode, sans rien publier
+//         { "clip": 12, "tall": true }  -> essai : fabrique la video de cet episode (carree ou verticale), sans rien publier
+//         { "post": 12 }      -> essai : le message Telegram de cet episode, chez le owner sans sonnerie, efface aussitot
 //  Pret et a l'heure, un episode part aussi dans les canaux choisis (share.ts), une seule fois : colonne « sent ».
-//  Pour un reseau, il lui faut une video : colonne « clip », « wait » tant qu'elle est a faire, puis son fichier.
+//  Pour un reseau, il lui faut une video : colonnes « clip » (carree) et « tall » (verticale, Instagram et TikTok), « wait » tant qu'elle est a faire, puis son fichier.
+//  Un point du jour peut reprendre les sujets du precedent : il donne toujours les quatre actualites majeures (choix du owner).
 //  Etapes : facts (presse), write (dialogue + controle), translate, photo (owner), voice_fr, voice_en. Elles s'enchainent tant que l'execution a le temps.
 //  Un episode du owner s'arrete a « review » (il relit) puis a « listen » (il ecoute). Faits non confirmes : pas d'episode.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { addPodcast, DAILY, dropFiles, filesOf, fileUrl, getPodcast, keepFile, type Kind, NETS, patchPodcast, type Podcast, podcasts, podSettings, POINTS, wordsFor, wordsMost } from '../_shared/podcast.ts'
+import { addPodcast, type Daily, dropFiles, films, filesOf, fileUrl, getPodcast, keepFile, KEPT, longestOf, NETS, patchPodcast, type Podcast, podcasts, podSettings, POINTS, TALL, wordsFor, wordsMost } from '../_shared/podcast.ts'
 import { frTitle, enTitle, titled } from '../_shared/photo-title.ts'
 import { pressEvents, pressPages, readPages } from '../_shared/press.ts'
-import { COOP_CHAT_ID, db, dmOwner, type Photo, quietPhoto, tg } from '../_shared/publish.ts'
+import { off } from '../_shared/feeds.ts'
+import { COOP_CHAT_ID, db, dmOwner, markSent, type Photo, quietPhoto, tg } from '../_shared/publish.ts'
 import { quickSearch, type Source, stripTags, tfetch } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
 import { showScript, showSound } from '../bot-handler/podcast.ts'
 import { loadAccount } from '../_shared/social.ts'
 import { makeClip } from './clip.ts'
-import { check, opening, repair, type Text, tighten, translate, turnsOf, wordsOf, write } from './script.ts'
-import { onNets, share } from './share.ts'
+import { check, repair, spoken, type Text, tighten, translate, wordsOf, write } from './script.ts'
+import { onNets, share, trial } from './share.ts'
 import { mix, secondsOf, speak, toMp3 } from './sound.ts'
 
 const NL = String.fromCharCode(10), TRIES = 24
@@ -80,29 +83,28 @@ async function picture(p: Podcast, trace: string[]): Promise<{ fr: string; en: s
 
 type Patch = Partial<Podcast>
 async function step(p: Podcast, trace: string[]): Promise<Patch | null> {
-  const until = BORN + LIFE - 8000, set = await podSettings(), longest = Math.max(set.max, p.target), limit = wordsMost(longest)
+  const until = BORN + LIFE - 8000, set = await podSettings(), news = p.kind !== 'special', longest = longestOf(p, set), limit = wordsMost(longest, news)
   if (p.status === 'facts') { const facts = p.kind === 'special' ? await subjectFacts(p.subject, trace) : await dayFacts(trace); return facts ? { facts, status: 'write' } : null }
   if (p.status === 'write') {
-    const before = p.kind === 'special' ? [] : (await podcasts('kind=neq.special&status=eq.ready&created_at=gte.' + encodeURIComponent(new Date(Date.now() - 30 * 3600000).toISOString()) + '&order=id.desc&limit=3')).map((x) => x.fr.title + '. ' + x.fr.summary)
-    let s = p.fr.script && !p.note ? { topics: [], ...p.fr } as Text : await write(p, before, until - 20000, trace, p.note, limit)
+    let s = p.fr.script && !p.note ? { topics: [], ...p.fr } as Text : await write(p, until - 20000, trace, p.note, limit)
     if (!s) return null
-    const most = Math.min(limit, Math.round(wordsFor(p.target) * 1.12))
-    if (wordsOf(s.script) > most) s = await tighten(s, most - 10, until - 15000, trace)
+    const most = Math.min(limit, Math.round(wordsFor(p.target, news) * 1.12))
+    if (wordsOf(s.script) > most) s = await tighten(s, most - 10, p.kind, until - 15000, trace)
     trace.push(wordsOf(s.script) + ' mots')
     if (wordsOf(s.script) > limit) return { note: 'dialogue trop long, ' + wordsOf(s.script) + ' mots', fr: {} }
     if (until - Date.now() < 30000) return { fr: { ...p.fr, ...s }, note: '' }   // le controle aura une execution neuve
     let errors = await check(s, p.facts, until, trace)
-    if (errors) { trace.push('a corriger : ' + errors); const fixed = await repair(s, errors, until - 10000, trace); if (!fixed) return { note: errors, fr: {} }; s = fixed; errors = await check(s, p.facts, until, trace) }
+    if (errors) { trace.push('a corriger : ' + errors); const fixed = await repair(s, errors, p.kind, until - 10000, trace); if (!fixed) return { note: errors, fr: {} }; s = fixed; errors = await check(s, p.facts, until, trace) }
     if (errors) { trace.push('encore : ' + errors); return { note: errors, fr: {} } }
     if (errors === null) return { fr: { ...p.fr, ...s }, note: '' }   // ecrit, pas encore controle : l'etape recommence au controle
     return { fr: { ...p.fr, ...s }, note: '', status: p.kind === 'special' ? 'review' : 'translate' }
   }
-  if (p.status === 'translate') { const en = await translate(p.fr, until, trace); return en ? { en: { ...p.en, ...en }, status: p.kind === 'special' && !p.fr.photo ? 'photo' : 'voice_fr' } : null }
+  if (p.status === 'translate') { const en = await translate(p.fr, p.kind, until, trace); return en ? { en: { ...p.en, ...en }, status: p.kind === 'special' && !p.fr.photo ? 'photo' : 'voice_fr' } : null }
   if (p.status === 'photo') { const photo = await picture(p, trace).catch((e) => { trace.push('photo ' + String(e).slice(0, 80)); return { fr: '', en: '' } }); return { fr: { ...p.fr, photo: photo.fr }, en: { ...p.en, photo: photo.en }, status: 'voice_fr' } }
-  const lang = p.status === 'voice_fr' ? 'fr' : 'en', side = p[lang], turns = turnsOf(side.script || ''), share = opening(side.script || '')
-  let voice = await speak(turns, lang, trace, set.duo); if (!voice) return null
-  let sound = mix(voice, share)
-  if (secondsOf(sound) > longest && until - Date.now() > 45000) { trace.push(secondsOf(sound) + ' s, trop long : redit plus vite'); voice = await speak(turns, lang, trace, set.duo, true); if (voice) { const again = mix(voice, share); if (again.length < sound.length) sound = again } }
+  const lang = p.status === 'voice_fr' ? 'fr' : 'en', side = p[lang], turns = spoken(p, lang, set)
+  let voice = await speak(turns, lang, trace, set.duo, news); if (!voice) return null
+  let sound = mix(voice, turns, news)
+  if (secondsOf(sound) > longest && until - Date.now() > 45000) { trace.push(secondsOf(sound) + ' s, trop long : redit plus vite'); voice = await speak(turns, lang, trace, set.duo, news, true); if (voice) { const again = mix(voice, turns, news); if (again.length < sound.length) sound = again } }
   const audio = await keepFile(p.id, lang, 'mp3', await toMp3(sound)); if (!audio) return null
   trace.push(lang + ' ' + secondsOf(sound) + ' s')
   return { [lang]: { ...side, audio, seconds: secondsOf(sound) }, status: lang === 'fr' ? 'voice_en' : p.kind === 'special' ? 'listen' : 'ready' }
@@ -113,29 +115,31 @@ async function run(id: number): Promise<void> { while (await next(id)) { /* etap
 // A l'heure dite : « sent » est pris avant l'envoi, deux executions ne publient pas deux fois.
 async function deliver(p: Podcast): Promise<void> {
   if (p.sent || !p.publish_at || Date.parse(p.publish_at) > Date.now() || !await patchPodcast('id=eq.' + p.id + '&status=eq.ready&sent=is.null', { sent: [] })) return
-  const token = Deno.env.get('BOT_TOKEN') || '', nets = p.nets ?? (await podSettings()).nets
-  if (nets & NETS) await patchPodcast('id=eq.' + p.id, { nets, clip: 'wait', tries: 0, claimed_at: null })
+  const token = Deno.env.get('BOT_TOKEN') || '', daily = p.kind !== 'special'; let nets = p.nets ?? (p.kind === 'special' ? 1 : (await podSettings()).slots[p.kind].nets)
+  if (daily && nets & 1 && await off('general')) nets ^= 1   // /stop General
+  if (daily) await markSent('podcast-' + p.kind)   // il est sur le site : le rapport du soir le compte
+  if (nets & NETS) await patchPodcast('id=eq.' + p.id, { nets, clip: nets & NETS & ~TALL ? 'wait' : null, tall: nets & TALL ? 'wait' : null, tries: 0, claimed_at: null })
   const { sent, missed } = await share(p, nets, token)
   console.log('podcast', p.id, p.kind, 'envoye', sent.length, 'manque', missed.join(', ') || '-')
   if (sent.length) await patchPodcast('id=eq.' + p.id, { sent })
   if (missed.length) await dmOwner(token, '⚠️ Podcast non envoyé dans ' + missed.join(', ') + '. Il est bien sur le site.')
 }
-// La video, puis les reseaux. Au bout de cinq essais (execution coupee, site injoignable), le texte et le lien partent seuls.
+// Une video par execution, la carree d'abord, puis ses reseaux. Au bout de cinq essais (execution coupee, site injoignable), le texte et le lien partent seuls.
 async function onAir(id: number): Promise<void> {
-  const p = await getPodcast(id), mine = 'id=eq.' + id + '&status=eq.ready&clip=eq.wait'
-  if (p?.status !== 'ready' || p.clip !== 'wait' || spoke || BORN + LIFE - Date.now() < 60000) return
+  const p = await getPodcast(id), shape = p?.clip === 'wait' ? 'clip' : 'tall', mine = 'id=eq.' + id + '&status=eq.ready&' + shape + '=eq.wait'
+  if (p?.status !== 'ready' || p[shape] !== 'wait' || spoke || BORN + LIFE - Date.now() < 60000) return
   spoke = true
   if (!await patchPodcast(mine + '&tries=eq.' + p.tries, { claimed_at: new Date().toISOString(), tries: p.tries + 1 })) return
-  const over = p.tries >= 5, file = over ? '' : await clip(p), token = Deno.env.get('BOT_TOKEN') || ''
+  const over = p.tries >= 5, tall = shape === 'tall', file = over ? '' : await clip(p, tall), token = Deno.env.get('BOT_TOKEN') || ''
   if (!file && !over) { await patchPodcast(mine, { claimed_at: null }); return }
-  if (!await patchPodcast(mine, { clip: file || 'none', claimed_at: null })) { if (file) await dropFiles([file]); return }   // retire entre-temps
-  const missed = await onNets(p, p.nets || 0, file, !!(await loadAccount('buffer'))?.paid)
-  if (over) await dmOwner(token, '⚠️ Podcast : la vidéo pour les réseaux n’a pas pu être fabriquée. Ils reçoivent le texte et le lien.')
+  if (!await patchPodcast(mine, { [shape]: file || 'none', claimed_at: null, tries: 0 })) { if (file) await dropFiles([file]); return }   // retire entre-temps
+  const missed = await onNets(p, p.nets || 0, file, !!(await loadAccount('buffer'))?.paid, tall)
+  if (over && !tall) await dmOwner(token, '⚠️ Podcast : la vidéo pour les réseaux n’a pas pu être fabriquée. Ils reçoivent le texte et le lien.')
   if (missed.length) await dmOwner(token, '⚠️ Podcast non envoyé sur ' + missed.join(', ') + '. Il est bien sur le site.')
 }
-async function clip(p: Podcast): Promise<string> {
-  const from = Date.now(), bytes = await makeClip(p).catch((e) => { console.error('podcast video', String(e).slice(0, 200)); return null }), file = bytes ? await keepFile(p.id, 'fr', 'mp4', bytes) : ''
-  console.log('podcast', p.id, 'video', file || 'a refaire', Math.round((bytes?.length || 0) / 1024), 'Ko', Date.now() - from, 'ms')
+async function clip(p: Podcast, tall: boolean): Promise<string> {
+  const from = Date.now(), bytes = await makeClip(p, tall).catch((e) => { console.error('podcast video', String(e).slice(0, 200)); return null }), file = bytes ? await keepFile(p.id, 'fr', 'mp4', bytes) : ''
+  console.log('podcast', p.id, tall ? 'video verticale' : 'video', file || 'a refaire', Math.round((bytes?.length || 0) / 1024), 'Ko', Date.now() - from, 'ms')
   return file
 }
 async function next(id: number): Promise<boolean> {
@@ -161,20 +165,28 @@ Deno.serve(async (req: Request) => {
   const secret = Deno.env.get('CRON_SECRET')
   if (!secret || req.headers.get('x-cron-secret') !== secret) return new Response('forbidden', { status: 403 })
   const b = await req.json().catch(() => ({}))
-  if (b.clean) {
-    const old = await podcasts('created_at=lt.' + encodeURIComponent(new Date(Date.now() - 4 * 86400000).toISOString()) + '&limit=60')
+  if (b.clean) {   // un jour de marge sur ce que montre le site ; la video d'un podcast du owner ne sert plus apres quelques jours
+    const before = (hours: number) => encodeURIComponent(new Date(Date.now() - (hours + 24) * 3600000).toISOString())
+    const old = [...await podcasts('kind=neq.special&created_at=lt.' + before(KEPT.news) + '&limit=60'), ...await podcasts('kind=eq.special&created_at=lt.' + before(KEPT.special) + '&limit=60')]
     if (old.length && await dropFiles(old.flatMap(filesOf))) await db('podcasts?id=in.(' + old.map((p) => p.id).join(',') + ')', { method: 'DELETE' })
-    return Response.json({ cleaned: old.length })
+    const shown = await podcasts('kind=eq.special&status=eq.ready&created_at=lt.' + before(KEPT.news) + '&or=(clip.like.*.mp4,tall.like.*.mp4)&limit=60')
+    for (const p of shown) if (await dropFiles(films(p))) await patchPodcast('id=eq.' + p.id, { ...(p.clip ? { clip: 'none' } : {}), ...(p.tall ? { tall: 'none' } : {}) })
+    return Response.json({ cleaned: old.length, films: shown.length })
   }
   if (b.facts) { const trace: string[] = []; return Response.json({ facts: await subjectFacts(String(b.facts), trace), trace }) }   // essai : les faits d'un sujet, sans rien ouvrir
-  if (b.clip) { const p = await getPodcast(Number(b.clip)), file = p?.fr.audio ? await clip(p) : ''; if (file) await patchPodcast('id=eq.' + p!.id + '&clip=is.null', { clip: file }); return Response.json({ url: fileUrl(file) }) }
+  if (b.clip) {
+    const p = await getPodcast(Number(b.clip)), shape = b.tall ? 'tall' : 'clip', file = p?.fr.audio ? await clip(p, !!b.tall) : ''
+    if (file) await patchPodcast('id=eq.' + p!.id + '&' + shape + '=is.null', { [shape]: file })
+    return Response.json({ url: fileUrl(file) })
+  }
+  if (b.post) { const p = await getPodcast(Number(b.post)); return Response.json(p?.fr.audio ? await trial(p, Deno.env.get('BOT_TOKEN') || '') : { error: 'podcast' }) }
   let id = Number(b.id) || 0
   if (b.kind in POINTS) {
-    const kind = b.kind as Exclude<Kind, 'special'>, set = await podSettings()
-    if (!(set.points >> DAILY.indexOf(kind) & 1)) return new Response('stopped')
+    const kind = b.kind as Daily, slot = (await podSettings()).slots[kind]
+    if (!slot.on) return new Response('stopped')
     const made = await podcasts('kind=eq.' + kind + '&status=neq.failed&order=id.desc&limit=1')
     if (!b.now && made[0] && parisDay(new Date(made[0].created_at)) === parisDay()) return Response.json({ id: made[0].id, already: true })   // un seul par jour
-    id = (await addPodcast({ kind, target: set.avg, publish_at: b.now ? new Date().toISOString() : atParis(POINTS[kind].at) }))?.id || 0
+    id = (await addPodcast({ kind, target: slot.avg, publish_at: b.now ? new Date().toISOString() : atParis(POINTS[kind].at) }))?.id || 0
   }
   if (!id) return new Response('unknown', { status: 400 })
   ;(globalThis as any).EdgeRuntime?.waitUntil?.(run(id))

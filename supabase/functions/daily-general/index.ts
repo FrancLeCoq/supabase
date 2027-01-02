@@ -1,6 +1,9 @@
 // ================================================================
 //  daily-general - messages "fun" de Francis le coq (Telegram).
 //
+//  EN RESERVE depuis janvier 2027 : les podcasts du matin et du soir ont pris
+//  ces deux creneaux (fonction podcast). Plus aucun cron ne l'appelle.
+//
 //  Brique ISOLEE : si elle plante, Crypto/World/Hot/bot continuent.
 //  Deux creneaux, corps {"kind":"..."} :
 //    * gm_joke  07:00 Paris  -> bonjour, registre alterne chaque jour :

@@ -10,7 +10,7 @@ import { btn, show } from './panels.ts'
 const COMMANDS: [string, string, string][] = [
   ['postauto', 'Post écrit par le bot', 'Post écrit par le bot : F1, MotoGP, World Roost, French Coop, Crypto, X, people, tendances, post fun et $FRANC'],
   ['post', 'Ton post, tout de suite ou plus tard', 'Ta photo, ta vidéo ou ton texte, sur les réseaux de ton choix, tout de suite ou plus tard. Le bouton « 🗓 Programmés » montre ce qui attend'],
-  ['podcast', 'Podcast sur ton sujet', 'Un podcast à deux voix sur ton sujet (1, 1 min 30 ou 2 min) : tu relis, tu écoutes, puis tu publies. ⚙️ Auto règle les points du jour : lesquels, durée, canaux, voix. Aussi : retirer un podcast'],
+  ['podcast', 'Podcast sur ton sujet', 'Un podcast à deux voix sur ton sujet (1, 1 min 30 ou 2 min) : tu relis, tu écoutes, puis tu publies. ⚙️ Auto règle le matin, la mi-journée et la soirée : durées et canaux de chacun, voix. Aussi : retirer un podcast'],
   ['delete', 'Supprimer une actu publiée', 'Supprimer une actu des dernières 48 h, partout ou sur les réseaux de ton choix'],
   ['audience', 'Ton audience d\'hier', 'L\'audience d\'hier : visiteurs du site internet, vues et abonnés de chaque réseau qui les donne'],
   ['focus', 'Mettre un sujet en avant', 'Mettre un sujet en avant dans une rubrique, pour la durée de ton choix'],
@@ -29,7 +29,7 @@ const LIST = '🛠️ <b>Tes ' + COMMANDS.length + ' commandes</b>\n\n' + COMMAN
 const HOURS =
   `🕒 <b>Programme journalier d'envoi</b>\n<i>(heure de Paris)</i>\n\n` +
   `<b>1️⃣ The Chicken Coop 🇬🇧🇫🇷</b> (bilingue)\n<i>+1 à 15 min, au hasard chaque jour</i>\n` +
-  `07h00 — 😄 Bonjour du matin\n` +
+  `07h00 — 🎙️ Podcast du matin (à l'heure pile)\n` +
   `07h55 — ⏰ Crypto Morning\n` +
   `08h50 — 🌍 World Roost · Matin\n` +
   `09h45 — 📉 Plus forte baisse crypto (Top 500)\n` +
@@ -37,6 +37,7 @@ const HOURS =
   `11h35 — 🇫🇷 Le Coq de Midi\n` +
   `12h30 — 🌞 Crypto Midday\n` +
   `13h25 — 🌍 World Roost · Midi\n` +
+  `14h00 — 🎙️ Podcast de la mi-journée (à l'heure pile)\n` +
   `14h20 — 🏁 Actu F1 ou MotoGP (sans redite sur 7 jours, sauf complément)\n` +
   `15h15 — 🇪🇺 Le Cocorico Express\n` +
   `16h10 — 🌍 World Roost · Tech\n` +
@@ -46,9 +47,9 @@ const HOURS =
   `19h50 — 🌆 Crypto Evening\n` +
   `20h45 — 🇫🇷🌙 Le Cocorico du Soir · French Coop\n` +
   `21h40 — 📸 Photo du soir Hot Wings (NAS)\n` +
-  `22h30 — 🌙 Bonne nuit\n\n` +
+  `22h30 — 🎙️ Podcast du soir (à l'heure pile)\n\n` +
   `<b>🧵 Threads</b>, <b>𝕏</b>, <b>📘 Facebook</b> et <b>📸 Instagram</b> : les actus toujours en français, tes /post tels que tu les écris\nWorld Roost, French Coop et Crypto Coop : 5 à 40 min après Telegram, au hasard. Instagram : les actus avec photo, donc Crypto Morning et Midday seulement. X : 280 caractères au plus, ou le texte entier avec X payant (détecté chaque soir, ou dans /reseaux).\nLongueur des actus : /postauto, « 🔢 Nb de caractères ». Leur titre est écrit sur la photo.\n<b>✏️ Retoucher le texte</b> : avant de publier un /postauto, sous le choix des réseaux. Tu corriges le français, l'anglais suit\nInstagram : les actus avec photo, et tes photos ou vidéos de /post\n<b>🎵 TikTok</b> et <b>▶️ YouTube</b> : seulement les vidéos que tu envoies toi-même. YouTube : si Buffer refuse l'envoi automatique, son appli te prévient et tu termines sur ton téléphone\n<b>🤖 Vidéo faite par IA</b> : /post te le demande, puis chaque réseau reçoit la mention\n\n` +
-  `<b>🎙️ Podcasts du site</b> (FR et EN, 1 min 30 environ)\n08h00 — 🌅 Point du matin\n12h00 — ☀️ Point de midi\n18h30 — 🌙 Point du soir\nPréparés 45 min avant, sur le site et dans le General. Réglages : /podcast, ⚙️ Auto\n\n` +
+  `<b>🎙️ Podcasts</b> (FR et EN, 1 min 30 environ, quatre grandes actus)\nPréparés 45 min avant. Les trois vont sur le site et dans le General, avec les deux lecteurs 🇫🇷 🇬🇧. Le matin et le soir partent aussi en vidéo, en français, sur Threads, Facebook, X, Instagram et TikTok. Réglages de chaque point : /podcast, ⚙️ Auto\n\n` +
   `<b>2️⃣ Golden Rooster 🔞</b>\n<i>Hot News : +1 à 15 min, au hasard chaque jour</i>\n` +
   `10h10 — 🌶️ Hot News · Matin\n` +
   `13h10 — 🌶️ Hot News · Midi\n` +
