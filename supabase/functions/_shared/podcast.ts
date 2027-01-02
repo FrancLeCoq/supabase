@@ -13,21 +13,18 @@ export const POINTS: Record<Exclude<Kind, 'special'>, { at: string; fr: string; 
   midday: { at: '12:00', fr: 'Point de midi', en: 'Midday brief' },
   evening: { at: '18:30', fr: 'Point du soir', en: 'Evening brief' },
 }
-// Duo de voix de Google : Francis, Pauline. Le premier par defaut ; le choix est dans /podcast, Auto.
-export const DUOS = [
-  { name: 'Vivant', man: 'Algieba', woman: 'Leda' }, { name: 'Jeune', man: 'Achird', woman: 'Despina' },
-  { name: 'Posé', man: 'Iapetus', woman: 'Vindemiatrix' }, { name: 'Classique', man: 'Charon', woman: 'Sulafat' },
+// Voix de Google. Francis est toujours Achird (choix du owner) ; celle de Pauline se choisit dans /podcast, Auto. La premiere par defaut.
+export const MAN = 'Achird', WOMEN = ['Despina', 'Laomedeia', 'Kore', 'Aoede']
+// Ou partent les podcasts en plus du site. bit : sa place dans le reglage « nets » (ajouter a la fin, jamais au milieu). home : langue du message.
+export const PLACES: { bit: number; name: string; threadId: number; home: 'fr' | 'en'; net?: string }[] = [
+  { bit: 1, name: '💬 General', threadId: 0, home: 'en' }, { bit: 2, name: '🇫🇷 French Coop', threadId: 2290, home: 'fr' }, { bit: 4, name: '🌍 World Roost', threadId: 1489, home: 'en' },
 ]
-// Ou partent les points du jour en plus du site. bit : sa place dans le reglage « nets » (ajouter a la fin, jamais au milieu).
-export const PLACES: { bit: number; name: string; threadId: number; langs: ('fr' | 'en')[] }[] = [
-  { bit: 1, name: '💬 General', threadId: 0, langs: ['fr', 'en'] }, { bit: 2, name: '🇫🇷 French Coop', threadId: 2290, langs: ['fr'] }, { bit: 4, name: '🌍 World Roost', threadId: 1489, langs: ['en', 'fr'] },
-]
-// Reglages du owner (bot_setting, « pod_… ») : points actifs, duree moyenne et maximale en secondes, canaux, voix.
+// Reglages du owner (bot_setting, « pod_… ») : points actifs, duree moyenne et maximale en secondes, canaux, voix de Pauline (duo).
 export const DAILY = Object.keys(POINTS) as Exclude<Kind, 'special'>[]
 const BASE = { points: 7, avg: 90, max: 120, nets: 1, duo: 0 }, STEP = 15
 export type Settings = typeof BASE
 // Un son de plus de 2 min 30 demanderait plus de calcul que Supabase n'en offre par execution.
-const LIMITS: Record<keyof Settings, [number, number]> = { points: [0, 7], avg: [45, 135], max: [60, 150], nets: [0, 7], duo: [0, DUOS.length - 1] }
+const LIMITS: Record<keyof Settings, [number, number]> = { points: [0, 7], avg: [45, 135], max: [60, 150], nets: [0, 7], duo: [0, WOMEN.length - 1] }
 const fits = (k: keyof Settings, n: unknown) => Number.isInteger(n) && (n as number) >= LIMITS[k][0] && (n as number) <= LIMITS[k][1] && (!/avg|max/.test(k) || (n as number) % STEP === 0)
 export async function podSettings(): Promise<Settings> {
   const res = await db('bot_setting?key=like.pod_*&select=key,value'), s = { ...BASE }
