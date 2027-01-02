@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+*.jks
+*.p12
+*.apk
+*.aab
+# Copies des 17 jeux : refaites par outils/jeux.py
+app/src/main/assets/jeux/

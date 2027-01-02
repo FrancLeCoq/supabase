@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; connect-src 'self' https: wss:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Le Coq Français</title>
+<link rel="stylesheet" href="polices/polices.css"><link rel="stylesheet" href="app.css"></head>
+<body>
+<main>
+<section class="ecran" id="accueil" aria-label="Accueil">
+  <div class="fond"></div>
+  <div class="scene" id="scene">
+    <svg viewBox="0 0 308 606" aria-hidden="true">
+      <g id="etoiles" fill="#fff"><circle cx="34" cy="100" r="1.6"/><circle cx="90" cy="62" r="1.2"/><circle cx="212" cy="82" r="1.8"/><circle cx="282" cy="190" r="1.4"/><circle cx="150" cy="40" r="1.1"/><circle cx="16" cy="230" r="1.6"/><circle cx="292" cy="250" r="1.5"/><circle cx="60" cy="10" r="1.3"/><circle cx="260" cy="20" r="1.5"/></g>
+      <circle id="astre" cx="250" cy="140" r="30"/>
+      <g id="nuages" fill="#fff" opacity=".75"><path d="M18 96a14 14 0 0 1 26-7 11 11 0 0 1 19 7z"/><path d="M196 62a11 11 0 0 1 21-5 9 9 0 0 1 15 5z"/></g>
+      <g class="colline"><path d="M-300 330Q-80 262 0 330q70-70 150-28t158-40q90-40 300 60v500H-300z" fill="#8CCB78"/>
+      <path d="M-300 400Q-90 372 0 390q90-52 176-22t132-18q120-20 300 40v420H-300z" fill="#5FAE5A"/>
+      <path d="M-300 490Q-120 476 0 468q120-34 308-6 140 10 300 40v320H-300z" fill="#3F8E4A"/></g>
+      <g class="colline" transform="translate(196 322)"><path d="M0 52L48 8l48 44v74H0z" fill="#C93A2E"/><path d="M48 8l48 44v74H66z" fill="#A02A22"/><path d="M-9 56L48 2l57 54-8 8-49-46L-1 64z" fill="#5B2A1C"/><path d="M28 126V84a20 20 0 0140 0v42z" fill="#3B160F"/></g><circle id="lucarne" cx="244" cy="366" r="8" fill="#FFE9A8"/>
+      <g class="colline" transform="translate(20 352)"><rect x="17" y="30" width="7" height="52" fill="#6B4226"/><path d="M0 32V16a14 14 0 0114-14h24v30z" fill="#2F63B8"/><path d="M38 2a12 14 0 0112 14v16H38z" fill="#1F4688"/><path id="drapeau" d="M36 10h16v-9H46" fill="none" stroke="#C93A2E" stroke-width="4"/></g>
+      <g class="colline" transform="translate(144 494)"><ellipse cx="38" cy="30" rx="46" ry="16" fill="#8A5A2B"/><ellipse cx="38" cy="25" rx="36" ry="10" fill="#5E3A18"/></g>
+      <g transform="translate(144 494)"><ellipse cx="38" cy="12" rx="15" ry="20" fill="#FFC83D"/><ellipse cx="33" cy="5" rx="4" ry="7" fill="#FFF0B8"/><path class="colline" d="M-6 30q44 20 88 0l-4 12q-40 14-80 0z" fill="#B0783C"/></g>
+    </svg>
+    <p class="bulle" id="bulle" role="status"></p>
+    <button id="francis" aria-label="Francis"><img src="i/francis.webp" alt=""></button>
+    <img id="poussin" src="i/poussin.webp" alt="">
+    <button class="lieu" data-va="actu" style="left:8px;top:318px"></button>
+    <button class="lieu" data-va="jeux" style="right:8px;top:432px"></button>
+    <button class="lieu" data-va="franc" style="left:12px;top:520px"></button>
+  </div>
+  <div class="haut"><span id="suite"></span><button id="reglages" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button></div>
+  <button id="reprendre" hidden><img alt=""><span><b></b><small></small></span></button>
+</section>
+<section class="ecran page" id="actu"><h1></h1><p class="etat" id="etat-actu" role="status"></p><div id="fil"></div></section>
+<section class="ecran page" id="jeux"><h1></h1><p class="etat" id="etat-jeux"></p><div id="grille"></div></section>
+<section class="ecran page" id="franc"><h1></h1><div id="wallet"></div></section>
+</main>
+<nav id="nav"></nav>
+<dialog id="fiche" class="feuille"></dialog>
+<dialog id="options" class="feuille"></dialog>
+<div id="mot" role="status"></div>
+<script src="donnees.js"></script><script src="app.js"></script>
+</body></html>

@@ -1,0 +1,10 @@
+/* Toutes les polices de l'appli et des jeux (licence libre OFL). Remplace fonts.googleapis.com, pour jouer sans reseau. */
+@font-face{font-family:Bangers;src:url(https://appassets.androidplatform.net/www/polices/bangers.woff2) format('woff2');font-display:block}
+@font-face{font-family:Fredoka;src:url(https://appassets.androidplatform.net/www/polices/fredoka.woff2) format('woff2');font-weight:300 700;font-display:block}
+@font-face{font-family:Nunito;src:url(https://appassets.androidplatform.net/www/polices/nunito.woff2) format('woff2');font-weight:200 1000;font-display:block}
+@font-face{font-family:'Fredoka One';src:url(https://appassets.androidplatform.net/www/polices/fredoka-one.woff2) format('woff2');font-display:block}
+@font-face{font-family:'Lilita One';src:url(https://appassets.androidplatform.net/www/polices/lilita-one.woff2) format('woff2');font-display:block}
+@font-face{font-family:Limelight;src:url(https://appassets.androidplatform.net/www/polices/limelight.woff2) format('woff2');font-display:block}
+@font-face{font-family:Jost;src:url(https://appassets.androidplatform.net/www/polices/jost-500.woff2) format('woff2');font-weight:500;font-display:block}
+@font-face{font-family:Jost;src:url(https://appassets.androidplatform.net/www/polices/jost-600.woff2) format('woff2');font-weight:600;font-display:block}
+@font-face{font-family:Jost;src:url(https://appassets.androidplatform.net/www/polices/jost-700.woff2) format('woff2');font-weight:700;font-display:block}
