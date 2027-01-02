@@ -28,16 +28,18 @@
     <button class="lieu" data-va="jeux" style="right:8px;top:432px"></button>
     <button class="lieu" data-va="franc" style="left:12px;top:520px"></button>
   </div>
-  <div class="haut"><span id="suite"></span><button id="reglages" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button></div>
+  <div class="haut"><span id="suite"></span><button id="heure"></button><button id="reglages" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg></button></div>
   <button id="reprendre" hidden><img alt=""><span><b></b><small></small></span></button>
 </section>
 <section class="ecran page" id="actu"><h1></h1><p class="etat" id="etat-actu" role="status"></p><div id="fil"></div></section>
+<section class="ecran page" id="podcasts"><h1>Podcasts</h1><p class="etat" id="etat-pod" role="status"></p><button id="vers-reveil"></button><div id="liste-pod"></div></section>
 <section class="ecran page" id="jeux"><h1></h1><p class="etat" id="etat-jeux"></p><div id="grille"></div></section>
 <section class="ecran page" id="franc"><h1></h1><div id="wallet"></div></section>
 </main>
 <nav id="nav"></nav>
 <dialog id="fiche" class="feuille"></dialog>
 <dialog id="options" class="feuille"></dialog>
+<dialog id="reveil" class="feuille"></dialog>
 <div id="mot" role="status"></div>
 <script src="donnees.js"></script><script src="app.js"></script>
 </body></html>

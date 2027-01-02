@@ -2,6 +2,7 @@
 //  site-feed — fil d'actu public du site web. Lecture seule.
 //
 //  GET [?after=<date ISO>] -> { items: [{ id, rubrique, le, lien, fr, en, media, photo?, video?, ratio? }], chars }   chars : longueur des actus, reglee par le owner
+//  GET ?reveil=1 -> { podcasts } seulement, avec celui qui sort dans le quart d'heure : le reveil de l'appli (7h00) n'attend pas la minute pile.
 //  GET ?hot=1 -> les actus du General du Golden Rooster (texte seul) : le site
 //  les demande apres confirmation des 18 ans, et les range a part. Un titre trop
 //  cru (CRU) reste sur Telegram. Hot Wings n'est jamais repris : ses messages ne
@@ -57,10 +58,11 @@ const CHECK_MS = 600000   // chaque message est relu sur Telegram toutes les 10 
 const checked = new Map<number, { at: number; media: Media | null }>()   // null = supprime
 // Podcasts visibles. Base muette : la derniere liste connue.
 interface Heard { id: number; kind: string; le: string; fr: Record<string, unknown>; en: Record<string, unknown> }
+const SOON_MS = 900000
 let shows: { at: number; list: Heard[] } = { at: 0, list: [] }
 async function onAir(): Promise<Heard[]> {
   if (Date.now() - shows.at < CACHE_MS) return shows.list
-  const list = (await podcasts(onSite() + '&publish_at=lte.' + encodeURIComponent(new Date().toISOString()) + '&select=id,kind,publish_at,fr,en&order=publish_at.desc&limit=80')).map((p) => {
+  const list = (await podcasts(onSite() + '&publish_at=lte.' + encodeURIComponent(new Date(Date.now() + SOON_MS).toISOString()) + '&select=id,kind,publish_at,fr,en&order=publish_at.desc&limit=80')).map((p) => {
     const side = (s: typeof p.fr) => ({ title: s.title, summary: s.summary, seconds: s.seconds, ...(s.topics?.length ? { topics: s.topics } : {}), audio: fileUrl(s.audio), ...(s.photo ? { photo: fileUrl(s.photo) } : {}) })
     return { id: p.id, kind: p.kind, le: p.publish_at!, fr: side(p.fr), en: side(p.en) }
   })
@@ -136,10 +138,12 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
   if (req.method !== 'GET') return Response.json({ error: 'method' }, { status: 405, headers: CORS })
-  const [items, heard] = await Promise.all([load(), onAir()])
+  const q = new URL(req.url).searchParams, headers = { ...CORS, 'Cache-Control': 'public, max-age=60' }
+  if (q.get('reveil') === '1') return Response.json({ podcasts: await onAir() }, { headers })
+  const [items, all] = await Promise.all([load(), onAir()]), heard = all.filter((p) => Date.parse(p.le) <= Date.now())
   if (!items) return Response.json({ error: 'unavailable' }, { status: 503, headers: CORS })
-  const q = new URL(req.url).searchParams, hot = q.get('hot') === '1', after = Date.parse(q.get('after') || '')
+  const hot = q.get('hot') === '1', after = Date.parse(q.get('after') || '')
   const chosen = items.filter((i) => (i.rubrique === 'golden') === hot && !(Date.parse(i.le) <= after))
   return Response.json({ items: chosen, chars, ...(hot ? {} : { podcasts: heard }) },
-    { headers: { ...CORS, 'Cache-Control': 'public, max-age=60' } })
+    { headers })
 })

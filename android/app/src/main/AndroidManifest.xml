@@ -2,6 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
   <uses-permission android:name="android.permission.INTERNET"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
+  <!-- Le reveil : heure exacte, ecran verrouille, telephone redemarre dans la nuit. -->
+  <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM"/>
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+  <uses-permission android:name="android.permission.WAKE_LOCK"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
   <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
   <application
     android:label="@string/nom" android:icon="@mipmap/icone" android:roundIcon="@mipmap/icone" android:theme="@style/Coq"
@@ -14,5 +22,19 @@
     </activity>
     <activity android:name=".Jeu" android:exported="false" android:launchMode="singleTop" android:theme="@style/Coq.Jeu"
       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"/>
+    <activity android:name=".ReveilEcran" android:exported="false" android:launchMode="singleInstance" android:taskAffinity="" android:excludeFromRecents="true" android:directBootAware="true"
+      android:showWhenLocked="true" android:turnScreenOn="true" android:screenOrientation="portrait" android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale" tools:ignore="DiscouragedApi,LockedOrientationActivity,UnusedAttribute"/>
+    <service android:name=".Sonnerie" android:exported="false" android:directBootAware="true" android:foregroundServiceType="mediaPlayback"/>
+    <service android:name=".Ecoute" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+    <receiver android:name=".Reveil" android:exported="false" android:directBootAware="true">
+      <intent-filter>
+        <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+        <action android:name="android.intent.action.TIME_SET"/>
+        <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+        <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED"/>
+      </intent-filter>
+    </receiver>
   </application>
 </manifest>

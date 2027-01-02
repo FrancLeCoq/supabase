@@ -19,17 +19,18 @@ function mot(x) { const m = $('mot'); m.textContent = x; m.classList.add('la'); 
 const ICONES = {
   accueil: '<path d="M4 11.5L12 4l8 7.5V20H4z"/><path d="M10 20v-5h4v5"/>',
   actu: '<path d="M4 5h13v14H6a2 2 0 01-2-2zM17 9h3v8a2 2 0 01-2 2"/><path d="M8 9h5M8 13h5"/>',
+  podcasts: '<path d="M12 3a3 3 0 013 3v5a3 3 0 01-6 0V6a3 3 0 013-3zM6 11a6 6 0 0012 0M12 17v4M9 21h6"/>',
   jeux: '<path d="M7 8h10a5 5 0 014.8 6.4l-.5 1.8a2.4 2.4 0 01-4.1 1L15.4 15H8.6l-1.8 2.2a2.4 2.4 0 01-4.1-1l-.5-1.8A5 5 0 017 8z"/><path d="M8 10.500v3M6.500 12h3M16 11.200h.01M17.800 12.800h.01"/>',
   franc: '<circle cx="12" cy="12" r="8.500"/><path d="M10 17V7.500h5M10 12h4M8 14.500h4.500"/>',
 }
-const nomEcran = (x) => ({ accueil: dit('Accueil', 'Home'), actu: dit('Actu', 'News'), jeux: dit('Jeux', 'Games'), franc: '$FRANC' })[x]
+const nomEcran = (x) => ({ accueil: dit('Accueil', 'Home'), actu: dit('Actu', 'News'), podcasts: 'Podcasts', jeux: dit('Jeux', 'Games'), franc: '$FRANC' })[x]
 let ecran = 'accueil'
 function aller(x) {
   ecran = x
   for (const e of document.querySelectorAll('.ecran')) e.classList.toggle('la', e.id === x)
   $('nav').innerHTML = Object.keys(ICONES).map((k) => `<button data-va="${k}"${k === x ? ' aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[k]}</svg>${nomEcran(k)}</button>`).join('')
   coque('barre', { claire: x !== 'accueil' })   // heure et batterie lisibles en haut de l'ecran
-  ;({ accueil, actu, jeux, franc })[x]()
+  ;({ accueil, actu, podcasts, jeux, franc })[x]()
 }
 // Geste « retour » d'Android : ferme la feuille, puis revient a l'accueil, puis laisse Android quitter l'appli.
 window.__retour = () => { const d = document.querySelector('dialog[open]'); if (d) { d.close(); return true } if (ecran !== 'accueil') { aller('accueil'); return true } return false }
@@ -176,10 +177,10 @@ window.open = (u) => { if (u) { const v = new URL(u, location.href); if (v.searc
 
 /* ---------- Actu : lue sur le meme fil que le site, gardee pour lire sans reseau. Rien du groupe 18+ n'entre dans l'appli. ---------- */
 const RUB = { world: ['🌍 Le Monde vu du Poulailler', '🌍 World Roost'], french: ['🇫🇷 Le Poulailler Bleu-Blanc-Rouge', '🇫🇷 French Coop'], f1: ['🏎️ Formule 1', '🏎️ F1'], motogp: ['🏍️ Moto GP', '🏍️ MotoGP'], crypto: ['🪙 La Crypto-Basse-Cour', '🪙 Crypto Coop'], francis: ['🐓 Le Micro du Coq', '🐓 Posts by Francis'] }
-const POINTS = { morning: ['🌅 Point du matin', '🌅 Morning brief'], midday: ['☀️ Point de midi', '☀️ Midday brief'], evening: ['🌙 Point du soir', '🌙 Evening brief'] }
-const frais = (x) => Date.parse(x.le) > Date.now() - 72 * 3600000
+const POINTS = { morning: ['🌅 Point du matin', '🌅 Morning brief'], midday: ['☀️ Point de la mi-journée', '☀️ Midday brief'], evening: ['🌙 Point du soir', '🌙 Evening brief'] }
+const frais = (x, h = 72) => Date.parse(x.le) > Date.now() - h * 3600000
 const fil = () => (mem.json('appli_fil') || []).filter((i) => RUB[i.rubrique] && frais(i))
-const pods = () => (mem.json('appli_pod') || []).filter((p) => frais(p) && p[langue]?.audio?.startsWith(API.replace('/functions/v1', '/storage/v1/object/public/podcasts/')))
+const pods = () => (mem.json('appli_pod') || []).filter((p) => frais(p, POINTS[p.kind] ? 72 : 1440) && p[langue]?.audio?.startsWith(API.replace('/functions/v1', '/storage/v1/object/public/podcasts/')))
 // Seuls le gras, l'italique et les liens https passent ; tout le reste devient du texte simple.
 function nettoyer(html) {
   const sortie = document.createDocumentFragment(), copier = (de, vers) => de.childNodes.forEach((x) => {
@@ -203,16 +204,23 @@ function decouper(texte) {
 const son = new Audio(); son.preload = 'none'; let podEnCours = 0
 function etatPod() { for (const b of document.querySelectorAll('.pod')) { const ici = Number(b.dataset.pod) === podEnCours; b.classList.toggle('joue', ici && !son.paused); b.style.setProperty('--p', ici && son.duration ? son.currentTime / son.duration : 0) } }
 for (const e of ['play', 'pause', 'timeupdate', 'ended']) son.addEventListener(e, etatPod)
+// Android garde l'appli eveillee pendant l'ecoute ; son bouton « Arreter » appelle __taire.
+for (const e of ['play', 'pause', 'ended']) son.addEventListener(e, () => { const p = pods().find((x) => x.id === podEnCours); coque('ecoute', { joue: !son.paused && !son.ended, titre: p?.[langue].title || 'Podcast', en: langue === 'en' }) })
+window.__taire = () => son.pause()
 son.addEventListener('error', () => { if (podEnCours) { podEnCours = 0; etatPod(); mot(dit('Le podcast a besoin du réseau.', 'The podcast needs a connection.')) } })
+function boutonPod(p) {
+  const x = p[langue], b = document.createElement('button'); b.className = 'pod'; b.dataset.pod = p.id
+  b.innerHTML = `<i aria-hidden="true"></i><span><b>${dit('Écouter', 'Listen')}</b><small>${Math.floor(x.seconds / 60)} min ${String(Math.round(x.seconds % 60)).padStart(2, '0')} · ${dit('voix IA', 'AI voices')}</small></span>`
+  b.onclick = () => { if (podEnCours === p.id) son.paused ? son.play().catch(() => {}) : son.pause(); else { podEnCours = p.id; son.src = x.audio; son.play().catch(() => {}) } etatPod() }
+  return b
+}
 function article(i) {
   const a = document.createElement('article'), s = document.createElement('small'), h = new Date(i.le).toLocaleTimeString(dit('fr-FR', 'en-GB'), { hour: '2-digit', minute: '2-digit' })
   if (i.pod) {
-    const p = i.pod, x = p[langue]; s.textContent = `${h} · ${POINTS[p.kind]?.[langue === 'fr' ? 0 : 1] || '🎙️ Podcast'}`
+    const p = i.pod, x = p[langue]; a.className = 'un-pod'; s.textContent = `${h} · ${POINTS[p.kind]?.[langue === 'fr' ? 0 : 1] || '🎙️ Podcast'}`
     const t = document.createElement('h2'); t.textContent = x.title; a.append(s, t)
     if (x.topics?.length) { const u = document.createElement('ul'); u.className = 'sujets'; for (const k of x.topics.slice(0, 6)) { const l = document.createElement('li'); l.textContent = k; u.append(l) } a.append(u) }
-    const b = document.createElement('button'); b.className = 'pod'; b.dataset.pod = p.id; b.innerHTML = `<i aria-hidden="true"></i><span><b>${dit('Écouter', 'Listen')}</b><small>${Math.floor(x.seconds / 60)} min ${String(Math.round(x.seconds % 60)).padStart(2, '0')} · ${dit('voix IA', 'AI voices')}</small></span>`
-    b.onclick = () => { if (podEnCours === p.id) son.paused ? son.play().catch(() => {}) : son.pause(); else { podEnCours = p.id; son.src = x.audio; son.play().catch(() => {}) } etatPod() }
-    a.append(b); return a
+    a.append(boutonPod(p)); return a
   }
   const { titre, corps } = decouper(i[langue] || i.fr || i.en); s.textContent = `${h} · ${RUB[i.rubrique][langue === 'fr' ? 0 : 1]}`; a.append(s)
   if (titre) { const t = document.createElement('h2'); t.textContent = titre; a.append(t) }
@@ -224,7 +232,7 @@ function article(i) {
   return a
 }
 function dessinerFil() {
-  const zone = $('fil'), tout = fil().concat(pods().map((p) => ({ le: p.le, pod: p }))).sort((a, b) => (a.le < b.le ? 1 : -1)), auj = new Date().toDateString(), hier = new Date(Date.now() - 864e5).toDateString(); let jour = ''
+  const zone = $('fil'), tout = fil().concat(pods().filter((p) => frais(p)).map((p) => ({ le: p.le, pod: p }))).sort((a, b) => (a.le < b.le ? 1 : -1)), auj = new Date().toDateString(), hier = new Date(Date.now() - 864e5).toDateString(); let jour = ''
   zone.replaceChildren()
   for (const i of tout.slice(0, 60)) {
     const d = new Date(i.le), c = d.toDateString()
@@ -246,6 +254,103 @@ async function actu() {
   if (ok && ecran === 'actu') dessinerFil()
 }
 
+/* ---------- Podcasts : le dernier en grand, l'actu de 72 h jour par jour, puis les podcasts a theme (deux mois) ---------- */
+const nomJour = (d) => { const c = d.toDateString(); return c === new Date().toDateString() ? dit('Aujourd’hui', 'Today') : c === new Date(Date.now() - 864e5).toDateString() ? dit('Hier', 'Yesterday') : d.toLocaleDateString(dit('fr-FR', 'en-GB'), { weekday: 'long', day: 'numeric', month: 'long' }) }
+function cartePod(p, grand) {
+  const x = p[langue], d = new Date(p.le), h = d.toLocaleTimeString(dit('fr-FR', 'en-GB'), { hour: '2-digit', minute: '2-digit' }), a = document.createElement('div'), nom = (POINTS[p.kind]?.[langue === 'fr' ? 0 : 1] || '🎙️ Podcast').replace(/^\S+ /, '')
+  const photo = String(x.photo || '').startsWith(API.replace('/functions/v1', '/storage/v1/object/public/podcasts/')) ? x.photo : `i/pod/carte-${POINTS[p.kind] ? p.kind : 'special'}.webp`
+  a.className = 'carte-pod' + (grand ? ' grand' : ''); a.innerHTML = `<div class="tete-pod"><img src="${echap(photo)}" alt="" loading="lazy"><span><b>${echap(nom)}</b><small>${POINTS[p.kind] ? (grand ? nomJour(d) + ', ' : '') + h : d.toLocaleDateString(dit('fr-FR', 'en-GB'), { day: 'numeric', month: 'long' })}</small></span></div><div class="corps-pod"><h3>${echap(x.title)}</h3>${POINTS[p.kind] && x.topics?.length ? `<ul class="sujets">${x.topics.slice(0, 6).map((s) => `<li>${echap(s)}</li>`).join('')}</ul>` : `<p>${echap(x.summary)}</p>`}</div>`
+  a.lastChild.append(boutonPod(p)); return a
+}
+function dessinerPods() {
+  const zone = $('liste-pod'), tout = pods().sort((a, b) => (a.le < b.le ? 1 : -1)), [une, ...suite] = tout, points = suite.filter((p) => POINTS[p.kind]), themes = suite.filter((p) => !POINTS[p.kind])
+  const titre = (x, c = 'jour') => { const h = document.createElement('h2'); h.className = c; h.textContent = x; zone.append(h) }
+  zone.replaceChildren(); if (une) zone.append(cartePod(une, true))
+  for (const j of [...new Set(points.map((p) => new Date(p.le).toDateString()))]) {
+    const du = points.filter((p) => new Date(p.le).toDateString() === j), r = document.createElement('div'); titre(nomJour(new Date(du[0].le)))
+    r.className = 'rang'; r.append(...du.map((p) => cartePod(p))); zone.append(r)
+  }
+  if (themes.length) { titre(dit('Podcasts à thème', 'Special podcasts')); const r = document.createElement('div'); r.className = 'rang'; r.append(...themes.map((p) => cartePod(p))); zone.append(r) }
+  etatPod()
+}
+async function podcasts() {
+  dessinerPods(); direReveil(); const avant = JSON.stringify(pods()), vide = () => !pods().length
+  $('etat-pod').textContent = vide() ? dit('Je vais chercher les podcasts…', 'Fetching the podcasts…') : ''
+  const ok = await lireFil()
+  $('etat-pod').textContent = vide() ? ok ? dit('Le prochain point d’actu arrive bientôt : 7h00, 14h00 et 22h30.', 'The next brief is coming soon: 7:00, 14:00 and 22:30, Paris time.') : dit('Pas de réseau. Les podcasts arriveront dès que tu seras connecté.', 'No connection. The podcasts will arrive once you are online.') : ''
+  if (ok && ecran === 'podcasts' && avant !== JSON.stringify(pods())) dessinerPods()
+}
+
+/* ---------- Reveil : tout est garde et sonne cote Android (Reveils.kt) ; la page ne fait que regler ---------- */
+let R = null
+const SONNERIES = () => ({ cocorico: dit('Cocorico de Francis', 'Francis’ cock-a-doodle-doo'), douce: dit('Douce', 'Gentle'), alerte: dit('Alerte info', 'News alert') })
+const JOURS = () => dit(['L', 'M', 'M', 'J', 'V', 'S', 'D'], ['M', 'T', 'W', 'T', 'F', 'S', 'S']), JOURS_LONGS = () => dit(['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'], ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'])
+const hm = (h, m) => dit(`${h}h${String(m).padStart(2, '0')}`, `${h}:${String(m).padStart(2, '0')}`)
+const direJours = (j) => j === 0 ? dit('Une fois', 'Once') : j === 127 ? dit('Tous les jours', 'Every day') : j === 31 ? dit('Du lundi au vendredi', 'Monday to Friday') : j === 96 ? dit('Le week-end', 'Weekends') : JOURS_LONGS().filter((_, i) => j >> i & 1).map((x) => x.slice(0, 3)).join(', ')
+function direPour() {   // « demain à 7h00, dans 9 h 20 »
+  const q = R?.prochain?.quand; if (!q) return ''
+  const d = new Date(q), m = Math.max(1, Math.round((q - Date.now()) / 60000)), demain = new Date(Date.now() + 864e5).toDateString(), jour = d.toDateString() === new Date().toDateString() ? dit('aujourd’hui', 'today') : d.toDateString() === demain ? dit('demain', 'tomorrow') : d.toLocaleDateString(dit('fr-FR', 'en-GB'), { weekday: 'long' })
+  return `${jour} ${dit('à', 'at')} ${hm(d.getHours(), d.getMinutes())}, ${dit('dans', 'in')} ${m < 60 ? m + ' min' : m < 1440 ? Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : Math.round(m / 1440) + dit(' j', ' d')}`
+}
+const ACCORDS = () => [['exact', dit('Sonner à l’heure exacte', 'Ring at the exact time')], ['notif', dit('Afficher le réveil', 'Show the alarm')], ['plein', dit('S’ouvrir sur l’écran verrouillé', 'Open on the lock screen')]].filter(([k]) => R && !R[k])
+function direReveil() {
+  const q = R?.prochain?.quand, d = q && new Date(q), b = $('heure'), v = $('vers-reveil')
+  b.textContent = '⏰' + (q ? ' ' + hm(d.getHours(), d.getMinutes()) : ''); b.setAttribute('aria-label', dit('Réveil', 'Alarm') + (q ? ' ' + direPour() : '')); b.hidden = v.hidden = !!window.Coque && !R
+  v.innerHTML = `<i aria-hidden="true">⏰</i><span><b>${q ? dit('Réveil ', 'Alarm ') + echap(direPour()) : dit('Te réveiller avec l’actu', 'Wake up to the news')}</b><small>${q ? R.prochain.actu ? dit('Le dernier point d’actu, puis ta sonnerie', 'The latest brief, then your ringtone') : dit('Avec ta sonnerie', 'With your ringtone') : dit('Francis lance le dernier point d’actu à l’heure que tu veux', 'Francis plays the latest brief at the time you choose')}</small></span>`
+}
+async function lireReveils() { const r = await demander('reveils'); if (r) { R = r; direReveil() } return R }
+async function regler(f) {
+  f?.(R); R = await demander('reveil_regler', { tout: { heures: R.heures, son: R.son, vibre: R.vibre, langue } }) || R; dessinerReveil(); direReveil()
+}
+let ouvert = 0; const apercu = new Audio()
+const taireApercu = () => { apercu.pause(); document.querySelectorAll('.son.joue').forEach((x) => x.classList.remove('joue')) }
+apercu.addEventListener('ended', taireApercu)
+$('reveil').addEventListener('close', () => { taireApercu(); ouvert = 0 })
+$('heure').onclick = $('vers-reveil').onclick = async () => { await lireReveils(); R ||= { heures: [], son: 'cocorico', vibre: true, nom: '', exact: true, notif: true, plein: true, volume: 5 }; dessinerReveil(); $('reveil').showModal(); $('reveil').scrollTop = 0 }
+function dessinerReveil() {
+  const d = $('reveil'), y = d.scrollTop, actifs = R.heures.some((h) => h.actif), manque = actifs ? ACCORDS() : []
+  d.innerHTML = `<button class="x" data-fermer aria-label="${dit('Fermer', 'Close')}">✕</button><div><h1>${dit('Réveil', 'Alarm')}</h1><p class="petit">${R.prochain ? dit('Il sonne ', 'It rings ') + echap(direPour()) + '.' : dit('Aucun réveil allumé.', 'No alarm is on.')}</p>
+    ${manque.length ? `<div class="accords"><b>${dit('Android demande ton accord', 'Android needs your permission')}</b>${manque.map(([k, x]) => `<button data-accord="${k}"><span>${x}</span><u>${dit('Autoriser', 'Allow')}</u></button>`).join('')}</div>` : ''}
+    ${actifs && R.volume === 0 ? `<div class="accords"><b>${dit('Le volume des alarmes est à zéro', 'Alarm volume is at zero')}</b><button data-accord="volume"><span>${dit('Sans lui, ton réveil restera muet.', 'Your alarm will stay silent.')}</span><u>${dit('Régler', 'Change')}</u></button></div>` : ''}
+    ${[...R.heures].sort((a, b) => a.h * 60 + a.m - b.h * 60 - b.m).map((h) => `<div class="heure${h.actif ? '' : ' off'}" data-id="${h.id}">
+      <button class="voir" aria-expanded="${ouvert === h.id}"><b>${hm(h.h, h.m)}</b><small>${direJours(h.jours)} · ${h.actu ? dit('avec l’actu', 'with the news') : dit('avec la sonnerie', 'with the ringtone')}</small></button><button class="inter" role="switch" aria-checked="${h.actif}" aria-label="${dit('Allumer', 'Turn on')} ${hm(h.h, h.m)}"></button>
+      ${ouvert !== h.id ? '' : `<div class="detail"><label class="ligne"><b>${dit('Heure', 'Time')}</b><input type="time" value="${String(h.h).padStart(2, '0')}:${String(h.m).padStart(2, '0')}"></label>
+        <div class="jours" role="group" aria-label="${dit('Jours', 'Days')}">${JOURS().map((j, i) => `<button data-jour="${i}" aria-pressed="${!!(h.jours >> i & 1)}" aria-label="${JOURS_LONGS()[i]}">${j}</button>`).join('')}</div><p class="petit">${h.jours ? dit('Il revient chaque semaine.', 'It repeats every week.') : dit('Aucun jour choisi : il sonne une seule fois.', 'No day chosen: it rings just once.')}</p>
+        <div class="modes"><button data-actu="1" aria-pressed="${h.actu}"><b>${dit('L’actu', 'The news')}</b><small>${dit('Le dernier podcast, puis la sonnerie. Sans réseau, la sonnerie directement.', 'The latest podcast, then the ringtone. With no connection, straight to the ringtone.')}</small></button><button data-actu="" aria-pressed="${!h.actu}"><b>${dit('La sonnerie', 'The ringtone')}</b><small>${dit('Toujours elle, tous les matins.', 'Always, every morning.')}</small></button></div>
+        <button class="retirer">${dit('Supprimer ce réveil', 'Delete this alarm')}</button></div>`}</div>`).join('')}
+    ${R.heures.length < 8 ? `<button class="or vert" id="ajouter">${R.heures.length ? dit('Ajouter un réveil', 'Add an alarm') : dit('Régler mon réveil', 'Set my alarm')}</button>` : ''}
+    <h2>${dit('Ma sonnerie', 'My ringtone')}</h2><p class="petit">${dit('Elle sonne aussi en secours, si l’actu ne se charge pas.', 'It also rings as a backup when the news cannot load.')}</p>
+    <div class="sons">${Object.entries(SONNERIES()).map(([k, x]) => `<button class="son" data-son="${k}" aria-pressed="${R.son === k}">${x}</button>`).join('')}${R.nom ? `<button class="son" data-son="perso" aria-pressed="${R.son === 'perso'}">${echap(R.nom)}</button>` : ''}</div>
+    <button class="pale" data-ou="telephone">${dit('Une sonnerie du téléphone', 'A phone ringtone')}</button><button class="pale" data-ou="fichier">${dit('Un de mes fichiers audio', 'One of my audio files')}</button>
+    <div class="ligne"><b>${dit('Vibrer', 'Vibrate')}</b><button class="inter" id="vibrer" role="switch" aria-checked="${R.vibre}" aria-label="${dit('Vibrer', 'Vibrate')}"></button></div>
+    <button class="nuitee" id="essai" style="margin-top:12px">${dit('Essayer dans 10 secondes', 'Try it in 10 seconds')}</button><p class="petit">${dit('Verrouille ton téléphone juste après, pour voir comme demain matin. Laisse-le allumé la nuit : un téléphone éteint ne sonne pas.', 'Lock your phone right after to see it like tomorrow morning. Leave it on overnight: a phone that is off cannot ring.')}</p></div>`
+  d.scrollTop = y
+  for (const z of d.querySelectorAll('.heure')) {
+    const id = Number(z.dataset.id), un = (r) => r.heures.find((h) => h.id === id), q = (s) => z.querySelector(s)
+    q('.voir').onclick = () => { ouvert = ouvert === id ? 0 : id; dessinerReveil() }
+    q('.inter').onclick = () => regler((r) => { un(r).actif = !un(r).actif }).then(demanderAccord)
+    if (ouvert !== id) continue
+    q('input').onchange = (e) => { const [h, m] = e.target.value.split(':').map(Number); if (h >= 0) regler((r) => { Object.assign(un(r), { h, m, actif: true }) }) }
+    for (const b of z.querySelectorAll('[data-jour]')) b.onclick = () => regler((r) => { un(r).jours ^= 1 << b.dataset.jour })
+    for (const b of z.querySelectorAll('[data-actu]')) b.onclick = () => regler((r) => { un(r).actu = !!b.dataset.actu })
+    q('.retirer').onclick = () => { ouvert = 0; regler((r) => { r.heures = r.heures.filter((h) => h.id !== id) }) }
+  }
+  if ($('ajouter')) $('ajouter').onclick = () => { const id = Math.max(0, ...R.heures.map((h) => h.id)) + 1; ouvert = id; regler((r) => { r.heures.push({ id, h: 7, m: 0, jours: 31, actif: true, actu: true }) }).then(demanderAccord) }
+  for (const b of d.querySelectorAll('[data-accord]')) b.onclick = () => coque('reveil_accord', { quoi: b.dataset.accord })
+  for (const b of d.querySelectorAll('.son')) b.onclick = async () => {
+    const joue = !apercu.paused && apercu.dataset.k === b.dataset.son; await regler((r) => { r.son = b.dataset.son }); taireApercu(); if (joue || b.dataset.son === 'perso') return
+    son.pause(); apercu.dataset.k = b.dataset.son; apercu.src = `/sons/${b.dataset.son}.mp3`; apercu.play().catch(() => {}); d.querySelector(`[data-son=${b.dataset.son}]`).classList.add('joue')
+  }
+  for (const b of d.querySelectorAll('[data-ou]')) b.onclick = async () => {
+    taireApercu(); const r = await demander('sonnerie', { ou: b.dataset.ou, titre: dit('Ma sonnerie', 'My ringtone') }); if (!r) return
+    R = r; dessinerReveil(); if (r.ratee) mot(dit('Cette sonnerie ne se lit pas. Essaie un autre fichier.', 'This ringtone cannot be played. Try another file.'))
+  }
+  $('vibrer').onclick = () => regler((r) => { r.vibre = !r.vibre })
+  $('essai').onclick = async () => { taireApercu(); son.pause(); R = await demander('reveil_essai', { actu: R.heures.length ? R.heures.some((h) => h.actu) : true }) || R; mot(dit('Dans 10 secondes… verrouille ton téléphone !', 'In 10 seconds… lock your phone!')); direReveil() }
+}
+// Le premier accord qui manque est demande tout de suite ; les autres restent affiches en haut de la feuille.
+function demanderAccord() { const [k] = R.heures.some((h) => h.actif) ? ACCORDS().map(([k]) => k).sort((a) => (a === 'notif' ? -1 : 1)) : []; if (k === 'notif') coque('reveil_accord', { quoi: k }) }
+
 /* ---------- Reglages ---------- */
 $('reglages').onclick = () => reglages()
 async function reglages() {
@@ -256,13 +361,13 @@ async function reglages() {
     <div class="ligne"><span><b>${dit('Vie privée', 'Privacy')}</b><br><span class="petit">${dit('Pas de compte, pas de publicité, pas de suivi.', 'No account, no ads, no tracking.')}</span></span></div>
     <button class="pale" data-lien="${SITE}" style="margin-top:12px">${dit('Ouvrir le site', 'Open the website')}</button><p class="petit" id="version"></p></div>`
   if (!d.open) d.showModal()
-  for (const b of d.querySelectorAll('[data-l]')) b.onclick = () => { langue = b.dataset.l; document.documentElement.lang = langue; mem.ecrire('site_lang', langue); LANGUES_JEUX.forEach((k) => mem.ecrire(k, langue)); son.pause(); podEnCours = 0; aller(ecran); reglages() }
+  for (const b of d.querySelectorAll('[data-l]')) b.onclick = () => { langue = b.dataset.l; document.documentElement.lang = langue; mem.ecrire('site_lang', langue); LANGUES_JEUX.forEach((k) => mem.ecrire(k, langue)); son.pause(); podEnCours = 0; aller(ecran); if (R) regler(); reglages() }
   const v = await demander('version'); if (v) $('version').textContent = `Version ${v.nom}. Le Coq Français © Francis Le Coq.`
 }
 
 /* ---------- Demarrage ---------- */
 window.__marges = (haut, bas) => { const s = document.documentElement.style; s.setProperty('--haut', haut + 'px'); s.setProperty('--bas', bas + 'px'); cadrer() }
-window.__reveil = () => { if (ecran === 'accueil') accueil(); else if (ecran === 'franc') franc(); suivre() }   // retour dans l'appli, ou fin d'un jeu
+window.__reveil = () => { if (ecran === 'accueil') accueil(); else if (ecran === 'franc') franc(); suivre(); lireReveils().then(() => { if ($('reveil').open) dessinerReveil() }) }   // retour dans l'appli, ou fin d'un jeu
 window.__wallet = () => aller('franc')   // demande par un jeu
 function suivre() {
   const e = wallet(); if (e && Date.now() - e.le > 3600000) verifier(e.adresse)   // solde relu au plus une fois par heure
@@ -272,6 +377,6 @@ function suivre() {
   // La copie de secours est plus recente que la memoire (nouveau telephone, memoire effacee, appli coupee avant l'ecriture) : on remet les parties.
   const s = await demander('reprise')
   if (s && Number(s.appli_t || 0) > Number(mem.lire('appli_t') || 0)) { for (const [k, v] of Object.entries(s)) mem.ecrire(k, v); langue = mem.lire('site_lang') || langue }
-  document.documentElement.lang = langue; aller('accueil'); suivre(); coque('pret')
+  document.documentElement.lang = langue; aller('accueil'); suivre(); direReveil(); lireReveils(); coque('pret')
   setInterval(() => { if (ecran === 'accueil' && !document.hidden) accueil() }, 600000)
 })()
