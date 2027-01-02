@@ -1,13 +1,13 @@
 // ================================================================
 //  podcast.ts — /podcast (owner) : un podcast sur le sujet de son choix, publie dans le fil du site.
 //    admin_pending "podcast:<duree>" : le sujet est attendu ; "podtext:<id>" : le dialogue retouche.
-//    pod:t:<duree> | pod:go:<id> enregistrer | pod:edit:<id> | pod:again:<id> reecrire | pod:voice:<id> redire | pod:put:<id> publier
-//    pod:all:<id> publier sur le site et Telegram | pod:no:<id> annuler | pod:off:<id> retirer du site et de Telegram | pod:list | pod:menu | pod:close
+//    pod:t:<duree> | pod:go:<id> enregistrer | pod:edit:<id> | pod:again:<id> reecrire | pod:voice:<id> redire
+//    pod:ch:<id>:<canaux> cocher ou decocher | pod:pub:<id>:<canaux> publier sur le site et dans ces canaux | pod:no:<id> annuler | pod:off:<id> retirer du site et de Telegram | pod:list | pod:menu | pod:close
 //    pod:auto : reglages des trois points du jour. pod:pt:<rang> un point | pod:avg|max:<up|down> durees | pod:net:<bit> un canal | pod:duo:<rang> les voix
 //  L'ecriture et les voix sont faites par la fonction « podcast », qui appelle showScript puis showSound.
 // ================================================================
 import { esc } from '../_shared/ai.ts'
-import { addPodcast, DAILY, dropFiles, filesOf, fileUrl, getPodcast, longer, patchPodcast, PLACES, type Podcast, podcasts, podSettings, POINTS, savePod, type Settings, TARGETS, targets, WOMEN, wordsMost } from '../_shared/podcast.ts'
+import { addPodcast, DAILY, dropFiles, EVERYWHERE, filesOf, fileUrl, getPodcast, longer, NETS, patchPodcast, PLACES, type Podcast, podcasts, podSettings, POINTS, savePod, type Settings, TARGETS, targets, WOMEN, wordsMost } from '../_shared/podcast.ts'
 import { db, dmOwner, OWNER_ID, tg } from '../_shared/publish.ts'
 import { head, parse, turnsOf, wordsOf } from '../podcast/script.ts'
 import { unshare } from '../podcast/share.ts'
@@ -15,7 +15,7 @@ import { pend } from './heavy.ts'
 
 type Run = (fn: string, body: Record<string, unknown>) => void
 const SITE = 'https://franclecoq.github.io/#podcast', NL = '\n'
-export const isPodcast = (data: string) => /^pod:(t:\d+|(go|edit|again|voice|put|all|no|off|pt|net|duo):\d+|(avg|max):(up|down)|daily:(on|off)|auto|list|menu|close)$/.test(data)
+export const isPodcast = (data: string) => /^pod:(t:\d+|(go|edit|again|voice|no|off|pt|net|duo):\d+|(ch|pub):\d+:\d+|(avg|max):(up|down)|daily:(on|off)|auto|list|menu|close)$/.test(data)
 const time = (s: number) => Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + String(s % 60).padStart(2, '0') : '')
 const clock = (s: number) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')   // court : un bouton etroit coupe son texte
 const say = (token: string, text: string, rows: any[][] = []) => tg(token, 'sendMessage', { chat_id: OWNER_ID, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) })
@@ -24,7 +24,10 @@ const keys = (token: string, id: number, rows: any[][]) => tg(token, 'editMessag
 
 const NAMES = { morning: '🌅 Matin', midday: '☀️ Midi', evening: '🌙 Soir' }, on = (mask: number, bit: number) => !!(mask & bit)
 const active = (set: Settings) => DAILY.filter((_, i) => on(set.points, 1 << i)).map((k) => NAMES[k].slice(NAMES[k].indexOf(' ') + 1).toLowerCase()).join(', ') || 'aucun'
-const channels = (set: Settings) => PLACES.filter((x) => on(set.nets, x.bit)).map((x) => x.name).join(', ')
+const channels = (nets: number) => PLACES.filter((x) => on(nets, x.bit)).map((x) => x.name).join(', ')
+const check = (yes: boolean, text: string, data: string) => ({ text: (yes ? '✅ ' : '⬜ ') + text, callback_data: data })
+// Les canaux, deux par ligne.
+const boxes = (nets: number, data: (bit: number) => string) => PLACES.flatMap((_, i) => i % 2 ? [] : [PLACES.slice(i, i + 2).map((x) => check(on(nets, x.bit), x.name, data(x.bit)))])
 const menu = async (target: number) => { const set = await podSettings(); return {
   text: '🎙️ <b>Nouveau podcast</b>\n\nDe quoi on parle ? Envoie-moi ton sujet, l\'angle et tes questions. Une phrase suffit, et tu peux y ajouter des liens ou tes notes.\n\nJe t\'envoie le dialogue à relire, puis le son à écouter. Rien n\'est publié sans ton accord.\n\n⏱️ Durée visée : <b>' + time(target) + '</b>',
   rows: [targets(set).map((t) => ({ text: (t === target ? '✅ ' : '') + time(t), callback_data: 'pod:t:' + t })),
@@ -33,12 +36,11 @@ const menu = async (target: number) => { const set = await podSettings(); return
 } }
 // Les trois points du jour : lesquels, leur duree, ou ils partent, avec quelles voix.
 function auto(set: Settings) {
-  const check = (yes: boolean, text: string, data: string) => ({ text: (yes ? '✅ ' : '⬜ ') + text, callback_data: data })
   const line = (k: 'avg' | 'max', text: string) => [{ text: '➖', callback_data: 'pod:' + k + ':down' }, { text: text + ' ' + clock(set[k]), callback_data: 'noop' }, { text: '➕', callback_data: 'pod:' + k + ':up' }]
   return {
-    text: '⚙️ <b>Podcasts automatiques</b>\n\n🕗 Actifs : <b>' + active(set) + '</b>\n⏱️ Durée : <b>' + time(set.avg) + '</b> en moyenne, <b>' + time(set.max) + '</b> au plus\n📣 Envoi : <b>🌐 site' + (channels(set) ? ', ' + channels(set) : '') + '</b>\n🎙️ Voix : <b>Achird et ' + WOMEN[set.duo] + '</b>\n\nIls sortent à ' + DAILY.map((k) => POINTS[k].at.replace(':', 'h')).join(', ') + ', préparés 45 min avant. Un changement vaut dès le prochain podcast préparé, et les canaux dès le prochain envoi.',
+    text: '⚙️ <b>Podcasts automatiques</b>\n\n🕗 Actifs : <b>' + active(set) + '</b>\n⏱️ Durée : <b>' + time(set.avg) + '</b> en moyenne, <b>' + time(set.max) + '</b> au plus\n📣 Envoi : <b>🌐 site' + (channels(set.nets) ? ', ' + channels(set.nets) : '') + '</b>\n🎙️ Voix : <b>Achird et ' + WOMEN[set.duo] + '</b>\n\nIls sortent à ' + DAILY.map((k) => POINTS[k].at.replace(':', 'h')).join(', ') + ', préparés 45 min avant. Un changement vaut dès le prochain podcast préparé, et les canaux dès le prochain envoi.\n\nThreads, Facebook et 𝕏 reçoivent une vidéo en français : le son, les sujets à l\'image et le lien vers le site.',
     rows: [DAILY.map((k, i) => check(on(set.points, 1 << i), NAMES[k], 'pod:pt:' + i)), line('avg', 'Moy.'), line('max', 'Max'),
-      PLACES.slice(0, 2).map((x) => check(on(set.nets, x.bit), x.name, 'pod:net:' + x.bit)), PLACES.slice(2).map((x) => check(on(set.nets, x.bit), x.name, 'pod:net:' + x.bit)),
+      ...boxes(set.nets, (bit) => 'pod:net:' + bit),
       [{ text: '👩 Voix de Pauline : ' + WOMEN[set.duo] + ' 🔁', callback_data: 'pod:duo:' + (set.duo + 1) % WOMEN.length }], [{ text: '↩️ Retour', callback_data: 'pod:menu' }]],
   }
 }
@@ -65,12 +67,15 @@ export async function showScript(token: string, p: Podcast): Promise<void> {
   await say(token, '🎙️ <b>' + esc(p.fr.title || '') + '</b>\n<i>' + esc(p.fr.summary || '') + '</i>\n\n' + text + '\n\n📏 ' + words + ' mots, environ ' + time(Math.round((words / 3 + 7) / 5) * 5) + (p.note ? '\n⚠️ À vérifier : ' + esc(p.note) : ''), [
     [{ text: '🎙️ Enregistrer les voix', callback_data: 'pod:go:' + p.id }], [{ text: '✏️ Retoucher le texte', callback_data: 'pod:edit:' + p.id }], [{ text: '🔁 Réécrire autrement', callback_data: 'pod:again:' + p.id }], [{ text: '❌ Annuler', callback_data: 'pod:no:' + p.id }]])
 }
+// Pret a publier. nets : canaux coches ; chaque case porte le choix entier, rien n'est garde avant « Publier ».
+const ready = (id: number, nets: number) => { const n = PLACES.filter((x) => on(nets, x.bit)).length; return [
+  ...boxes(nets, (bit) => 'pod:ch:' + id + ':' + (nets ^ bit)), [{ text: '📣 Publier : 🌐 site ' + (n ? '+ ' + n + (n > 1 ? ' canaux' : ' canal') : 'seulement'), callback_data: 'pod:pub:' + id + ':' + nets }],
+  [{ text: '🔁 Redire les voix', callback_data: 'pod:voice:' + id }], [{ text: '✏️ Retoucher le texte', callback_data: 'pod:edit:' + id }], [{ text: '❌ Annuler', callback_data: 'pod:no:' + id }]] }
 export async function showSound(token: string, p: Podcast): Promise<void> {
-  const places = channels(await podSettings())
   const sound = (side: Podcast['fr'], flag: string, rows?: any[][]) => tg(token, 'sendAudio', { chat_id: OWNER_ID, audio: fileUrl(side.audio), title: side.title, performer: 'Le Coq Français', duration: side.seconds, parse_mode: 'HTML', caption: flag + ' <b>' + esc(side.title || '') + '</b>\n' + esc(side.summary || ''), ...(rows ? { reply_markup: { inline_keyboard: rows } } : {}) })
   if (p.fr.photo) await tg(token, 'sendPhoto', { chat_id: OWNER_ID, photo: fileUrl(p.fr.photo), caption: '🖼️ L\'image du podcast sur le site' })
   await sound(p.fr, '🇫🇷')
-  await sound(p.en, '🇬🇧', [...(places ? [[{ text: '✅ Site + ' + places, callback_data: 'pod:all:' + p.id }]] : []), [{ text: '✅ Site seulement', callback_data: 'pod:put:' + p.id }], [{ text: '🔁 Redire les voix', callback_data: 'pod:voice:' + p.id }], [{ text: '✏️ Retoucher le texte', callback_data: 'pod:edit:' + p.id }], [{ text: '❌ Annuler', callback_data: 'pod:no:' + p.id }]])
+  await sound(p.en, '🇬🇧', ready(p.id, (await podSettings()).nets))
 }
 
 async function retouched(token: string, action: string, id: number, text: string): Promise<void> {
@@ -85,7 +90,7 @@ async function retouched(token: string, action: string, id: number, text: string
 const GONE = '⌛ Ce podcast n\'est plus en attente.'
 
 export async function podcastButton(token: string, data: string, message: any, run: Run): Promise<void> {
-  const [, what, arg] = data.split(':'), id = Number(arg), here = message.message_id
+  const [, what, arg, mask] = data.split(':'), id = Number(arg), nets = Number(mask) & EVERYWHERE, here = message.message_id
   if (what === 'close') { await db('admin_pending?owner_id=eq.' + OWNER_ID + '&action=like.podcast*', { method: 'DELETE' }); await edit(token, here, '❌ Annulé.'); return }
   if (/^(auto|daily|pt|net|duo|avg|max)$/.test(what)) {
     const set = await podSettings()
@@ -117,17 +122,19 @@ export async function podcastButton(token: string, data: string, message: any, r
   if (what === 'go') { if (!await patchPodcast(from('review'), { status: 'translate', claimed_at: null, tries: 0, note: '' })) { await say(token, GONE); return } await wait('⏳ J\'enregistre, trois à cinq minutes…'); run('podcast', { id }); return }
   if (what === 'again') { if (!await patchPodcast(from('review'), { status: 'write', fr: {}, en: {}, claimed_at: null, tries: 0, note: '' })) { await say(token, GONE); return } await wait('⏳ Je réécris…'); run('podcast', { id }); return }
   if (what === 'voice') { if (!await patchPodcast(from('listen'), { status: 'voice_fr', claimed_at: null, tries: 0 })) { await say(token, GONE); return } await wait('⏳ Je redis les voix…'); run('podcast', { id }); return }
-  if (what === 'put' || what === 'all') {
-    const places = what === 'all' ? channels(await podSettings()) : ''
-    if (!await patchPodcast(from('listen'), { status: 'ready', publish_at: new Date().toISOString(), ...(places ? {} : { sent: [] }) })) { await say(token, GONE); return }
+  if (what === 'ch') { if (old.status === 'listen') await keys(token, here, ready(id, nets)); else await say(token, GONE); return }
+  if (what === 'pub') {
+    const places = channels(nets & ~NETS), far = channels(nets & NETS)
+    if (!await patchPodcast(from('listen'), { status: 'ready', publish_at: new Date().toISOString(), nets, ...(nets ? {} : { sent: [] }) })) { await say(token, GONE); return }
     await keys(token, here, [[{ text: '🌐 Voir sur le site', url: SITE }], [{ text: '🗑️ Retirer', callback_data: 'pod:off:' + id }]])
-    if (places) run('podcast', { id })
-    await say(token, '✅ Podcast publié. Il apparaît dans le fil du site d\'ici une minute, en français et en anglais' + (places ? ', et il part dans ' + places : '') + '.'); return
+    if (nets) run('podcast', { id })
+    await say(token, '✅ Podcast publié. Il apparaît dans le fil du site d\'ici une minute, en français et en anglais' + (places ? ', et il part dans ' + places : '') + '.' + (far ? '\n\n🎬 Je fabrique sa vidéo, en français. Elle sort sur ' + far + ' d\'ici un quart d\'heure.' : '')); return
   }
   // no : avant publication ; off : deja sur le site.
   const gone = await patchPodcast(what === 'off' ? from('ready') : from('facts', 'write', 'review', 'translate', 'photo', 'voice_fr', 'voice_en', 'listen'), { status: 'cancelled' })
   if (!gone) { await say(token, GONE); return }
   await Promise.all([dropFiles(filesOf(gone)), unshare(gone, token)])
+  if (what === 'off' && gone.clip && gone.clip !== 'wait' && gone.nets) await say(token, '🎬 Sa vidéo est peut-être déjà sur ' + channels(gone.nets & NETS) + '. /delete la retire là aussi, ou te donne son lien.')
   if (what === 'off' && !/Lequel/.test(message.text || '')) { await keys(token, here, [[{ text: '🗑️ Retiré', callback_data: 'noop' }]]); return }
   if (what === 'off') { await podcastButton(token, 'pod:list', message, run); return }
   await keys(token, here, [[{ text: '❌ Annulé', callback_data: 'noop' }]])

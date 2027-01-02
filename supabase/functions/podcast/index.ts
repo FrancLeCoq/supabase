@@ -5,20 +5,24 @@
 //         { "clean": true }   -> efface les episodes de plus de 4 jours et leurs fichiers
 //         { "kind": …, "now": true } -> visible des qu'il est pret
 //         { "facts": "sujet" }  -> essai : rend les faits trouves sur un sujet, sans ouvrir d'episode
-//  Pret et a l'heure, un point du jour part aussi dans les sujets Telegram choisis (share.ts), une seule fois : colonne « sent ».
+//         { "clip": 12 }      -> essai : fabrique la video de cet episode, sans rien publier
+//  Pret et a l'heure, un episode part aussi dans les canaux choisis (share.ts), une seule fois : colonne « sent ».
+//  Pour un reseau, il lui faut une video : colonne « clip », « wait » tant qu'elle est a faire, puis son fichier.
 //  Etapes : facts (presse), write (dialogue + controle), translate, photo (owner), voice_fr, voice_en. Elles s'enchainent tant que l'execution a le temps.
 //  Un episode du owner s'arrete a « review » (il relit) puis a « listen » (il ecoute). Faits non confirmes : pas d'episode.
 //  Securite : header x-cron-secret == CRON_SECRET.
 // ================================================================
-import { addPodcast, DAILY, dropFiles, filesOf, getPodcast, keepFile, type Kind, patchPodcast, type Podcast, podcasts, podSettings, POINTS, wordsFor, wordsMost } from '../_shared/podcast.ts'
+import { addPodcast, DAILY, dropFiles, filesOf, fileUrl, getPodcast, keepFile, type Kind, NETS, patchPodcast, type Podcast, podcasts, podSettings, POINTS, wordsFor, wordsMost } from '../_shared/podcast.ts'
 import { frTitle, enTitle, titled } from '../_shared/photo-title.ts'
 import { pressEvents, pressPages, readPages } from '../_shared/press.ts'
 import { COOP_CHAT_ID, db, dmOwner, type Photo, quietPhoto, tg } from '../_shared/publish.ts'
 import { quickSearch, type Source, stripTags, tfetch } from '../_shared/ai.ts'
 import { checkSources } from '../_shared/article-image.ts'
 import { showScript, showSound } from '../bot-handler/podcast.ts'
+import { loadAccount } from '../_shared/social.ts'
+import { makeClip } from './clip.ts'
 import { check, opening, repair, type Text, tighten, translate, turnsOf, wordsOf, write } from './script.ts'
-import { share } from './share.ts'
+import { onNets, share } from './share.ts'
 import { mix, secondsOf, speak, toMp3 } from './sound.ts'
 
 const NL = String.fromCharCode(10), TRIES = 24
@@ -109,13 +113,33 @@ async function run(id: number): Promise<void> { while (await next(id)) { /* etap
 // A l'heure dite : « sent » est pris avant l'envoi, deux executions ne publient pas deux fois.
 async function deliver(p: Podcast): Promise<void> {
   if (p.sent || !p.publish_at || Date.parse(p.publish_at) > Date.now() || !await patchPodcast('id=eq.' + p.id + '&status=eq.ready&sent=is.null', { sent: [] })) return
-  const token = Deno.env.get('BOT_TOKEN') || '', { sent, missed } = await share(p, (await podSettings()).nets, token)
+  const token = Deno.env.get('BOT_TOKEN') || '', nets = p.nets ?? (await podSettings()).nets
+  if (nets & NETS) await patchPodcast('id=eq.' + p.id, { nets, clip: 'wait', tries: 0, claimed_at: null })
+  const { sent, missed } = await share(p, nets, token)
   console.log('podcast', p.id, p.kind, 'envoye', sent.length, 'manque', missed.join(', ') || '-')
   if (sent.length) await patchPodcast('id=eq.' + p.id, { sent })
   if (missed.length) await dmOwner(token, '⚠️ Podcast non envoyé dans ' + missed.join(', ') + '. Il est bien sur le site.')
 }
+// La video, puis les reseaux. Au bout de cinq essais (execution coupee, site injoignable), le texte et le lien partent seuls.
+async function onAir(id: number): Promise<void> {
+  const p = await getPodcast(id), mine = 'id=eq.' + id + '&status=eq.ready&clip=eq.wait'
+  if (p?.status !== 'ready' || p.clip !== 'wait' || spoke || BORN + LIFE - Date.now() < 60000) return
+  spoke = true
+  if (!await patchPodcast(mine + '&tries=eq.' + p.tries, { claimed_at: new Date().toISOString(), tries: p.tries + 1 })) return
+  const over = p.tries >= 5, file = over ? '' : await clip(p), token = Deno.env.get('BOT_TOKEN') || ''
+  if (!file && !over) { await patchPodcast(mine, { claimed_at: null }); return }
+  if (!await patchPodcast(mine, { clip: file || 'none', claimed_at: null })) { if (file) await dropFiles([file]); return }   // retire entre-temps
+  const missed = await onNets(p, p.nets || 0, file, !!(await loadAccount('buffer'))?.paid)
+  if (over) await dmOwner(token, '⚠️ Podcast : la vidéo pour les réseaux n’a pas pu être fabriquée. Ils reçoivent le texte et le lien.')
+  if (missed.length) await dmOwner(token, '⚠️ Podcast non envoyé sur ' + missed.join(', ') + '. Il est bien sur le site.')
+}
+async function clip(p: Podcast): Promise<string> {
+  const from = Date.now(), bytes = await makeClip(p).catch((e) => { console.error('podcast video', String(e).slice(0, 200)); return null }), file = bytes ? await keepFile(p.id, 'fr', 'mp4', bytes) : ''
+  console.log('podcast', p.id, 'video', file || 'a refaire', Math.round((bytes?.length || 0) / 1024), 'Ko', Date.now() - from, 'ms')
+  return file
+}
 async function next(id: number): Promise<boolean> {
-  const p = await getPodcast(id); if (p?.status === 'ready') await deliver(p)
+  const p = await getPodcast(id); if (p?.status === 'ready') { await deliver(p); await onAir(id) }
   if (!p || !NEED[p.status]) return false
   if (BORN + LIFE - Date.now() < NEED[p.status]) return false   // execution deja entamee : la minute suivante en ouvre une neuve
   if (p.status.startsWith('voice')) { if (spoke) return false; spoke = true }
@@ -143,6 +167,7 @@ Deno.serve(async (req: Request) => {
     return Response.json({ cleaned: old.length })
   }
   if (b.facts) { const trace: string[] = []; return Response.json({ facts: await subjectFacts(String(b.facts), trace), trace }) }   // essai : les faits d'un sujet, sans rien ouvrir
+  if (b.clip) { const p = await getPodcast(Number(b.clip)), file = p?.fr.audio ? await clip(p) : ''; if (file) await patchPodcast('id=eq.' + p!.id + '&clip=is.null', { clip: file }); return Response.json({ url: fileUrl(file) }) }
   let id = Number(b.id) || 0
   if (b.kind in POINTS) {
     const kind = b.kind as Exclude<Kind, 'special'>, set = await podSettings()
