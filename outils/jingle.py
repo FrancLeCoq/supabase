@@ -107,13 +107,13 @@ def passage(notes):
         if n: p.pose(alerte(n,.3,.95),k/4); p.pose(corde(n-12,.14,1.5),k/4); p.pose(militaire(.5+.12*k),k/4,False)
     p.pose(cors(35,.45,1.1),0)
     for k in range(4): p.pose(corde([60,67,71,74][k],.13,1.4),k/4)
-    choc(p,1,1.,1.9); return p.rendu(.95,.15,.4)
+    choc(p,1,1.1,1.9); return p.rendu(.95,.15,.4)
 virg=passage([84,84,85,83]); virg2=passage([91,0,92,91])
 # HIT : le titre est dit, a Pauline. Un seul coup, sourd et sec.
 p=Piste(0,1.1); p.pose(boum(.8,.9),0,False); p.pose(cors(36,.5,1.3),0); p.pose(militaire(.9),0,False); p.pose(taiko(.7,38),0,False)
 frappe=p.rendu(.85,.15,.3)
 # OUTRO : l'alerte deux fois, tambours doubles a la seconde, puis le dernier coup.
-p=Piste(8,2.6)
+p=Piste(8,3.8)
 for r in(0,1):
     signal(p,4*r,1.); course(p,4*r,15,.9)
     for t,a in((0,1.),(.75,.7),(1.5,.8),(2,.95),(2.75,.7),(3.5,.8)): p.pose(taiko(.6*a,34),4*r+t,False)
@@ -122,10 +122,10 @@ for r in(0,1):
     for k in range(8): p.pose(basse(36,.2,1.),4*r+k/2)
 p.pose(boum(.7,1.2),0,False); p.pose(trembl([72,75,79],3.8,1.6),0); p.pose(souffle(1.,1.4),6); p.pose(sirene(1.,1.,55),6)
 for k in range(7): p.pose(militaire(.4+.1*k),7+k/8,False)
-choc(p,8,1.25,2.6)
+choc(p,8,1.25,3.6); p.pose(nappe([48,51,55],3.4,3.),8)
 fin=p.rendu(.98,.15,.4)
 def fondu(x,s,d): i=int(s*R); k=min(len(x)-i,int(d*R)); x=x.copy(); x[i:i+k]*=np.linspace(1,0,k)**1.6; return x[:i+k]
-ouvre=fondu(ouvre,3.,1.7); virg=fondu(virg,1.3,1.15); virg2=fondu(virg2,1.3,1.15); frappe=fondu(frappe,.45,.6); fin=fondu(fin,4.8,1.7)
+ouvre=fondu(ouvre,3.,1.7); virg=fondu(virg,1.3,1.15); virg2=fondu(virg2,1.3,1.15); frappe=fondu(frappe,.45,.6); fin=fondu(fin,5.4,2.3)
 SONS=dict(OPEN=ouvre,BASE=base,DRIVE=drive,STING=virg,STING2=virg2,HIT=frappe,OUTRO=fin)
 if __name__=='__main__':
     import base64, pathlib

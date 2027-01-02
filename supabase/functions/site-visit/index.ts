@@ -10,7 +10,7 @@ import { db } from '../_shared/publish.ts'
 import { SITE_GAMES } from '../_shared/site-games.ts'
 
 const SITE = 'https://franclecoq.github.io'
-const PAGES = ['actu', 'franc', 'jeux', 'nous', 'wallet', 'mentions']
+const PAGES = ['actu', 'franc', 'jeux', 'nous', 'wallet', 'mentions', 'podcasts']
 const GAMES = Object.keys(SITE_GAMES)
 const FROM: [RegExp, string][] = [
   [/(^|\.)(t\.co|x\.com|twitter\.com)$/, 'x'], [/(^|\.)(facebook\.com|fb\.me)$/, 'facebook'], [/(^|\.)instagram\.com$/, 'instagram'], [/(^|\.)threads\.(net|com)$/, 'threads'],
