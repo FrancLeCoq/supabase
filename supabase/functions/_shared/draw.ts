@@ -24,12 +24,15 @@ const fonts = () => faces ||= Object.values(FONTS).map((b) => Uint8Array.from(at
 // Photo que le moteur n'a pas su lire : a sa place, le fond uni se voit tout le long du bord du bas (le titre voile celui du haut).
 const hollow = (p: Uint8Array, width: number) => { for (let i = p.length / 4 - width; i < p.length / 4; i += 5) if (rgb(DARK).some((v, k) => p[i * 4 + k] !== v)) return false; return true }
 // photo : le dessin est pose sur une photo ; null si elle manque a l'image.
-export async function renderSvg(svg: string, width = 1440, photo = false): Promise<Uint8Array | null> {
+export const renderSvg = (svg: string, width = 1440, photo = false) => draw(svg, width, photo, false)
+// Les points eux-memes (rouge, vert, bleu, transparence), sans les ranger en PNG : pour la video des podcasts.
+export const renderPixels = (svg: string, width: number, photo = false) => draw(svg, width, photo, true)
+async function draw(svg: string, width: number, photo: boolean, raw: boolean): Promise<Uint8Array | null> {
   try {
     if (!await engine()) return null
-    const image = new Resvg(svg, { background: DARK, fitTo: { mode: 'width', value: width }, font: { fontBuffers: fonts(), defaultFontFamily: 'Barlow Condensed', loadSystemFonts: false } }).render()
-    if (photo && hollow(image.pixels, image.width)) { console.error('renderSvg: photo illisible'); return null }
-    return image.asPng()
+    const image = new Resvg(svg, { background: DARK, fitTo: { mode: 'width', value: width }, font: { fontBuffers: fonts(), defaultFontFamily: 'Barlow Condensed', loadSystemFonts: false } }).render(), pixels = photo || raw ? image.pixels : null
+    if (photo && hollow(pixels!, image.width)) { console.error('renderSvg: photo illisible'); return null }
+    return raw ? pixels : image.asPng()
   } catch (e) { console.error('renderSvg', String(e)); return null }
 }
 

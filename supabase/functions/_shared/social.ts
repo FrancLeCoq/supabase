@@ -9,6 +9,7 @@
 import { tfetch } from './ai.ts'
 import { copyTag, openOn } from './feeds.ts'
 import { enTitle, frTitle, type Tag, titled } from './photo-title.ts'
+import { fileUrl } from './podcast.ts'
 import { db, dmOwner, type Lang, noCredit, type Photo, postI18n, quietPhoto } from './publish.ts'
 import { getUpload, readLink, uploadOf } from './uploads.ts'
 
@@ -64,6 +65,7 @@ export async function erase(url: string, token: string): Promise<string> {
 export const hasInstagram = async () => !!(await loadAccount('instagram') || (await loadAccount('buffer'))?.ig)
 
 // fileId : photo Telegram, ou "video:ID" / "animation:ID" (GIF, envoye comme une video).
+// "video:pod:NOM" : la video d'un podcast, deja publique (podcast/clip.ts).
 // "animation:ID|GIF" garde en plus le fichier .gif d'origine, pour les reseaux qui l'acceptent.
 export const isClip = (fileId: string) => /^(video|animation):/.test(fileId)
 export const isGif = (fileId: string) => fileId.startsWith('animation:')
@@ -127,6 +129,7 @@ export async function sign(value: string): Promise<string> {
 }
 // "gif:ID" : lien vers le fichier .gif lui-meme.
 export async function photoLink(fileId: string, fit = false): Promise<string> {
+  const pod = fileId.match(/^video:pod:([\w.-]+)$/); if (pod) return fileUrl(pod[1])
   const up = uploadOf(fileId), stored = up ? (await getUpload(up))?.link || await readLink(up) : ''
   if (stored) return stored
   // Simple copie deja effacee (nouvel essai tardif) : la video se relit encore chez Telegram.
