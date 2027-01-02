@@ -26,7 +26,7 @@
 //  La rubrique vient de daily_news_log, le texte de news_i18n. Le journal
 //  est ecrit juste apres l'envoi Telegram : on les rapproche par l'heure.
 // ================================================================
-import { fileUrl, podcasts } from '../_shared/podcast.ts'
+import { fileUrl, onSite, podcasts } from '../_shared/podcast.ts'
 import { COOP_CHAT_ID, db } from '../_shared/publish.ts'
 import { newsChars } from '../_shared/settings.ts'
 import { photoLink } from '../_shared/social.ts'
@@ -60,8 +60,7 @@ interface Heard { id: number; kind: string; le: string; fr: Record<string, unkno
 let shows: { at: number; list: Heard[] } = { at: 0, list: [] }
 async function onAir(): Promise<Heard[]> {
   if (Date.now() - shows.at < CACHE_MS) return shows.list
-  const day = (ago: number) => encodeURIComponent(new Date(Date.now() - ago * 3600000).toISOString())
-  const list = (await podcasts('status=eq.ready&publish_at=gte.' + day(HOURS) + '&publish_at=lte.' + day(0) + '&select=id,kind,publish_at,fr,en&order=publish_at.desc&limit=30')).map((p) => {
+  const list = (await podcasts(onSite() + '&publish_at=lte.' + encodeURIComponent(new Date().toISOString()) + '&select=id,kind,publish_at,fr,en&order=publish_at.desc&limit=80')).map((p) => {
     const side = (s: typeof p.fr) => ({ title: s.title, summary: s.summary, seconds: s.seconds, ...(s.topics?.length ? { topics: s.topics } : {}), audio: fileUrl(s.audio), ...(s.photo ? { photo: fileUrl(s.photo) } : {}) })
     return { id: p.id, kind: p.kind, le: p.publish_at!, fr: side(p.fr), en: side(p.en) }
   })

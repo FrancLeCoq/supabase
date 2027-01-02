@@ -1,5 +1,5 @@
 // ================================================================
-//  podcast/video.ts — video MP4 d'un episode, pour Threads, Facebook et X : une image, des barres qui suivent le son, l'avancement.
+//  podcast/video.ts — video MP4 d'un episode, carree (Threads, Facebook, X) ou verticale (Instagram, TikTok) : une image, des barres qui suivent le son, l'avancement.
 //  Supabase ne laisse pas le temps de calculer une vraie video. H.264 permet de s'en passer : la premiere image est rangee telle quelle
 //  (I_PCM), et chaque image suivante ne fait que recopier, carre par carre, des morceaux d'une palette cachee sous le bord du bas
 //  (la partie rognee a la lecture). Le resultat est un MP4 ordinaire, lu partout.
@@ -7,17 +7,18 @@
 import { BLOCK, Bits, CONFIG, COUNT } from './aac.ts'
 
 export const SIDE = 1080, FPS = 24   // Threads veut 23 images par seconde au moins
-const W = 68, TALL = 70, PALETTE = 68   // en carres de 16 : 1088 x 1120, dont 1080 x 1080 visibles ; les deux derniers rangs sont la palette
-// Zone des barres (carres) et barre d'avancement. L'image de fond les laisse vides.
-const TOP = 51, HALF = 5, LEFT = 4, BARS = 60, LINE = 62
+const W = 68, HALF = 5, LEFT = 4, BARS = 60, ROWS = 12   // en carres de 16 ; ROWS : de la premiere barre a la ligne d'avancement
+// rows : rangs de l'image (1088 points de large, 1080 visibles), suivis de deux rangs de palette ; top : premier rang des barres, que l'image de fond laisse vides ; level : niveau H.264.
+export interface Shape { rows: number; height: number; top: number; level: number }
+export const SQUARE: Shape = { rows: 68, height: 1080, top: 51, level: 40 }, TALL: Shape = { rows: 120, height: 1920, top: 76, level: 42 }
 export const BACK = [42, 15, 51]
 const COLORS = [[155, 77, 255], [240, 38, 127], [255, 122, 61], [255, 194, 26]]   // des bords vers le milieu
 
 // -- Palette : carre de fond, puis pour chaque couleur la barre pleine, ses bouts du haut et ses bouts du bas (2 a 14 points) ; rang du dessous : l'avancement.
 const FULL = (c: number) => 1 + c * 15, UP = (c: number, h: number) => 1 + c * 15 + h / 2, DOWN = (c: number, h: number) => 8 + c * 15 + h / 2
 const LINE0 = W, PLAYED = W + 8   // avancement : 0 a 7 (par 2 points), puis plein
-export function paint(rgba: Uint8Array): Uint8Array {   // rgba : 1088 x 1088. Rend l'image complete, palette comprise.
-  const w = W * 16, all = new Uint8Array(w * TALL * 16 * 4); all.set(rgba.subarray(0, w * PALETTE * 16 * 4))
+export function paint(rgba: Uint8Array, f = SQUARE): Uint8Array {   // rgba : 1088 x rows * 16. Rend l'image complete, palette comprise.
+  const w = W * 16, PALETTE = f.rows, TOP = f.top, all = new Uint8Array(w * (f.rows + 2) * 16 * 4); all.set(rgba.subarray(0, w * PALETTE * 16 * 4))
   const box = (x: number, y: number, dx: number, dy: number, c: number[]) => { for (let j = y; j < y + dy; j++) for (let i = x; i < x + dx; i++) { const p = (j * w + i) * 4; all[p] = c[0]; all[p + 1] = c[1]; all[p + 2] = c[2] } }
   box(0, TOP * 16, w, (2 * HALF + 2) * 16, BACK); box(0, PALETTE * 16, w, 32, BACK)
   const y = PALETTE * 16
@@ -28,7 +29,7 @@ export function paint(rgba: Uint8Array): Uint8Array {   // rgba : 1088 x 1088. R
   })
   const dim = [94, 62, 104]
   for (let k = 0; k <= 8; k++) { box(k * 16, y + 21, 16, 6, dim); box(k * 16, y + 21, k * 2, 6, COLORS[3]) }
-  for (let i = 0; i < BARS; i++) box((LEFT + i) * 16, LINE * 16 + 5, 16, 6, dim)
+  for (let i = 0; i < BARS; i++) box((LEFT + i) * 16, (TOP + ROWS - 1) * 16 + 5, 16, 6, dim)
   return all
 }
 
@@ -44,11 +45,11 @@ function nal(type: number, b: Bits): Uint8Array {
   new DataView(out.buffer).setUint32(0, at - 4); b.reset()
   return out.subarray(0, at)
 }
-function headers(): { sps: Uint8Array; pps: Uint8Array } {
+function headers(f: Shape): { sps: Uint8Array; pps: Uint8Array } {
   const b = new Bits()
-  b.put(66, 8); b.put(0xc0, 8); b.put(40, 8); ue(b, 0); ue(b, 0); ue(b, 2); ue(b, 1); b.put(0, 1)   // profil de base contraint, niveau 4, une image de reference
-  ue(b, W - 1); ue(b, TALL - 1); b.put(1, 1); b.put(1, 1)
-  b.put(1, 1); ue(b, 0); ue(b, (W * 16 - SIDE) / 2); ue(b, 0); ue(b, (TALL * 16 - SIDE) / 2)   // rognage
+  b.put(66, 8); b.put(0xc0, 8); b.put(f.level, 8); ue(b, 0); ue(b, 0); ue(b, 2); ue(b, 1); b.put(0, 1)   // profil de base contraint, une image de reference
+  ue(b, W - 1); ue(b, f.rows + 1); b.put(1, 1); b.put(1, 1)
+  b.put(1, 1); ue(b, 0); ue(b, (W * 16 - SIDE) / 2); ue(b, 0); ue(b, ((f.rows + 2) * 16 - f.height) / 2)   // rognage
   b.put(1, 1); b.put(0, 1); b.put(0, 1); b.put(1, 1); b.put(5, 3); b.put(0, 1); b.put(1, 1); for (let i = 0; i < 3; i++) b.put(1, 8)   // couleurs BT.709
   b.put(0, 1); b.put(1, 1); b.put(0, 16); b.put(1, 16); b.put(0, 16); b.put(FPS * 2, 16); b.put(1, 1); b.put(0, 4)
   const sps = nal(0x67, b)
@@ -56,8 +57,8 @@ function headers(): { sps: Uint8Array; pps: Uint8Array } {
   return { sps, pps: nal(0x68, b) }
 }
 // Premiere image, telle quelle. Un carre uni, pareil a ses voisins, tient en quelques bits.
-function first(rgba: Uint8Array): Uint8Array {
-  const w = W * 16, h = TALL * 16, Y = new Uint8Array(w * h), U = new Uint8Array(w * h / 4), V = new Uint8Array(w * h / 4), b = new Bits(), flat = new Int32Array(W * TALL).fill(-1), mb = new Uint8Array(384)
+function first(rgba: Uint8Array, f: Shape): Uint8Array {
+  const TALL = f.rows + 2, w = W * 16, h = TALL * 16, Y = new Uint8Array(w * h), U = new Uint8Array(w * h / 4), V = new Uint8Array(w * h / 4), b = new Bits(), flat = new Int32Array(W * TALL).fill(-1), mb = new Uint8Array(384)
   for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
     let r = 0, g = 0, l = 0
     for (let k = 0; k < 4; k++) { const i = (y + (k >> 1)) * w + x + (k & 1), p = i * 4, R = rgba[p], G = rgba[p + 1], B = rgba[p + 2]; Y[i] = 16.5 + 0.18259 * R + 0.61423 * G + 0.06201 * B; r += R; g += G; l += B }
@@ -83,23 +84,22 @@ function first(rgba: Uint8Array): Uint8Array {
   }
   return nal(0x65, b)
 }
-// Image suivante : want donne le carre de palette voulu a chaque place (rangs TOP a LINE), had celui d'avant ; pareil, il est recopie sur place.
-const ROWS = LINE - TOP + 1
-function next(b: Bits, count: number, want: Uint8Array, had: Uint8Array, vx: Int16Array, vy: Int16Array): Uint8Array {
+// Image suivante : want donne le carre de palette voulu a chaque place (ROWS rangs a partir de top), had celui d'avant ; pareil, il est recopie sur place.
+function next(f: Shape, b: Bits, count: number, want: Uint8Array, had: Uint8Array, vx: Int16Array, vy: Int16Array): Uint8Array {
   ue(b, 0); ue(b, 5); ue(b, 0); b.put(count & 15, 4); b.put(0, 3); se(b, 0); ue(b, 1)
-  let run = TOP * W; vx.fill(0); vy.fill(0)   // le rang 0 de vx, vy est celui d'au-dessus : immobile
+  let run = f.top * W; vx.fill(0); vy.fill(0)   // le rang 0 de vx, vy est celui d'au-dessus : immobile
   const mid = (p: number, q: number, r: number) => Math.max(Math.min(p, q), Math.min(Math.max(p, q), r))
   for (let j = 0; j < ROWS; j++) for (let x = 0; x < W; x++) {
     const i = j * W + x, n = i + W, t = want[i]
     // Mouvement voulu, en quarts de point ; et celui que le lecteur devine tout seul.
-    const mx = t === had[i] ? 0 : (t % W - x) * 64, my = t === had[i] ? 0 : (PALETTE + (t / W | 0) - TOP - j) * 64
+    const mx = t === had[i] ? 0 : (t % W - x) * 64, my = t === had[i] ? 0 : (f.rows + (t / W | 0) - f.top - j) * 64
     const ax = x ? vx[n - 1] : 0, ay = x ? vy[n - 1] : 0, bx = vx[n - W], by = vy[n - W], c = x < W - 1 ? n - W + 1 : n - W - 1
     const px = mid(ax, bx, vx[c]), py = mid(ay, by, vy[c]), still = !x || !ax && !ay || !bx && !by
     vx[n] = mx; vy[n] = my
     if (mx === (still ? 0 : px) && my === (still ? 0 : py)) { run++; continue }
     ue(b, run); run = 0; ue(b, 0); se(b, mx - px); se(b, my - py); ue(b, 0)
   }
-  ue(b, run + (TALL - LINE - 1) * W)
+  ue(b, run + (f.rows + 2 - f.top - ROWS) * W)
   return nal(0x41, b)
 }
 // Hauteur des barres : le milieu porte les graves, les bords les aigus ; montee immediate, descente douce.
@@ -111,8 +111,9 @@ function levels(power: Float32Array, shot: number, held: Float32Array): void {
     held[n] = Math.max(held[n] * 0.78, Math.min(1, Math.max(0, (Math.log10(p + 1) - 4.35 + n * 0.019) / 2.25)) ** 1.5)
   }
 }
-export function film(picture: Uint8Array, power: Float32Array, seconds: number): { sps: Uint8Array; pps: Uint8Array; shots: Uint8Array[] } {
-  const total = Math.ceil(seconds * FPS), shots = [first(paint(picture))], b = new Bits(), held = new Float32Array(BARS / 2), vx = new Int16Array((ROWS + 1) * W), vy = new Int16Array((ROWS + 1) * W)
+export interface Film { shape: Shape; sps: Uint8Array; pps: Uint8Array; shots: Uint8Array[] }
+export function film(picture: Uint8Array, power: Float32Array, seconds: number, f = SQUARE): Film {
+  const total = Math.ceil(seconds * FPS), shots = [first(paint(picture, f), f)], b = new Bits(), held = new Float32Array(BARS / 2), vx = new Int16Array((ROWS + 1) * W), vy = new Int16Array((ROWS + 1) * W)
   const keep = 255; let had = new Uint8Array(ROWS * W).fill(keep)   // 255 : le fond de l'image, jamais touche
   for (let i = 0; i < 2 * HALF * W; i++) { const x = i % W; if (x >= LEFT && x < LEFT + BARS) had[i] = 0 }
   for (let x = LEFT; x < LEFT + BARS; x++) had[(ROWS - 1) * W + x] = LINE0
@@ -124,9 +125,9 @@ export function film(picture: Uint8Array, power: Float32Array, seconds: number):
     }
     const done = Math.round(s / (total - 1) * BARS * 8)
     for (let i = 0; i < BARS; i++) want[(ROWS - 1) * W + LEFT + i] = done >= (i + 1) * 8 ? PLAYED : LINE0 + Math.max(0, done - i * 8)
-    shots.push(next(b, s, want, had, vx, vy)); had = want
+    shots.push(next(f, b, s, want, had, vx, vy)); had = want
   }
-  return { ...headers(), shots }
+  return { shape: f, ...headers(f), shots }
 }
 
 // -- MP4 : une seconde d'image, une seconde de son ; le sommaire en tete.
@@ -135,7 +136,7 @@ const join = (...l: (Uint8Array | number[])[]) => { const out = new Uint8Array(l
 const u32 = (...l: number[]) => l.flatMap((n) => [n >>> 24, n >>> 16 & 255, n >>> 8 & 255, n & 255]), u16 = (...l: number[]) => l.flatMap((n) => [n >> 8 & 255, n & 255])
 const box = (type: string, ...l: (Uint8Array | number[])[]) => { const body = join(...l); return join(u32(body.length + 8), text(type), body) }
 const list = (values: number[]) => { const b = new Uint8Array(values.length * 4), v = new DataView(b.buffer); values.forEach((n, i) => v.setUint32(i * 4, n)); return b }
-export function mp4(v: { sps: Uint8Array; pps: Uint8Array; shots: Uint8Array[] }, sound: Uint8Array[]): Uint8Array {
+export function mp4(v: Film, sound: Uint8Array[]): Uint8Array {
   const MATRIX = u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000), ms = (n: number) => Math.round(n * 1000), vs = v.shots.length / FPS, as = sound.length * BLOCK
   const sps = v.sps.subarray(4), pps = v.pps.subarray(4), perBlock = Math.round(1 / BLOCK)   // 47 blocs par seconde
   const chunks = (parts: Uint8Array[], size: number) => { const l: Uint8Array[][] = []; for (let i = 0; i < parts.length; i += size) l.push(parts.slice(i, i + size)); return l }
@@ -145,15 +146,15 @@ export function mp4(v: { sps: Uint8Array; pps: Uint8Array; shots: Uint8Array[] }
     for (let i = 0; i < Math.max(pictures.length, sounds.length); i++) { if (pictures[i]) { vo.push(at); at += weight(pictures[i]) } if (sounds[i]) { ao.push(at); at += weight(sounds[i]) } }
     const table = (parts: Uint8Array[], groups: Uint8Array[][], size: number, offsets: number[], length: number, entry: Uint8Array, keys: Uint8Array | number[]) => box('stbl', box('stsd', u32(0, 1), entry), box('stts', u32(0, 1, parts.length, length)), keys,
       box('stsc', u32(0), groups.at(-1)!.length === size ? u32(1, 1, size, 1) : u32(groups.length > 1 ? 2 : 1, ...(groups.length > 1 ? [1, size, 1] : []), groups.length, groups.at(-1)!.length, 1)), box('stsz', u32(0, 0, parts.length), list(parts.map((p) => p.length))), box('stco', u32(0, offsets.length), list(offsets)))
-    const track = (id: number, seconds: number, scale: number, units: number, kind: string, name: string, media: Uint8Array, stbl: Uint8Array, side: number, volume: number) => box('trak',
-      box('tkhd', u32(3, 0, 0, id, 0, ms(seconds), 0, 0), u16(0, 0, volume, 0), MATRIX, u32(side << 16 >>> 0, side << 16 >>> 0)),
+    const track = (id: number, seconds: number, scale: number, units: number, kind: string, name: string, media: Uint8Array, stbl: Uint8Array, wide: number, high: number, volume: number) => box('trak',
+      box('tkhd', u32(3, 0, 0, id, 0, ms(seconds), 0, 0), u16(0, 0, volume, 0), MATRIX, u32(wide << 16 >>> 0, high << 16 >>> 0)),
       box('mdia', box('mdhd', u32(0, 0, 0, scale, units), u16(0x15c7, 0)), box('hdlr', u32(0, 0), text(kind), u32(0, 0, 0), text(name + '\0')), box('minf', media, box('dinf', box('dref', u32(0, 1), box('url ', u32(1)))), stbl)))
-    const avc = box('avc1', u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(SIDE, SIDE), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', [1, 66, 0xc0, 40, 0xff, 0xe1], u16(sps.length), sps, [1], u16(pps.length), pps), box('colr', text('nclx'), u16(1, 1, 1), [0]))
+    const avc = box('avc1', u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(SIDE, v.shape.height), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', [1, 66, 0xc0, v.shape.level, 0xff, 0xe1], u16(sps.length), sps, [1], u16(pps.length), pps), box('colr', text('nclx'), u16(1, 1, 1), [0]))
     const esds = box('esds', u32(0), [3, 25], u16(2), [0, 4, 17, 0x40, 0x15, 0, 0, 0], u32(192000, 128000), [5, 2], CONFIG, [6, 1, 2])
     const mp4a = box('mp4a', u32(0), u16(0, 1), u32(0, 0), u16(1, 16, 0, 0), u32(48000 * 65536), esds)
     return join(box('ftyp', text('isom'), u32(512), text('isomiso2avc1mp41')), box('moov', box('mvhd', u32(0, 0, 0, 1000, ms(Math.max(vs, as)), 0x10000), u16(0x100, 0), u32(0, 0), MATRIX, u32(0, 0, 0, 0, 0, 0, 3)),
-      track(1, vs, FPS, v.shots.length, 'vide', 'Video', box('vmhd', u32(1), u16(0, 0, 0, 0)), table(v.shots, pictures, FPS, vo, 1, avc, box('stss', u32(0, 1, 1))), SIDE, 0),
-      track(2, as, 48000, sound.length * 1024, 'soun', 'Son', box('smhd', u32(0), u16(0, 0)), table(sound, sounds, perBlock, ao, 1024, mp4a, []), 0, 0x100)))
+      track(1, vs, FPS, v.shots.length, 'vide', 'Video', box('vmhd', u32(1), u16(0, 0, 0, 0)), table(v.shots, pictures, FPS, vo, 1, avc, box('stss', u32(0, 1, 1))), SIDE, v.shape.height, 0),
+      track(2, as, 48000, sound.length * 1024, 'soun', 'Son', box('smhd', u32(0), u16(0, 0)), table(sound, sounds, perBlock, ao, 1024, mp4a, []), 0, 0, 0x100)))
   }
   const size = head(0).length + 8, data = weight(v.shots) + weight(sound), order: Uint8Array[] = []
   for (let i = 0; i < Math.max(pictures.length, sounds.length); i++) order.push(...pictures[i] || [], ...sounds[i] || [])

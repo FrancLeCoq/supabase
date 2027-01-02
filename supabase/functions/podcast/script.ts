@@ -1,9 +1,10 @@
 // ================================================================
 //  podcast/script.ts — le dialogue : ecriture en francais, controle face aux articles, version anglaise.
 //  Une replique par ligne : « PAULINE: … » ou « FRANCIS: … », apres « TITRE: », « RESUME: » et « SUJETS: ».
+//  Un point du jour : quatre titres lances par Francis, chacun developpe par Pauline. Le salut, la date, l'heure et l'au revoir sont ecrits ici (spoken), pas par l'IA.
 // ================================================================
 import { tfetch } from '../_shared/ai.ts'
-import { type Kind, POINTS, type Podcast, type Side, wordsFor, wordsMost } from '../_shared/podcast.ts'
+import { DAILY, type Kind, POINTS, type Podcast, type Settings, type Side, wordsFor, wordsMost } from '../_shared/podcast.ts'
 
 const NL = String.fromCharCode(10)
 export interface Turn { who: 'PAULINE' | 'FRANCIS'; text: string }
@@ -14,8 +15,22 @@ export const turnsOf = (script: string): Turn[] => script.split(NL).reduce<Turn[
 }, []).filter((t) => t.text)
 export const wordsOf = (script: string) => turnsOf(script).reduce((n, t) => n + (t.text.match(/[\p{L}\d]+(?:['’-][\p{L}\d]+)*/gu) || []).length, 0)
 export type Text = Pick<Side, 'title' | 'summary' | 'topics' | 'script'>
-// Part des mots dits avant le premier sujet : les titres de Francis, sur la musique.
-export const opening = (script: string) => { const t = turnsOf(script); return t.length ? wordsOf(t[0].who + ': ' + t[0].text) / (wordsOf(script) || 1) : 0 }
+// Ce que disent les voix. Un point du jour s'ouvre sur le salut, la date et l'heure de sortie, et finit sur le prochain rendez-vous actif.
+const GREET = { fr: { morning: ['Bonjour', 'Bonne journée !'], midday: ['Bonjour', 'Bel après-midi !'], evening: ['Bonsoir', 'Bonne nuit !'] }, en: { morning: ['Good morning', 'Have a great day!'], midday: ['Good afternoon', 'Enjoy your afternoon!'], evening: ['Good evening', 'Good night!'] } }
+const paris = (d: Date, lang: 'fr' | 'en', o: Intl.DateTimeFormatOptions) => d.toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-US', { timeZone: 'Europe/Paris', ...o })
+function hour(h: number, m: number, lang: 'fr' | 'en'): string {
+  if (lang === 'fr') return (h === 12 ? 'midi' : !h ? 'minuit' : h + (h > 1 ? ' heures' : ' heure')) + (m ? ' ' + m : '')
+  return (h % 12 || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? ' a.m.' : ' p.m.')
+}
+export function spoken(p: Podcast, lang: 'fr' | 'en', set: Settings): Turn[] {
+  const body = turnsOf(p[lang].script || ''), kind = p.kind; if (kind === 'special') return body
+  const at = new Date(p.publish_at || Date.now()), [h, m] = at.toLocaleTimeString('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).split(':').map(Number), [hello, bye] = GREET[lang][kind]
+  const day = paris(at, lang, { weekday: 'long', day: 'numeric', month: 'long' }).replace(/\b1 (?=\p{L})/u, lang === 'fr' ? '1er ' : '1 ')
+  const i = DAILY.indexOf(kind), next = [...DAILY.slice(i + 1), ...DAILY.slice(0, i + 1)].find((k) => set.slots[k].on), late = !!next && DAILY.indexOf(next) <= i, [nh, nm] = next ? POINTS[next].at.split(':').map(Number) : [0, 0]
+  const open = lang === 'fr' ? hello + ' ! Point sur l’essentiel de l’actualité, en ce ' + day + ', ' + hour(h, m, 'fr') + '.' : hello + '! Here is the essential news for ' + day + ', at ' + hour(h, m, 'en') + ' in Paris.'
+  const then = !next ? '' : lang === 'fr' ? ' Prochain point ' + (late ? 'demain à ' : 'à ') + hour(nh, nm, 'fr') + '.' : ' Next brief ' + (late ? 'tomorrow ' : '') + 'at ' + hour(nh, nm, 'en') + '.'
+  return [{ who: 'FRANCIS', text: open }, ...body, { who: 'FRANCIS', text: ((lang === 'fr' ? 'C’était l’essentiel de l’actualité, sur Le Coq Français.' : 'That was the essential news, on Le Coq Français.') + then).replace(/\.\.$/, '.') + ' ' + bye }]
+}
 export const head = (s: Partial<Text>, en = false) => [(en ? 'TITLE: ' : 'TITRE: ') + s.title, (en ? 'SUMMARY: ' : 'RESUME: ') + s.summary, ...(s.topics?.length ? [(en ? 'TOPICS: ' : 'SUJETS: ') + s.topics.join(' | ')] : []), s.script].join(NL)
 export function parse(out: string): Text | null {
   const line = (k: string) => out.match(new RegExp('^\\W*(?:' + k + ')\\W*:\\s*(.+)$', 'mi'))?.[1].replace(/[*_`]/g, '').trim() || ''
@@ -45,10 +60,12 @@ const FORM = [
   'TITRE: <le fait le plus fort, comme un titre de presse, 4 à 9 mots, 60 caractères au plus>',
   'RESUME: <une ou deux phrases qui disent de quoi on parle, 200 caractères au plus>', 'SUJETS: <les sujets développés, dans l’ordre du dialogue, séparés par | ; 3 à 8 mots chacun, compréhensibles seuls>', 'FRANCIS: …', 'PAULINE: …', '(et ainsi de suite)',
 ]
-// Un vrai dialogue : chacun son tour, Francis ouvre et ferme, et pas une question a chaque replique d'un point du jour.
+// Un point du jour : quatre fois un titre court de Francis puis le recit de Pauline, sans question. Un podcast du owner : un vrai dialogue, Francis ouvre et ferme.
+export const STORIES = 4
 export function flows(script: string, kind: Kind): boolean {
-  const t = turnsOf(script), asked = t.filter((x) => x.who === 'FRANCIS' && /\?\s*$/.test(x.text)).length
-  return t.length >= 5 && t.every((x, i) => x.who === (i % 2 ? 'PAULINE' : 'FRANCIS')) && t.length % 2 === 1 && !/\?\s*$/.test(t[t.length - 1].text) && (kind === 'special' || asked <= 2)
+  const t = turnsOf(script); if (!t.length || !t.every((x, i) => x.who === (i % 2 ? 'PAULINE' : 'FRANCIS'))) return false
+  if (kind !== 'special') return t.length === STORIES * 2 && t.every((x) => x.who === 'PAULINE' ? wordsOf('PAULINE: ' + x.text) >= 12 : !/\?/.test(x.text) && wordsOf('FRANCIS: ' + x.text) <= 16)
+  return t.length >= 5 && t.length % 2 === 1 && !/\?\s*$/.test(t[t.length - 1].text)
 }
 const STYLE = [
   'PAULINE est journaliste : elle donne les faits, et la conséquence concrète seulement si les FAITS la disent. Jamais de phrase vague du genre « cela accentue les tensions ».',
@@ -62,8 +79,8 @@ const TONE = [
 ]
 const lasts = (s: number) => [['une minute', 'deux minutes'][Math.floor(s / 60) - 1] || '', ['', 'quinze', 'trente', 'quarante-cinq'][s % 60 / 15] + (s < 60 ? ' secondes' : '')].join(' ').trim()
 // most : mots au plus, selon la duree maximale reglee.
-export function prompt(p: Podcast, heard: string[], note = '', most = wordsMost(120)): string {
-  const words = Math.min(wordsFor(p.target), most - 20), size = 'LONGUEUR : entre ' + (words - 20) + ' et ' + (words + 10) + ' mots de dialogue au total. C’est impératif : l’épisode dure ' + lasts(p.target) + '.'
+export function prompt(p: Podcast, note = '', most = wordsMost(120, p.kind !== 'special')): string {
+  const words = Math.min(wordsFor(p.target, p.kind !== 'special'), most - 20), size = 'LONGUEUR : entre ' + (words - 20) + ' et ' + (words + 10) + ' mots de dialogue au total. C’est impératif : l’épisode dure ' + lasts(p.target) + '.'
   const fix = note ? ['', 'LA VERSION PRÉCÉDENTE AVAIT CES ERREURS, ne les refais pas : ' + note] : []
   if (p.kind === 'special') return ['Tu écris un épisode du podcast du Coq Français, une vraie conversation entre deux voix. Nous sommes ' + today() + '.', 'DEMANDE (sujet, angle et questions à suivre) : ' + p.subject, '',
     'PLAN :',
@@ -76,23 +93,24 @@ export function prompt(p: Podcast, heard: string[], note = '', most = wordsMost(
     'PAS UN INTERROGATOIRE : dans tout l’épisode, FRANCIS pose au plus DEUX questions, en plus de celle du point quatre. Ses autres répliques ne sont pas des questions : il redit l’essentiel avec ses mots (« Donc… »), s’étonne, ou amène lui-même l’aspect suivant par un fait.',
     'Ne récite pas : au plus trois noms propres ou chiffres par réplique de PAULINE, les plus parlants ; les autres, tant pis. PAULINE porte UNE idée par réplique, dit à quoi elle sert ou ce qu’on verra à l’écran, et laisse de côté les détails secondaires. Une déduction simple et évidente est permise si elle n’ajoute ni chiffre, ni nom, ni cause.',
     'EXEMPLE DE TON, sur un tout autre sujet (n’en reprends ni les mots ni les faits) :', ...TONE, ...STYLE, size, ...FORM, ...fix, '', 'FAITS :', p.facts].join(NL)
-  const o = POINTS[p.kind], next = p.kind === 'morning' ? 'à midi' : p.kind === 'midday' ? 'à dix-huit heures trente' : 'demain matin à huit heures', count = p.target < 75 ? 3 : p.target > 110 ? 5 : 4, many = ['TROIS', 'QUATRE', 'CINQ'][count - 3]
-  return ['Tu écris « Le ' + o.fr.toLowerCase() + ' » du Coq Français, un podcast qui résume l’actualité en bref, dialogue entre deux voix. Nous sommes ' + today() + '.', '',
-    'CHOIX : garde les ' + many + ' sujets les plus importants pour un auditeur français, de thèmes et de pays variés (deux au plus sur une même crise). Le plus important d’abord. Un fait divers local seulement si tout le pays en parle.',
-    'PLAN :',
-    '1. FRANCIS ouvre, sur la musique, par ces mots exacts : « ' + (p.kind === 'evening' ? 'Bonsoir' : 'Bonjour') + ' ! Dans les titres de l’actualité : », puis il annonce les ' + many.toLowerCase() + ' sujets dans l’ordre, 4 à 8 mots chacun, en une seule phrase fluide qui finit par « et … ». Pas de chiffre inutile.',
-    '2. PAULINE enchaîne : « On commence avec… » et raconte le premier sujet en 30 à 45 mots. Si un fait y répond, FRANCIS peut poser UNE question sur ce premier sujet, et PAULINE y répond en 15 à 25 mots.',
-    '3. Pour chacun des autres sujets : FRANCIS y amène par une phrase affirmative de 6 à 14 mots, autrement que dans les titres (« Direction l’Inde, maintenant. Les secours cherchent encore des survivants. »), puis PAULINE le raconte en 25 à 40 mots, sans répéter l’annonce. FRANCIS ne pose JAMAIS de question sur un sujet que PAULINE vient de finir.',
-    '4. Après le dernier sujet, une seule réplique de FRANCIS : « C’était le ' + o.fr.toLowerCase() + ' du Coq Français. Prochain point ' + next + '. » et un au revoir très bref.',
-    ...STYLE, size, ...FORM.map((l) => l.startsWith('RESUME') ? 'RESUME: <les ' + many.toLowerCase() + ' sujets, en une ou deux phrases courtes, 200 caractères au plus>' : l), ...(heard.length ? ['', 'DÉJÀ DIT dans les points précédents (ne le répète pas tel quel : soit un fait nouveau, soit un autre sujet) :', ...heard.map((h) => '- ' + h)] : []), ...fix, '', 'FAITS :', p.facts].join(NL)
+  const each = Math.round(words / STORIES) - 8
+  return ['Tu écris le flash info du Coq Français, à deux voix, dans le rythme d’une grande radio nationale : ça claque, ça avance, on reste accroché. Nous sommes ' + today() + '.', '',
+    'CHOIX : puise dans les FAITS les QUATRE ACTUALITÉS MAJEURES du moment pour un auditeur français, celles qui ouvriraient le journal d’une grande radio. Quatre sujets distincts, le plus important d’abord, la France comme le monde. Peu importe qu’un sujet ait déjà été traité plus tôt dans la journée : s’il reste majeur, il y est, dans son état le plus récent. Un fait divers local seulement si tout le pays en parle.',
+    'PLAN : exactement huit répliques, FRANCIS puis PAULINE, quatre fois de suite.',
+    '- FRANCIS lance le titre : une seule phrase affirmative de 5 à 11 mots, percutante, comprise dès la première écoute, avec le lieu ou le nom qui situe tout de suite (« Tempête Éric : trois cent cinquante mille foyers sans électricité. », « Ukraine : la trêve est terminée. »). Jamais de question, jamais de formule de liaison (« Direction… », « Passons à… », « On commence avec… »).',
+    '- PAULINE développe aussitôt, en ' + (each - 6) + ' à ' + (each + 6) + ' mots : elle entre directement dans les faits, sans « oui », ni « exactement », ni « justement », et sans répéter le titre. Ce qui s’est passé, où, quand, le chiffre le plus parlant, puis ce qui vient ensuite si les FAITS le disent.',
+    'Pas de bonjour, pas de date d’ouverture, pas d’au revoir : ils sont ajoutés ensuite.',
+    'RYTHME : phrases courtes, 5 à 16 mots, un fait par phrase, verbes d’action, au présent ou au passé composé. Varie les débuts de phrase. Aucune phrase vague du genre « cela accentue les tensions ».',
+    'STYLE : français parlé de radio, neutre et sobre, sans blague sur un drame. Pas de liste, pas d’emoji, pas de lien. Écris les nombres et les heures en toutes lettres, et développe les sigles peu connus.',
+    STYLE[3], size, ...FORM.map((l) => l.startsWith('RESUME') ? 'RESUME: <les quatre sujets, en une ou deux phrases courtes, 200 caractères au plus>' : l), ...fix, '', 'FAITS :', p.facts].join(NL)
 }
-// Un point du jour s'ouvre sur ses titres, et dit ses sujets.
-const complete = (s: Text | null, kind: Kind) => !!s && flows(s.script, kind) && s.topics.length > 1 && (kind === 'special' || /titres de l.actu/i.test(turnsOf(s.script)[0].text))
-export const write = (p: Podcast, heard: string[], until: number, trace: string[], note = '', most = wordsMost(120)) => ask([0, 1, 2, 3].map((i) => WRITERS[(i + p.tries) % 4]).concat(p.tries > 5 ? WRITERS[4] : []), prompt(p, heard, note, most), 0.7, until, trace, (s) => complete(parse(s), p.kind)).then((s) => s ? parse(s) : null)
+// Un point du jour dit aussi ses quatre sujets, pour le site et la video.
+const complete = (s: Text | null, kind: Kind) => !!s && flows(s.script, kind) && (kind === 'special' ? s.topics.length > 1 : s.topics.length === STORIES)
+export const write = (p: Podcast, until: number, trace: string[], note = '', most?: number) => ask([0, 1, 2, 3].map((i) => WRITERS[(i + p.tries) % 4]).concat(p.tries > 5 ? WRITERS[4] : []), prompt(p, note, most), 0.7, until, trace, (s) => complete(parse(s), p.kind)).then((s) => s ? parse(s) : null)
 
 // Trop long : on coupe, sans rien ajouter.
-export async function tighten(s: Text, words: number, until: number, trace: string[]) {
-  const out = await ask(WRITERS, ['Raccourcis ce dialogue de podcast à ' + words + ' mots au plus (il en fait ' + wordsOf(s.script) + '). Retire les détails secondaires et les répétitions, garde tous les sujets, l’ouverture et la fin. N’ajoute aucun fait. Garde exactement la même présentation, ligne par ligne.', '', head(s)].join(NL), 0.3, until, trace, (x) => flows(parse(x)?.script || '', 'special'))
+export async function tighten(s: Text, words: number, kind: Kind, until: number, trace: string[]) {
+  const out = await ask(WRITERS, ['Raccourcis ce dialogue de podcast à ' + words + ' mots au plus (il en fait ' + wordsOf(s.script) + '). Retire les détails secondaires et les répétitions, garde tous les sujets et toutes les répliques. N’ajoute aucun fait. Garde exactement la même présentation, ligne par ligne.', '', head(s)].join(NL), 0.3, until, trace, (x) => flows(parse(x)?.script || '', kind))
   const short = out ? parse(out) : null
   return short && wordsOf(short.script) < wordsOf(s.script) ? { ...short, topics: short.topics.length ? short.topics : s.topics } : s
 }
@@ -105,11 +123,11 @@ export async function check(s: Text, facts: string, until: number, trace: string
     'Reply exactly OK if nothing is WRONG. Otherwise one line per error and nothing else: WRONG: "<words of the script>" = <what the sources really say, in French, 20 words at most>'].join(NL), 0.1, until, trace, (x) => /^\W*(OK|WRONG)/im.test(x), 'medium')
   return out ? [...out.matchAll(/^\W*WRONG[*\s:]+(.+)$/gim)].slice(0, 6).map((m) => m[1].trim().slice(0, 240)).join(' | ') : null
 }
-export const repair = (s: Text, errors: string, until: number, trace: string[]) => ask(WRITERS, ['Ce dialogue de podcast contient des erreurs relevées par le vérificateur. Corrige UNIQUEMENT ces passages (ou retire-les), sans toucher au reste et sans rien ajouter. Une question sans réponse devient une phrase affirmative qui annonce la réplique suivante. Garde exactement la même présentation, ligne par ligne.', '', 'ERREURS : ' + errors, '', head(s)].join(NL), 0.2, until, trace, (x) => flows(parse(x)?.script || '', 'special')).then((x) => { const n = x ? parse(x) : null; return n ? { ...n, topics: n.topics.length ? n.topics : s.topics } : null })
+export const repair = (s: Text, errors: string, kind: Kind, until: number, trace: string[]) => ask(WRITERS, ['Ce dialogue de podcast contient des erreurs relevées par le vérificateur. Corrige UNIQUEMENT ces passages (ou retire-les), sans toucher au reste et sans rien ajouter. Une question sans réponse devient une phrase affirmative qui annonce la réplique suivante. Garde exactement la même présentation, ligne par ligne.', '', 'ERREURS : ' + errors, '', head(s)].join(NL), 0.2, until, trace, (x) => flows(parse(x)?.script || '', kind)).then((x) => { const n = x ? parse(x) : null; return n ? { ...n, topics: n.topics.length ? n.topics : s.topics } : null })
 
-export async function translate(s: Partial<Side>, until: number, trace: string[]) {
+export async function translate(s: Partial<Side>, kind: Kind, until: number, trace: string[]) {
   const max = Math.round(wordsOf(s.script || '') * 1.02), lines = turnsOf(s.script || '').length
   const out = await ask(WRITERS, ['Translate this French podcast dialogue into natural spoken English for an international audience. Same facts, same order, same speakers, one line per turn (' + lines + ' turns). Short sentences. At most ' + max + ' words in the dialogue. Numbers and times in words, prices and units as in the original. Explain in two or three words a French institution or acronym that a foreigner would not know.',
-    '« Le point du matin / de midi / du soir » is "the morning brief" / "the midday brief" / "the evening brief" of Le Coq Français, and « Dans les titres de l’actualité » is "In the headlines". Never add a fact.', 'Answer only with this layout, no formatting:', 'TITLE: <60 characters at most>', 'SUMMARY: <200 characters at most>', ...(s.topics?.length ? ['TOPICS: <the same ' + s.topics.length + ' topics, same order, separated by |>'] : []), 'FRANCIS: …', 'PAULINE: …', '', head(s, true)].join(NL), 0.3, until, trace, (x) => turnsOf(parse(x)?.script || '').length >= lines - 1)
+    ...(kind === 'special' ? [] : ['This is a radio news flash. Each line of FRANCIS is a headline: 5 to 12 words, punchy, affirmative. Each line of PAULINE goes straight to the facts.']), 'Never add a fact.', 'Answer only with this layout, no formatting:', 'TITLE: <60 characters at most>', 'SUMMARY: <200 characters at most>', ...(s.topics?.length ? ['TOPICS: <the same ' + s.topics.length + ' topics, same order, separated by |>'] : []), 'FRANCIS: …', 'PAULINE: …', '', head(s, true)].join(NL), 0.3, until, trace, (x) => { const n = turnsOf(parse(x)?.script || '').length; return kind === 'special' ? n >= lines - 1 : n === lines })
   return out ? parse(out) : null
 }

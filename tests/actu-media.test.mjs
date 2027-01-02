@@ -97,4 +97,8 @@ db.publish_drafts = []; await find(); ok('actu partie pendant la recherche : sil
 // Bouton de traduction d'une actu effacee par le nettoyage de nuit (72 h) : il disparait, les liens restent.
 db.news_i18n = []; await cb('nlang:fr', 42, { message_id: 5, chat: { id: -1003842240104 }, caption: 'x', reply_markup: { inline_keyboard: [[{ text: 'Lien', url: 'https://a.example' }], [{ text: 'Translate in French', callback_data: 'nlang:fr' }]] } })
 ok('actu de plus de 72 h : le bouton de traduction s\'en va, sans toucher au reste', tg.filter((t) => t[0].startsWith('edit')).map((t) => t[0] + JSON.stringify(t[1].reply_markup)).join() === 'editMessageReplyMarkup{"inline_keyboard":[[{"text":"Lien","url":"https://a.example"}]]}', tg)
+// Le meme bouton sous un podcast : le message riche garde ses deux lecteurs, seuls les textes changent.
+const sons = [{ id: 'fr', media: { type: 'audio', media: 'son-fr' } }, { id: 'en', media: { type: 'audio', media: 'son-en' } }]
+db.news_i18n = [{ chat_id: -1003842240104, message_id: 6, en: '<h3>Evening brief</h3>', fr: '<h3>Point du soir</h3>', html: true, rich: sons }]; await cb('nlang:fr', 42, { message_id: 6, chat: { id: -1003842240104 }, rich_message: { blocks: [] }, reply_markup: { inline_keyboard: [[{ text: 'Translate in French', callback_data: 'nlang:fr' }]] } })
+const podo = tg.find((t) => t[0] === 'editMessageText')?.[1]; ok('podcast : traduit sur place, avec ses deux lecteurs', podo?.rich_message?.html === '<h3>Point du soir</h3>' && JSON.stringify(podo.rich_message.media) === JSON.stringify(sons) && !('text' in podo) && !('parse_mode' in podo), tg)
 fin()

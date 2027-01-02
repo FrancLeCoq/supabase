@@ -41,7 +41,7 @@ const run = (name, args) => new Promise((done) => {
   })
 })
 const jobs = readdirSync(here).filter((f) => f.endsWith('.test.mjs') && (!only.length || only.includes(f.replace('.test.mjs', '')))).map((f) => () => run(f, ['--expose-gc', f]))
-if (!only.length) jobs.unshift(() => run('types', ['node_modules/typescript/bin/tsc', '--noEmit', '--allowImportingTsExtensions', '--target', 'esnext', '--module', 'esnext', '--moduleResolution', 'bundler', '--strict', '--noImplicitAny', 'false', '--skipLibCheck', '--lib', 'esnext,dom,dom.iterable', 'types.d.ts', ...functions.map((d) => F + d + '/index.ts')]))
+if (!only.length || only.includes('types')) jobs.unshift(() => run('types', ['node_modules/typescript/bin/tsc', '--noEmit', '--allowImportingTsExtensions', '--target', 'esnext', '--module', 'esnext', '--moduleResolution', 'bundler', '--strict', '--noImplicitAny', 'false', '--skipLibCheck', '--lib', 'esnext,dom,dom.iterable', 'types.d.ts', ...functions.map((d) => F + d + '/index.ts')]))
 const results = [], next = async () => { while (jobs.length) results.push(await jobs.shift()()) }
 await Promise.all(Array.from({ length: Math.max(2, availableParallelism()) }, next))
 const failed = results.filter((r) => !r).length

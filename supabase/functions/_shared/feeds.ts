@@ -15,7 +15,7 @@ const TELEGRAM = ['tg'], EVERYWHERE = PLATFORMS.map((p) => p.key)
 export interface Feed { key: string; name: string; what: string; on: string[] }
 // Meme ordre que les sujets Telegram du groupe.
 export const COOP_FEEDS: Feed[] = [
-  { key: 'general', name: '💬 General', what: 'bonjour et bonne nuit', on: TELEGRAM },
+  { key: 'general', name: '💬 General', what: '3 podcasts par jour', on: TELEGRAM },
   { key: 'fr', name: '🇫🇷 French Coop', what: '3 actus par jour', on: EVERYWHERE },
   { key: 'hotwings', name: '🔥 Hot Wings', what: '2 photos par jour', on: TELEGRAM },
   { key: 'world', name: '🌍 World Roost', what: '5 actus par jour', on: EVERYWHERE },
@@ -43,7 +43,10 @@ export const SLOTS: Slot[] = [
   ...slot('🌶️ Hot', ['hotnews'], false, [['hot-morning', '10:10', 'Hot matin'], ['hot-midday', '13:10', 'Hot midi'], ['hot-evening', '20:10', 'Hot soir']]),
   ...slot('🌶️ Hot', ['hotwings'], false, [['hot-wings-noon', '18:55', 'Photo Hot Wings'], ['hot-wings-evening', '21:40', 'Photo du soir']]),
   ...slot('🏁 Racing', ['f1', 'motogp'], true, [['racing-news', '14:20', 'Actu F1 / MotoGP']]),
-  ...slot('🐓 General', ['general'], false, [['franc-gm-joke', '07:00', 'Bonjour'], ['franc-gn', '22:30', 'GN']]),
+  // Un point s'arrete dans /podcast, Auto (« pod-<point> ») ; /stop General coupe seulement son envoi dans ce sujet.
+  ...slot('🎙️ Podcasts', ['pod-morning'], false, [['podcast-morning', '07:00', 'Matin']]),
+  ...slot('🎙️ Podcasts', ['pod-midday'], false, [['podcast-midday', '14:00', 'Mi-journée']]),
+  ...slot('🎙️ Podcasts', ['pod-evening'], false, [['podcast-evening', '22:30', 'Soir']]),
 ]
 
 // -- Interrupteurs ----------------------------------------------
