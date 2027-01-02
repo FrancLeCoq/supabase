@@ -10,8 +10,8 @@ android {
     applicationId 'io.github.franclecoq.app'
     minSdk 26
     targetSdk 36
-    versionCode 1
-    versionName '0.1'
+    versionCode 2
+    versionName '0.2'
   }
   signingConfigs { if (cle) publique { storeFile file(cle); storePassword System.getenv('APPLI_MDP'); keyAlias 'francis'; keyPassword System.getenv('APPLI_MDP'); enableV3Signing true } }
   buildTypes { release { minifyEnabled false; if (cle) signingConfig signingConfigs.publique } }
