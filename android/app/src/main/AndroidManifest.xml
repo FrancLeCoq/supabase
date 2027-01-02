@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <uses-permission android:name="android.permission.INTERNET"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
+  <application
+    android:label="@string/nom" android:icon="@mipmap/icone" android:roundIcon="@mipmap/icone" android:theme="@style/Coq"
+    android:allowBackup="true" android:dataExtractionRules="@xml/sauvegarde" android:fullBackupContent="@xml/sauvegarde_avant_12"
+    android:usesCleartextTraffic="false" android:supportsRtl="false" android:appCategory="game" android:hardwareAccelerated="true" android:largeHeap="true">
+    <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true"/>
+    <activity android:name=".Accueil" android:exported="true" android:launchMode="singleTask" android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize"
+      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection" tools:ignore="DiscouragedApi,LockedOrientationActivity">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".Jeu" android:exported="false" android:theme="@style/Coq.Jeu"
+      android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|locale|layoutDirection"/>
+  </application>
+</manifest>

@@ -1,0 +1,34 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+
+// La cle de signature ne vit jamais dans ce depot public : elle est donnee par l'environnement au moment de fabriquer l'appli.
+def cle = System.getenv('APPLI_CLE')
+
+android {
+  namespace 'io.github.franclecoq.app'
+  compileSdk 36
+  defaultConfig {
+    applicationId 'io.github.franclecoq.app'
+    minSdk 26
+    targetSdk 36
+    versionCode 1
+    versionName '0.1'
+  }
+  signingConfigs { if (cle) publique { storeFile file(cle); storePassword System.getenv('APPLI_MDP'); keyAlias 'francis'; keyPassword System.getenv('APPLI_MDP'); enableV3Signing true } }
+  buildTypes { release { minifyEnabled false; if (cle) signingConfig signingConfigs.publique } }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  androidResources { noCompress 'webp', 'mp3', 'mp4', 'woff2'; localeFilters += ['fr', 'en'] }
+  packaging { resources { excludes += ['META-INF/{AL2.0,LGPL2.1}', 'META-INF/*.version', 'DebugProbesKt.bin'] } }
+  dependenciesInfo { includeInApk false; includeInBundle false }
+  testOptions { unitTests { includeAndroidResources = true; all { systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'; systemProperty 'robolectric.dependency.repo.id', 'google' } } }
+}
+kotlin { jvmToolchain(21); compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17 } }
+
+dependencies {
+  implementation 'androidx.activity:activity-ktx:1.13.1'
+  implementation 'androidx.core:core-ktx:1.17.0'
+  implementation 'androidx.webkit:webkit:1.18.0'
+  implementation 'com.solanamobile:mobile-wallet-adapter-clientlib-ktx:2.1.1'
+  testImplementation 'junit:junit:4.13.2'
+  testImplementation 'org.robolectric:robolectric:4.19'
+  testImplementation 'androidx.test:core:1.7.0'
+}

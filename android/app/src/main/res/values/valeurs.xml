@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="nom">Le Coq Français</string>
+  <string name="encore">Once more to go back to the coop</string>
+  <string name="rien">No app on this phone can open this link</string>
+  <color name="prune">#2A0F33</color>
+  <style name="Coq" parent="android:Theme.Material.Light.NoActionBar">
+    <item name="android:windowBackground">@color/prune</item>
+    <item name="android:colorBackground">#FFF9FD</item>
+    <item name="android:colorAccent">#8C3283</item>
+    <item name="android:forceDarkAllowed" tools:targetApi="29" xmlns:tools="http://schemas.android.com/tools">false</item>
+  </style>
+  <style name="Coq.Jeu"><item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27" xmlns:tools="http://schemas.android.com/tools">shortEdges</item></style>
+</resources>

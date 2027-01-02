@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seule la copie des parties part dans la sauvegarde d'Android (compte Google du joueur, ou transfert direct entre telephones). -->
+<data-extraction-rules>
+  <cloud-backup><include domain="file" path="parties.json"/></cloud-backup>
+  <device-transfer><include domain="file" path="parties.json"/></device-transfer>
+</data-extraction-rules>
