@@ -7,7 +7,7 @@
 //  L'ecriture et les voix sont faites par la fonction « podcast », qui appelle showScript puis showSound.
 // ================================================================
 import { esc } from '../_shared/ai.ts'
-import { addPodcast, DAILY, dropFiles, DUOS, filesOf, fileUrl, getPodcast, longer, patchPodcast, PLACES, type Podcast, podcasts, podSettings, POINTS, savePod, type Settings, TARGETS, targets, wordsMost } from '../_shared/podcast.ts'
+import { addPodcast, DAILY, dropFiles, filesOf, fileUrl, getPodcast, longer, patchPodcast, PLACES, type Podcast, podcasts, podSettings, POINTS, savePod, type Settings, TARGETS, targets, WOMEN, wordsMost } from '../_shared/podcast.ts'
 import { db, dmOwner, OWNER_ID, tg } from '../_shared/publish.ts'
 import { head, parse, turnsOf, wordsOf } from '../podcast/script.ts'
 import { unshare } from '../podcast/share.ts'
@@ -17,6 +17,7 @@ type Run = (fn: string, body: Record<string, unknown>) => void
 const SITE = 'https://franclecoq.github.io/#podcast', NL = '\n'
 export const isPodcast = (data: string) => /^pod:(t:\d+|(go|edit|again|voice|put|all|no|off|pt|net|duo):\d+|(avg|max):(up|down)|daily:(on|off)|auto|list|menu|close)$/.test(data)
 const time = (s: number) => Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + String(s % 60).padStart(2, '0') : '')
+const clock = (s: number) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')   // court : un bouton etroit coupe son texte
 const say = (token: string, text: string, rows: any[][] = []) => tg(token, 'sendMessage', { chat_id: OWNER_ID, text, parse_mode: 'HTML', disable_web_page_preview: true, ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : {}) })
 const edit = (token: string, id: number, text: string, rows: any[][] = []) => tg(token, 'editMessageText', { chat_id: OWNER_ID, message_id: id, text, parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: { inline_keyboard: rows } })
 const keys = (token: string, id: number, rows: any[][]) => tg(token, 'editMessageReplyMarkup', { chat_id: OWNER_ID, message_id: id, reply_markup: { inline_keyboard: rows } })
@@ -33,12 +34,12 @@ const menu = async (target: number) => { const set = await podSettings(); return
 // Les trois points du jour : lesquels, leur duree, ou ils partent, avec quelles voix.
 function auto(set: Settings) {
   const check = (yes: boolean, text: string, data: string) => ({ text: (yes ? '✅ ' : '⬜ ') + text, callback_data: data })
-  const line = (k: 'avg' | 'max', text: string) => [{ text: '➖', callback_data: 'pod:' + k + ':down' }, { text: text + ' ' + time(set[k]), callback_data: 'noop' }, { text: '➕', callback_data: 'pod:' + k + ':up' }]
+  const line = (k: 'avg' | 'max', text: string) => [{ text: '➖', callback_data: 'pod:' + k + ':down' }, { text: text + ' ' + clock(set[k]), callback_data: 'noop' }, { text: '➕', callback_data: 'pod:' + k + ':up' }]
   return {
-    text: '⚙️ <b>Podcasts automatiques</b>\n\n🕗 Actifs : <b>' + active(set) + '</b>\n⏱️ Durée : <b>' + time(set.avg) + '</b> en moyenne, <b>' + time(set.max) + '</b> au plus\n📣 Envoi : <b>🌐 site' + (channels(set) ? ', ' + channels(set) : '') + '</b>\n🎙️ Voix : <b>' + DUOS[set.duo].name + '</b>\n\nIls sortent à ' + DAILY.map((k) => POINTS[k].at.replace(':', 'h')).join(', ') + ', préparés 45 min avant. Un changement vaut dès le prochain podcast préparé, et les canaux dès le prochain envoi.',
-    rows: [DAILY.map((k, i) => check(on(set.points, 1 << i), NAMES[k], 'pod:pt:' + i)), line('avg', 'Moyenne'), line('max', 'Maximum'),
+    text: '⚙️ <b>Podcasts automatiques</b>\n\n🕗 Actifs : <b>' + active(set) + '</b>\n⏱️ Durée : <b>' + time(set.avg) + '</b> en moyenne, <b>' + time(set.max) + '</b> au plus\n📣 Envoi : <b>🌐 site' + (channels(set) ? ', ' + channels(set) : '') + '</b>\n🎙️ Voix : <b>Achird et ' + WOMEN[set.duo] + '</b>\n\nIls sortent à ' + DAILY.map((k) => POINTS[k].at.replace(':', 'h')).join(', ') + ', préparés 45 min avant. Un changement vaut dès le prochain podcast préparé, et les canaux dès le prochain envoi.',
+    rows: [DAILY.map((k, i) => check(on(set.points, 1 << i), NAMES[k], 'pod:pt:' + i)), line('avg', 'Moy.'), line('max', 'Max'),
       PLACES.slice(0, 2).map((x) => check(on(set.nets, x.bit), x.name, 'pod:net:' + x.bit)), PLACES.slice(2).map((x) => check(on(set.nets, x.bit), x.name, 'pod:net:' + x.bit)),
-      [{ text: '🎙️ Voix : ' + DUOS[set.duo].name + ' 🔁', callback_data: 'pod:duo:' + (set.duo + 1) % DUOS.length }], [{ text: '↩️ Retour', callback_data: 'pod:menu' }]],
+      [{ text: '👩 Voix de Pauline : ' + WOMEN[set.duo] + ' 🔁', callback_data: 'pod:duo:' + (set.duo + 1) % WOMEN.length }], [{ text: '↩️ Retour', callback_data: 'pod:menu' }]],
   }
 }
 // « /podcast » seul demande le sujet ; « /podcast la saison de F1 » part tout de suite.

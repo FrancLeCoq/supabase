@@ -4,12 +4,12 @@
 import { createMp3Encoder } from 'npm:wasm-media-encoders@0.7.0'
 import { tfetch } from '../_shared/ai.ts'
 import { BAR, BED, OPEN, OUTRO, TAG } from './jingle.ts'
-import { DUOS } from '../_shared/podcast.ts'
+import { MAN, WOMEN } from '../_shared/podcast.ts'
 import type { Turn } from './script.ts'
 
 const RATE = 24000, LEVEL = 0.2   // son brut de Gemini : 24 kHz
-// Le generique : la voix entre a 0,25 s, la musique s'efface dessous (UNDER) ; apres les titres, elle remonte (OVER) et conclut avant le premier sujet.
-const LEAD = 0.25, UNDER = 0.24, OVER = 0.85, AFTER = BAR + 0.35 * RATE
+// Le generique : trois coups, la voix entre aussitot, la musique s'efface dessous (UNDER) ; apres les titres, elle remonte (OVER), joue sa signature, et le premier sujet part sur le dernier accord.
+const LEAD = 0.9, UNDER = 0.24, OVER = 1, AFTER = 2.25 * BAR
 // Dix enregistrements par jour et par modele : le suivant prend le relais.
 const VOICES = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts']
 const STYLE: Record<string, Record<string, string>> = {
@@ -28,14 +28,14 @@ export function samples(b64: string): Int16Array {
 }
 
 export async function speak(turns: Turn[], lang: 'fr' | 'en', trace: string[], duo = 0, faster = false): Promise<Int16Array | null> {
-  const voices = DUOS[duo] || DUOS[0], hurry = faster ? (lang === 'fr' ? ', débit rapide' : ', fast pace') : ''
+  const hurry = faster ? (lang === 'fr' ? ', débit rapide' : ', fast pace') : ''
   for (const model of VOICES) {
     const rich = model.includes('3.8'), t0 = Date.now()   // les modeles plus anciens lisent le dialogue avec les noms
     const parts = rich ? turns.map((t) => ({ text: t.text, speechMetadata: { speaker: NAME[t.who], style: STYLE[lang][t.who] + hurry } }))
       : [{ text: (lang === 'fr' ? 'Lis ce dialogue de podcast en français de France. Francis : ' : 'Read this podcast dialogue aloud. Francis: ') + STYLE[lang].FRANCIS + hurry + '. Pauline : ' + STYLE[lang].PAULINE + hurry + '.\n\n' + turns.map((t) => NAME[t.who] + ': ' + t.text).join('\n') }]
     try {
       const res = await tfetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Deno.env.get('GEMINI_API_KEY') || '' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { multiSpeakerVoiceConfig: { speakerVoiceConfigs: [['Francis', voices.man], ['Pauline', voices.woman]].map(([speaker, voiceName]) => ({ speaker, voiceConfig: { prebuiltVoiceConfig: { voiceName } } })) } } } }) }, 80000)
+        body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { multiSpeakerVoiceConfig: { speakerVoiceConfigs: [['Francis', MAN], ['Pauline', WOMEN[duo] || WOMEN[0]]].map(([speaker, voiceName]) => ({ speaker, voiceConfig: { prebuiltVoiceConfig: { voiceName } } })) } } } }) }, 80000)
       const data = await res.json().catch(() => null), found = (data?.candidates?.[0]?.content?.parts || []).map((p: any) => p.inlineData?.data).filter(Boolean).map(samples) as Int16Array[]
       const all = new Int16Array(found.reduce((n, b) => n + b.length, 0)); let at = 0
       for (const b of found) { all.set(b, at); at += b.length }
@@ -86,7 +86,7 @@ export function mix(voice: Int16Array, share = 0): Float32Array {
     const level = cut ? OVER - (OVER - UNDER) * (ramp(i, from - 0.05 * RATE, 0.45 * RATE) - ramp(i, said, 0.3 * RATE) + ramp(i, resume - 0.1 * RATE, 0.4 * RATE)) : OVER - (OVER - UNDER) * ramp(i, from - 0.05 * RATE, 0.45 * RATE)
     out[i] = note / 32768 * level
   }
-  for (let i = 0; i < outro.length; i++) out[end + i] += outro[i] / 32768 * 0.7
+  for (let i = 0; i < outro.length; i++) out[end + i] += outro[i] / 32768 * 0.9
   let x0 = 0, y = 0
   for (let i = first; i < last; i++) { const x = voice[i] / 32768 * gain, k = i - first; y = 0.982 * (y + x - x0); x0 = x; out[Math.round(from) + k + (cut && k > (cut[0] + cut[1]) / 2 ? Math.round(jump) : 0)] += y }
   for (let i = 0; i < out.length; i++) { const a = Math.abs(out[i]); if (a > 0.5) out[i] = Math.sign(out[i]) * (0.5 + 0.25 * Math.tanh((a - 0.5) / 0.25)) }   // les pointes sont arrondies, jamais coupees

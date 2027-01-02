@@ -1,34 +1,31 @@
 // ================================================================
-//  podcast/share.ts — envoi d'un podcast dans les sujets Telegram du Chicken Coop : un lecteur par langue, les sujets
-//  developpes, la mention des voix IA et le lien du site. Les canaux sont dans PLACES, le choix dans /podcast, Auto.
+//  podcast/share.ts — envoi d'un podcast dans les sujets Telegram du Chicken Coop : un seul message court, avec le bouton
+//  de traduction des actus et un bouton par langue, qui ouvre l'episode sur le site. Les canaux sont dans PLACES, le choix dans /podcast.
 // ================================================================
-import { esc, tfetch } from '../_shared/ai.ts'
+import { esc } from '../_shared/ai.ts'
 import { fileUrl, PLACES, type Podcast, POINTS } from '../_shared/podcast.ts'
-import { COOP_CHAT_ID, tg } from '../_shared/publish.ts'
+import { COOP_CHAT_ID, type Lang, postI18n, tg } from '../_shared/publish.ts'
 
-const SITE = 'https://franclecoq.github.io/', NL = '\n', FLAG = { fr: '🇫🇷', en: '🇬🇧' }, MARK = { morning: '🌅', midday: '☀️', evening: '🌙', special: '🎙️' }
-const bytes = async (url: string) => { const res = await tfetch(url, {}, 25000).catch(() => null); return res?.ok ? await res.arrayBuffer() : null }
-const nameOf = (p: Podcast, lang: 'fr' | 'en') => p.kind === 'special' ? p[lang].title || '' : POINTS[p.kind][lang]
-function caption(p: Podcast, lang: 'fr' | 'en', last: boolean): string {
-  const s = p[lang], list = s.topics?.length ? s.topics.map((t) => '• ' + esc(t)).join(NL) : esc(s.summary || '')
-  return FLAG[lang] + ' <b>' + MARK[p.kind] + ' ' + esc(nameOf(p, lang)) + '</b>' + NL + list + (last ? NL + NL + '🌐 <a href="' + SITE + '">franclecoq.github.io</a> · <i>Voix IA / AI voices</i>' : '')
+const NL = '\n', MARK = { morning: '🌅', midday: '☀️', evening: '🌙', special: '🎙️' }
+// Ouvre la fenetre d'ecoute du site, dans cette langue (js/podcast.js).
+export const listenUrl = (id: number, lang: Lang) => 'https://franclecoq.github.io/?ecouter=' + id + '&lang=' + lang
+export const dayOf = (p: Podcast, lang: Lang) => new Date(p.publish_at || Date.now()).toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' })
+// Un point du jour : son nom et ses sujets. Un podcast du owner : son titre et son resume.
+export function words(p: Podcast, lang: Lang): string {
+  const s = p[lang], list = p.kind !== 'special' && s.topics?.length ? s.topics.map((t) => '• ' + esc(t)).join(NL) : esc(s.summary || '')
+  return MARK[p.kind] + ' <b>' + esc(p.kind === 'special' ? s.title || '' : POINTS[p.kind][lang]) + '</b>' + (p.kind === 'special' ? '' : ' · ' + dayOf(p, lang)) + NL + NL + list
 }
-// Rend les messages envoyes, pour pouvoir les retirer.
+const length = (s = 0) => s < 60 ? s + ' s' : Math.floor(s / 60) + ' min' + (s % 60 ? ' ' + String(s % 60).padStart(2, '0') : '')
+const post = (p: Podcast, lang: Lang) => words(p, lang) + NL + NL + '<i>🎧 ' + length(p[lang].seconds) + ' · ' + (lang === 'fr' ? 'voix IA' : 'AI voices') + '</i>'
+const LISTEN = (id: number) => [[{ text: '🇫🇷 Podcast FR', url: listenUrl(id, 'fr') }, { text: '🇬🇧 Podcast EN', url: listenUrl(id, 'en') }]]
+
+// Rend les messages envoyes, pour pouvoir les retirer. offSite : le podcast est deja dans le fil du site, son message n'y va pas.
 export async function share(p: Podcast, nets: number, token: string): Promise<{ sent: { chat: number; ids: number[] }[]; missed: string[] }> {
-  const places = PLACES.filter((x) => nets & x.bit), sent: { chat: number; ids: number[] }[] = [], missed: string[] = []; if (!places.length) return { sent, missed }
-  const [fr, en, cover] = await Promise.all([bytes(fileUrl(p.fr.audio)), bytes(fileUrl(p.en.audio)), bytes(SITE + 'img/podcast.jpg')]), sound = { fr, en }
-  const day = new Date(p.publish_at || Date.now()), on = (lang: 'fr' | 'en') => day.toLocaleDateString(lang === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' })
-  for (const place of places) {
-    const langs = place.langs.filter((l) => sound[l]), form = new FormData()
-    if (!langs.length) { missed.push(place.name); continue }
-    const extra = (l: 'fr' | 'en') => ({ caption: caption(p, l, l === langs[langs.length - 1]), parse_mode: 'HTML', duration: p[l].seconds, title: nameOf(p, l) + (p.kind === 'special' ? '' : ' · ' + on(l)), performer: 'Le Coq Français', ...(cover ? { thumbnail: 'attach://cover' } : {}) })
-    form.append('chat_id', String(COOP_CHAT_ID)); if (place.threadId) form.append('message_thread_id', String(place.threadId))
-    if (cover) form.append('cover', new Blob([cover], { type: 'image/jpeg' }), 'cover.jpg')
-    for (const l of langs) form.append(langs.length > 1 ? l : 'audio', new Blob([sound[l]!], { type: 'audio/mpeg' }), 'le-coq-francais-' + l + '.mp3')
-    if (langs.length > 1) form.append('media', JSON.stringify(langs.map((l) => ({ type: 'audio', media: 'attach://' + l, ...extra(l) }))))
-    else for (const [k, v] of Object.entries(extra(langs[0]))) form.append(k, String(v))
-    const r = await tg(token, langs.length > 1 ? 'sendMediaGroup' : 'sendAudio', form, 1, 45000), ids = [r].flat().map((m: any) => Number(m?.message_id)).filter(Boolean)
-    if (ids.length) sent.push({ chat: COOP_CHAT_ID, ids }); else missed.push(place.name)
+  const sent: { chat: number; ids: number[] }[] = [], missed: string[] = []
+  for (const place of PLACES.filter((x) => nets & x.bit && !x.net)) {
+    const photo = p.kind === 'special' ? p[place.home].photo : ''
+    const { id } = await postI18n(token, { threadId: place.threadId, photo: photo ? { url: fileUrl(photo) } : null, home: place.home, en: post(p, 'en'), fr: post(p, 'fr'), rows: LISTEN(p.id), offSite: true })
+    if (id) sent.push({ chat: COOP_CHAT_ID, ids: [id] }); else missed.push(place.name)
   }
   return { sent, missed }
 }
